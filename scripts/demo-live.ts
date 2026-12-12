@@ -37,6 +37,8 @@ const ANSWERS = [
   "The account manager approves on behalf of the client. Ops can reject with a reason and the stockist uploads a new version.",
   "Yes — keep every version downloadable, and show who approved which one and when.",
   "Mobile first for the account managers; the ops queue is desktop.",
+  "No new integrations: ops still sends the approved PDF to the printer the same way.",
+  "Nothing else comes to mind. That is everything we know — go ahead and draft the brief.",
 ];
 
 async function launch(): Promise<Browser> {
@@ -154,30 +156,29 @@ async function main() {
     await caption(page, "Discovery, live", "The notes go in; MyLittleBA asks the next question one at a time.");
     await page.click('button:has-text("Add to transcript")');
 
+    // Answer until the agent decides it has no open questions. Generation can
+    // take 10-30s per question, so poll rather than fixed sleeps.
     for (let i = 0; i < ANSWERS.length; i += 1) {
-      const deadline = Date.now() + 120000;
-      let ready = false;
+      let state = "unknown";
+      const deadline = Date.now() + 90000;
       while (Date.now() < deadline) {
         const text = await bodyText(page);
-        if (text.includes("Confirm brief and draft the BRD")) {
-          ready = true;
-          break;
-        }
-        if (text.includes("Send answer")) break;
+        if (text.includes("Confirm brief and draft the BRD")) { state = "ready"; break; }
+        if (text.includes("Send answer")) { state = "question"; break; }
         await page.waitForTimeout(4000);
         await page.reload({ waitUntil: "domcontentloaded" }).catch(() => undefined);
       }
-      if (ready) break;
-      const answer = page.locator('textarea[name="answer"]');
-      if ((await answer.count()) === 0) {
-        await page.waitForTimeout(5000);
+      if (state === "ready") break;
+      if (state !== "question") {
+        await page.waitForTimeout(4000);
         await page.reload({ waitUntil: "domcontentloaded" }).catch(() => undefined);
         continue;
       }
+      const answer = page.locator('textarea[name="answer"]');
       await answer.fill(ANSWERS[i]);
-      await page.waitForTimeout(1400);
+      await page.waitForTimeout(1200);
       await page.click('button:has-text("Send answer")');
-      await page.waitForTimeout(9000);
+      await page.waitForTimeout(6000);
       await page.reload({ waitUntil: "domcontentloaded" }).catch(() => undefined);
     }
 
@@ -194,12 +195,12 @@ async function main() {
   const waitContext = await browser.newContext({ viewport: { width: 1440, height: 900 }, storageState: storage });
   const waitPage = await waitContext.newPage();
   await waitPage.goto(requestUrl, { waitUntil: "domcontentloaded" });
-  const brdReady = await waitFor(waitPage, "Business Requirements (BRD)", 5 * 60 * 1000);
+  const brdReady = await waitFor(waitPage, "Business Requirements (BRD)", 8 * 60 * 1000);
   console.log("BRD ready:", brdReady);
 
   // ---- Act 2: read and approve the generated BRD --------------------------
   await recordAct(browser, storage, "act2-brd", async (page) => {
-    await page.goto(requestUrl, { waitUntil: "networkidle" });
+    await page.goto(requestUrl, { waitUntil: "domcontentloaded" });
     await page.getByText("Business Requirements (BRD)").first().scrollIntoViewIfNeeded();
     await caption(page, "Written from the brief", "Narrative, Gherkin scenarios and acceptance criteria — generated, not templated.");
     await page.waitForTimeout(6000);
@@ -217,13 +218,13 @@ async function main() {
   // ---- Wait for the delivery team (not recorded) --------------------------
   console.log("waiting for the plan, diagrams, prototype and stories…");
   await waitPage.goto(requestUrl, { waitUntil: "domcontentloaded" });
-  const teamReady = await waitFor(waitPage, "Delivery team", 8 * 60 * 1000);
+  const teamReady = await waitFor(waitPage, "Delivery team", 12 * 60 * 1000);
   console.log("delivery team ready:", teamReady);
   await waitContext.close();
 
   // ---- Act 3: the generated outputs --------------------------------------
   await recordAct(browser, storage, "act3-outputs", async (page) => {
-    await page.goto(requestUrl, { waitUntil: "networkidle" });
+    await page.goto(requestUrl, { waitUntil: "domcontentloaded" });
     await page.getByText("Diagrams", { exact: true }).first().scrollIntoViewIfNeeded().catch(() => undefined);
     await caption(page, "Diagrams, generated", "Process, BPMN lanes, state and architecture — from the same brief.");
     await page.waitForTimeout(6000);

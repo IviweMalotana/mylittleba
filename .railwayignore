@@ -1,0 +1,8 @@
+﻿.env
+.env.*
+tmp
+node_modules
+.next
+.git
+docs/assets/*.mp4
+docs/assets/*.gif
