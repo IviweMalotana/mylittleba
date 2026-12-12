@@ -80,7 +80,7 @@ export async function createSession(payload: SessionPayload): Promise<void> {
     path: "/",
     maxAge: SESSION_MAX_SECONDS,
   });
-  (await cookies()).set(ACTIVE_COOKIE, String(Date.now()), {
+  // Also write the pre-rename cookie name while sessions migrate; some\n  // request paths (server actions) have shown a preference for it.\n  (await cookies()).set("baton_session", token, {\n    httpOnly: true,\n    sameSite: "lax",\n    secure: SECURE_COOKIES,\n    path: "/",\n    maxAge: SESSION_MAX_SECONDS,\n  });\n  (await cookies()).set(ACTIVE_COOKIE, String(Date.now()), {
     httpOnly: true,
     sameSite: "lax",
     secure: SECURE_COOKIES,
