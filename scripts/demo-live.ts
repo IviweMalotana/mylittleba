@@ -174,12 +174,23 @@ async function main() {
         await page.reload({ waitUntil: "domcontentloaded" }).catch(() => undefined);
         continue;
       }
-      const answer = page.locator('textarea[name="answer"]');
+      const answer = page.locator('textarea[name="answer"]').first();
       await answer.fill(ANSWERS[i]);
-      await page.waitForTimeout(1200);
-      await page.click('button:has-text("Send answer")');
-      await page.waitForTimeout(6000);
+      await answer.press("Tab").catch(() => undefined);
+      await page.waitForTimeout(1500);
+      console.log("answer", i + 1, "value length", (await answer.inputValue()).length);
+      // Scope the submit to the answer form: the page has several submit
+      // buttons and the shell's Sign out is one of them.
+      const answerForm = answer.locator("xpath=ancestor::form[1]");
+      await answerForm.locator('button[type="submit"]').click();
+      await page.waitForTimeout(3000);
+      const afterClick = await bodyText(page);
+      if (/Type the stakeholder.s answer first|error/i.test(afterClick)) {
+        console.log("answer error visible after click");
+      }
+      await page.waitForTimeout(5000);
       await page.reload({ waitUntil: "domcontentloaded" }).catch(() => undefined);
+      await page.waitForTimeout(1500);
     }
 
     const confirm = page.locator('button:has-text("Confirm brief and draft the BRD")');
