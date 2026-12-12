@@ -1,382 +1,231 @@
 /**
- * Record a scripted walkthrough of MyLittleBA against a seeded demo workspace.
+ * Record the MyLittleBA demo clips against the seeded workspace.
  *
- * Prerequisites: a local production build running (see README) and
- * `npx tsx scripts/seed-video-demo.ts` having created the demo data.
+ * Each scenario is a short, continuous screen recording: the pointer moves,
+ * things are clicked and typed, and the narration follows what is on screen.
  *
- * Run: APP_URL=http://127.0.0.1:3100 npx tsx scripts/demo-video.ts
- * Output: tmp/demo-video/MyLittleBA-demo.mp4 (and the raw .webm beside it)
+ * Prerequisites:
+ *   - a production build running (see README)
+ *   - `npx tsx scripts/seed-video-demo.ts`
+ *   - `npx tsx scripts/demo-voiceover.ts`
+ *
+ * Run: APP_URL=http://127.0.0.1:3100 npx tsx scripts/demo-video.ts [--scenario ask]
+ * Output: tmp/demo-video/<scenario>-voiced.mp4
  */
 
 import "./load-env";
 import fs from "node:fs";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
-import { chromium, type Page } from "playwright-core";
+import { chromium, type Browser } from "playwright-core";
+import { db } from "../src/lib/db";
+import {
+  Director,
+  OUT_DIR,
+  VO_DIR,
+  endCard,
+  newRecordingContext,
+  renderVoicedVideo,
+  type Segment,
+  type TimelineEntry,
+} from "./demo-lib";
 
 const BASE = (process.env.APP_URL ?? "http://127.0.0.1:3100").replace(/\/$/, "");
 const EMAIL = process.env.DEMO_EMAIL ?? "alex@northwind.test";
 const PASSWORD = process.env.DEMO_PASSWORD ?? "demo-northwind-2026";
-const OUT_DIR = path.join(process.cwd(), "tmp", "demo-video");
-
-interface NarrationSegment {
-  chapter: string;
-  text: string;
-  file: string;
-  durationMs: number;
-}
-
-/** Narration timings produced by `scripts/demo-voiceover.ts`, when present. */
-function loadNarration(): NarrationSegment[] {
-  const file = path.join(OUT_DIR, "vo", "timings.json");
-  if (!fs.existsSync(file)) return [];
-  try {
-    return JSON.parse(fs.readFileSync(file, "utf8")) as NarrationSegment[];
-  } catch {
-    return [];
-  }
-}
-
-let narration: NarrationSegment[] = [];
-let recordStart = 0;
-let chapterIndex = 0;
-const timeline: Array<{ index: number; startMs: number }> = [];
 
 function chromiumPath(): string {
   const candidates = [
     process.env.CHROMIUM_PATH,
-    path.join(
-      process.env.LOCALAPPDATA ?? "",
-      "ms-playwright",
-      "chromium-1234",
-      "chrome-win64",
-      "chrome.exe"
-    ),
-    path.join(
-      process.env.LOCALAPPDATA ?? "",
-      "ms-playwright",
-      "chromium-1234",
-      "chrome-win",
-      "chrome.exe"
-    ),
-    "/opt/pw-browsers/chromium",
+    "C:/Program Files/Google/Chrome/Application/chrome.exe",
+    path.join(process.env.LOCALAPPDATA ?? "", "ms-playwright", "chromium-1234", "chrome-win64", "chrome.exe"),
+    path.join(process.env.LOCALAPPDATA ?? "", "ms-playwright", "chromium-1234", "chrome-win", "chrome.exe"),
   ].filter(Boolean) as string[];
   const found = candidates.find((candidate) => fs.existsSync(candidate));
   if (!found) throw new Error("Chromium not found; set CHROMIUM_PATH.");
   return found;
 }
 
-function ffmpegPath(): string | null {
-  const candidates = [
-    path.join(process.cwd(), "node_modules", "ffmpeg-static", "ffmpeg.exe"),
-    path.join(
-      process.env.LOCALAPPDATA ?? "",
-      "ms-playwright",
-      "ffmpeg-1011",
-      "ffmpeg-win64.exe"
-    ),
-    "/usr/bin/ffmpeg",
-    "ffmpeg",
-  ];
-  return candidates.find((candidate) => candidate === "ffmpeg" || fs.existsSync(candidate)) ?? null;
+function loadNarration(slug: string): Segment[] {
+  const file = path.join(VO_DIR, slug, "timings.json");
+  if (!fs.existsSync(file)) {
+    throw new Error(`No narration for ${slug}; run scripts/demo-voiceover.ts first.`);
+  }
+  return JSON.parse(fs.readFileSync(file, "utf8")) as Segment[];
 }
 
-/** A caption bar at the bottom of the viewport, plus a soft focus mask. */
-async function chapter(page: Page, title: string, body: string, holdMs = 4800): Promise<void> {
-  const index = chapterIndex++;
-  timeline.push({ index, startMs: Date.now() - recordStart });
-  const vo = narration[index];
-  const hold = vo ? Math.max(holdMs, vo.durationMs + 900) : holdMs;
-  await page.evaluate(
-    ({ title, body }) => {
-      let el = document.getElementById("demo-caption");
-      if (!el) {
-        el = document.createElement("div");
-        el.id = "demo-caption";
-        el.style.cssText = [
-          "position:fixed",
-          "left:50%",
-          "bottom:36px",
-          "transform:translateX(-50%)",
-          "z-index:2147483647",
-          "max-width:760px",
-          "background:rgba(17,17,17,0.94)",
-          "color:#fff",
-          "padding:16px 22px",
-          "border-left:3px solid #c8a96a",
-          "font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif",
-          "box-shadow:0 18px 50px rgba(0,0,0,0.35)",
-          "pointer-events:none",
-          "transition:opacity .25s ease",
-        ].join(";");
-        document.body.appendChild(el);
-      }
-      el.innerHTML =
-        `<div style="font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#c8a96a;margin-bottom:6px">MyLittleBA</div>` +
-        `<div style="font-size:16px;font-weight:600;line-height:1.3;margin-bottom:4px">${title}</div>` +
-        `<div style="font-size:13px;line-height:1.5;color:#cfcfcf">${body}</div>`;
-      el.style.opacity = "1";
-    },
-    { title, body }
-  );
-  await page.waitForTimeout(700);
-  await page.waitForTimeout(hold);
+async function signIn(browser: Browser) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
+  await page.goto(`${BASE}/login`, { waitUntil: "domcontentloaded" });
+  await page.fill('input[name="email"]', EMAIL);
+  await page.fill('input[name="password"]', PASSWORD);
+  await Promise.all([
+    page.waitForURL(/\/dashboard/, { timeout: 25000 }),
+    page.click('button[type="submit"]'),
+  ]);
+  const storage = await context.storageState();
+  await context.close();
+  return storage;
 }
 
-/** Record a narrated beat without changing the caption (used for the end card). */
-async function beat(page: Page, fallbackMs: number): Promise<void> {
-  const index = chapterIndex++;
-  timeline.push({ index, startMs: Date.now() - recordStart });
-  const vo = narration[index];
-  await page.waitForTimeout(vo ? vo.durationMs + 900 : fallbackMs);
-}
-
-async function focus(page: Page, selector: string): Promise<void> {
-  await page.evaluate((selector) => {
-    const el = document.querySelector(selector) as HTMLElement | null;
-    if (!el) return;
-    el.scrollIntoView({ block: "center", behavior: "smooth" });
-    const prev = el.getAttribute("style") ?? "";
-    el.setAttribute("data-demo-prev", prev);
-    el.style.outline = "2px solid #c8a96a";
-    el.style.outlineOffset = "4px";
-    el.style.transition = "outline-color .3s ease";
-    setTimeout(() => {
-      el.style.outline = "2px solid transparent";
-    }, 2200);
-  }, selector);
-  await page.waitForTimeout(900);
+async function seededRequestId(title: string): Promise<string> {
+  const request = await db.request.findFirst({
+    where: { title: { contains: title } },
+    orderBy: { createdAt: "asc" },
+    select: { id: true },
+  });
+  if (!request) throw new Error(`seeded request not found: ${title}`);
+  return request.id;
 }
 
 async function main() {
   fs.mkdirSync(OUT_DIR, { recursive: true });
-  narration = loadNarration();
-  if (narration.length > 0) {
-    console.log(`narration: ${narration.length} segment(s), voiceover will be muxed`);
-  }
+  const args = process.argv.slice(2);
+  const only = args.includes("--scenario") ? args[args.indexOf("--scenario") + 1] : null;
+
   const executablePath = chromiumPath();
   const browser = await chromium.launch({
     executablePath,
     headless: true,
-    args: ["--no-sandbox", "--disable-dev-shm-usage"],
+    args: ["--no-sandbox", "--disable-dev-shm-usage", "--hide-scrollbars"],
   });
+  const storage = await signIn(browser);
 
-  // Sign in once without recording so the video never shows credentials.
-  const authContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-  const authPage = await authContext.newPage();
-  await authPage.goto(`${BASE}/login`, { waitUntil: "domcontentloaded" });
-  await authPage.fill('input[name="email"]', EMAIL);
-  await authPage.fill('input[name="password"]', PASSWORD);
-  await Promise.all([
-    authPage.waitForURL(/\/dashboard/, { timeout: 20000 }),
-    authPage.click('button[type="submit"]'),
-  ]);
-  const storage = await authContext.storageState();
-  await authContext.close();
+  const reorderId = await seededRequestId("Wholesale reorder");
+  const artworkId = await seededRequestId("Artwork approvals");
 
-  const context = await browser.newContext({
-    viewport: { width: 1440, height: 900 },
-    deviceScaleFactor: 1,
-    storageState: storage,
-    recordVideo: { dir: OUT_DIR, size: { width: 1440, height: 900 } },
-  });
-  const page = await context.newPage();
-  const video = page.video();
-  recordStart = Date.now();
+  const scenarios: Record<string, (d: Director) => Promise<void>> = {
+    // 1. A CFO request becomes a brief, criteria and stories.
+    ask: async (d) => {
+      const { page } = d;
 
-  // 1. Agent room
-  await page.goto(`${BASE}/dashboard`, { waitUntil: "networkidle" });
-  await chapter(
-    page,
-    "The agent room",
-    "Every BA agent is one click away. No blank prompt: each runs from an editable brief."
-  );
+      await d.chapter("The ask", "One request, in the CFO's own words");
+      await d.goto(`${BASE}/requests`);
+      await d.hold(600);
+      await d.click(page.getByRole("link", { name: /New request/i }).first());
+      await page.waitForURL(/\/requests\/new/, { timeout: 15000 });
+      await page.waitForTimeout(400);
+      await d.finish();
 
+      await d.chapter("Filed in plain language", "No template, no blank brief");
+      await d.type(page.locator("#title"), "Wholesale reorder for stockists");
+      await d.type(
+        page.locator("#description"),
+        "Our CFO wants wholesale customers to repeat a past order from the portal. Keep their tier price, MOQ and artwork, and show what changed before they confirm."
+      );
+      await d.scroll(300, 6);
+      await d.finish();
+      await d.click(page.getByRole("button", { name: /File request/i }));
+      await page.waitForTimeout(600);
 
-  // 2. Requests
-  await page.goto(`${BASE}/requests`, { waitUntil: "networkidle" });
-  await chapter(
-    page,
-    "One request, one pipeline",
-    "A stakeholder request moves from discovery to an approved brief, a spec, and a team-ready plan."
-  );
+      await d.goto(`${BASE}/requests/${reorderId}`);
+      await d.chapter("The brief", "The problem, the outcome, and what done means");
+      await d.scrollTo(page.getByText("Business Requirements (BRD)").first(), "center");
+      await d.finish();
 
+      await d.chapter("Acceptance criteria", "Written as tests, not adjectives");
+      await d.scrollTo(page.getByText("Acceptance criteria").first(), "center");
+      await d.finish();
 
-  // 3. BRD
-  const requestLink = page
-    .locator('a[href^="/requests/"]')
-    .filter({ hasText: /Wholesale reorder/i })
-    .first();
-  await requestLink.click();
-  await page.waitForLoadState("networkidle");
-  await chapter(
-    page,
-    "A brief, not a blank page",
-    "Discovery freezes what the stakeholder actually said, then the BRD is written in plain language."
-  );
-  await focus(page, ".card");
+      await d.chapter("Stories", "Split, sized and ready for grooming");
+      await d.scrollTo(page.getByRole("heading", { name: /^Stories$/i }).first(), "start");
+      await d.finish();
 
+      await d.chapter("Close");
+      await endCard(page, {
+        kicker: "What the CFO gets back",
+        headline: "A brief. The criteria. The stories.",
+        sub: "One conversation, written up the way a delivery team can actually use it.",
+      });
+      await d.finish(1200);
+    },
 
-  await page.getByText("Business Requirements (BRD)").first().scrollIntoViewIfNeeded();
-  await page.waitForTimeout(500);
-  await chapter(
-    page,
-    "Acceptance criteria you can test",
-    "Gherkin scenarios and explicit criteria travel with the brief into Jira and QA."
-  );
+    // 2. The repository is the map: design truth, then the proposed change.
+    repo: async (d) => {
+      const { page } = d;
 
+      await d.goto(`${BASE}/integrations`);
+      await d.chapter("Connected", "Read-only access to the repository");
+      await d.scroll(220, 5);
+      await d.finish();
 
-  // 4. Design truth / proposal
-  await page.getByText("Design proposal").first().scrollIntoViewIfNeeded();
-  await page.waitForTimeout(500);
-  await chapter(
-    page,
-    "The design truth",
-    "MyLittleBA derives the real screens and components from the code, then proposes what this request changes."
-  );
+      await d.goto(`${BASE}/design`);
+      await d.chapter("Design truth", "Screens, components and states, from the code");
+      await d.scrollTo(page.getByRole("heading", { name: /^Screens$/i }).first(), "center");
+      await d.finish();
 
+      await d.goto(`${BASE}/requests/${reorderId}`);
+      await d.chapter("The change", "What is new, what is reused, what moves");
+      await d.scrollTo(page.getByText("Design proposal").first(), "start");
+      await d.finish();
 
-  await page.goto(`${BASE}/design`, { waitUntil: "networkidle" });
-  await chapter(
-    page,
-    "Current truth, from the code",
-    "Every screen and state, derived from the code. Read-only by design: no manual drift."
-  );
+      await d.chapter("Close");
+      await endCard(page, {
+        kicker: "Grounded in the code",
+        headline: "Fewer surprises in review.",
+        sub: "The map is the repository, not a workshop drawing that was true six months ago.",
+      });
+      await d.finish(1200);
+    },
 
-  await page.evaluate(() => window.scrollBy({ top: 420, behavior: "smooth" }));
+    // 3. The handover pack: tasks, dependencies, stories and tests.
+    handover: async (d) => {
+      const { page } = d;
 
+      await d.goto(`${BASE}/requests/${artworkId}`);
+      await d.chapter("Handover", "A brief the team can start on Monday");
+      await d.scrollTo(page.getByText("Delivery team").first(), "start");
+      await d.finish();
 
-  // 5. Delivery
-  await page.goto(`${BASE}/requests`, { waitUntil: "networkidle" });
-  const artworkLink = page
-    .locator('a[href^="/requests/"]')
-    .filter({ hasText: /Artwork/i })
-    .first();
-  if ((await artworkLink.count()) > 0) {
-    await artworkLink.click();
-  } else {
-    await page.locator('a[href^="/requests/"]').nth(1).click();
+      await d.chapter("The plan", "Every role, with dependencies worked out");
+      await d.scrollTo(page.getByText("Approval queue flow").first(), "center");
+      await d.finish();
+
+      await d.goto(`${BASE}/delivery`);
+      await d.chapter("The pack", "Stories, diagrams, tests and release notes");
+      await d.scroll(360, 7);
+      await d.finish();
+
+      await d.chapter("Close");
+      await endCard(page, {
+        kicker: "Handover, done",
+        headline: "By Monday, they are building.",
+        sub: "Tasks, dependencies, stories, test cases and release notes, in one pack.",
+      });
+      await d.finish(1200);
+    },
+  };
+
+  const order = Object.keys(scenarios).filter((slug) => !only || slug === only);
+
+  for (const slug of order) {
+    const narration = loadNarration(slug);
+    const context = await newRecordingContext(browser, storage);
+    const page = await context.newPage();
+    const video = page.video();
+    const director = new Director(page, narration);
+    await page.mouse.move(720, 430);
+    await page.waitForTimeout(300);
+    director.markStart();
+
+    console.log(`recording ${slug}…`);
+    await scenarios[slug](director);
+
+    const timeline: TimelineEntry[] = director.timeline;
+    await context.close();
+    const webm = video ? await video.path() : null;
+    if (!webm || !fs.existsSync(webm)) throw new Error(`no video for ${slug}`);
+
+    const output = renderVoicedVideo({ webm, timeline, narration, slug });
+    console.log(`  ${slug}: ${output}`);
   }
-  await page.waitForLoadState("networkidle");
-  await page.getByText("Delivery team").first().scrollIntoViewIfNeeded();
-  await page.waitForTimeout(500);
-  await chapter(
-    page,
-    "A team-ready plan",
-    "Thirteen delivery tasks with dependencies, validated by the BA before anything is built."
-  );
 
-
-  // 6. Closing card
-  await page.goto(`${BASE}/dashboard`, { waitUntil: "networkidle" });
-  await page.evaluate(() => {
-    const card = document.createElement("div");
-    card.style.cssText = [
-      "position:fixed",
-      "inset:0",
-      "z-index:2147483647",
-      "background:#0f0f0f",
-      "color:#fff",
-      "display:flex",
-      "flex-direction:column",
-      "align-items:center",
-      "justify-content:center",
-      "gap:14px",
-      "font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif",
-    ].join(";");
-    card.innerHTML = `
-      <div style="font-size:13px;letter-spacing:.32em;text-transform:uppercase;color:#c8a96a">MyLittleBA</div>
-      <div style="font-size:38px;font-weight:600;letter-spacing:-0.02em">A senior BA, on tap.</div>
-      <div style="font-size:15px;color:#bdbdbd">Specs, stories, UML, UX, plan, QA and handover — from the code and the request.</div>
-      <div style="margin-top:18px;font-size:13px;color:#8f8f8f">app.bedifferentpackaging.com</div>
-    `;
-    document.body.appendChild(card);
-  });
-  await page.waitForTimeout(300);
-  await beat(page, 4200);
-
-  await context.close();
   await browser.close();
-
-  const webm = video ? await video.path() : null;
-  if (!webm || !fs.existsSync(webm)) throw new Error("No video was produced.");
-
-  const mp4 = path.join(OUT_DIR, "mylittleba-demo.mp4");
-  const ffmpeg = ffmpegPath();
-  if (ffmpeg) {
-    const result = spawnSync(
-      ffmpeg,
-      [
-        "-y",
-        "-i",
-        webm,
-        "-c:v",
-        "libx264",
-        "-preset",
-        "medium",
-        "-crf",
-        "20",
-        "-pix_fmt",
-        "yuv420p",
-        "-movflags",
-        "+faststart",
-        mp4,
-      ],
-      { encoding: "utf8" }
-    );
-    if (result.status !== 0) {
-      console.warn("[video] ffmpeg failed, keeping the webm only:");
-      console.warn((result.stderr ?? "").split("\n").slice(-6).join("\n"));
-    }
-  }
-
-  console.log(`webm: ${webm}`);
-  if (fs.existsSync(mp4)) console.log(`mp4:  ${mp4}`);
-
-  // Mux the narration onto the silent cut.
-  if (ffmpeg && narration.length > 0 && fs.existsSync(mp4)) {
-    const voiced = path.join(OUT_DIR, "mylittleba-demo-voiced.mp4");
-    const inputs = ["-i", mp4];
-    const filters: string[] = [];
-    narration.forEach((segment, index) => {
-      const mark = timeline.find((entry) => entry.index === index);
-      const delay = Math.max(0, mark?.startMs ?? 0);
-      inputs.push("-i", segment.file);
-      filters.push(`[${index + 1}:a]adelay=${delay}|${delay}[a${index}]`);
-    });
-    const mix = `${narration.map((_, index) => `[a${index}]`).join("")}amix=inputs=${narration.length}:duration=longest:dropout_transition=0:normalize=0[aout]`;
-    const result = spawnSync(
-      ffmpeg,
-      [
-        "-y",
-        ...inputs,
-        "-filter_complex",
-        `${filters.join(";")};${mix}`,
-        "-map",
-        "0:v",
-        "-map",
-        "[aout]",
-        "-c:v",
-        "copy",
-        "-c:a",
-        "aac",
-        "-b:a",
-        "160k",
-        "-movflags",
-        "+faststart",
-        voiced,
-      ],
-      { encoding: "utf8" }
-    );
-    if (result.status === 0) console.log(`voiced: ${voiced}`);
-    else {
-      console.warn("[video] voiceover mux failed:");
-      console.warn((result.stderr ?? "").split("\n").slice(-6).join("\n"));
-    }
-  }
+  await db.$disconnect();
 }
 
-void main().catch((error) => {
+void main().catch(async (error) => {
   console.error(error);
+  await db.$disconnect().catch(() => undefined);
   process.exit(1);
 });

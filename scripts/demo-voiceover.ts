@@ -1,74 +1,88 @@
 /**
- * Synthesize the demo narration with a neural voice (Microsoft Edge TTS, no key)
- * and record each segment's duration for the recorder to align chapters.
+ * Synthesize the narration for every demo scenario with Piper (local neural
+ * TTS, no key, no network) and record each segment's duration.
  *
- * Run: npx tsx scripts/demo-voiceover.ts
- * Output: tmp/demo-video/vo/<n>.mp3 and tmp/demo-video/vo/timings.json
+ * Run: npx tsx scripts/demo-voiceover.ts [--scenario ask]
+ * Output: tmp/demo-video/vo/<scenario>/<n>.wav and timings.json
  */
 
 import "./load-env";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { createRequire } from "node:module";
+import { mediaDurationMs, VO_DIR } from "./demo-lib";
 
-const require = createRequire(import.meta.url);
-// Optional tooling: installed with `npm install --no-save msedge-tts ffprobe-static`.
-const { MsEdgeTTS, OUTPUT_FORMAT } = require("msedge-tts") as {
-  MsEdgeTTS: new () => {
-    setMetadata: (voice: string, format: string) => Promise<void>;
-    toFile: (dir: string, text: string) => Promise<unknown>;
-  };
-  OUTPUT_FORMAT: { AUDIO_24KHZ_96KBITRATE_MONO_MP3: string };
-};
-const ffprobePath = require("ffprobe-static").path as string;
-
-const VOICE = process.env.DEMO_VOICE ?? "en-ZA-LukeNeural";
-const OUT = path.join(process.cwd(), "tmp", "demo-video", "vo");
 const SCRIPT = path.join(process.cwd(), "scripts", "demo-narration.json");
+const PIPER = path.join(process.cwd(), "tmp", "piper", "piper.exe");
+const MODEL =
+  process.env.PIPER_MODEL ??
+  path.join(process.cwd(), "tmp", "piper", "en_US-lessac-medium.onnx");
 
 interface Segment {
   chapter: string;
   text: string;
 }
 
-function durationMs(file: string): number {
+type Script = Record<string, Segment[]>;
+
+/** Soft, unhurried delivery: slower, a little breathier, generous pauses. */
+function synthesize(text: string, target: string): void {
   const result = spawnSync(
-    ffprobePath,
-    ["-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", file],
-    { encoding: "utf8" }
+    PIPER,
+    [
+      "--model",
+      MODEL,
+      "--output_file",
+      target,
+      "--length_scale",
+      "1.12",
+      "--noise_scale",
+      "0.62",
+      "--noise_w",
+      "0.8",
+      "--sentence_silence",
+      "0.35",
+    ],
+    { input: text, encoding: "utf8" }
   );
-  const seconds = Number.parseFloat((result.stdout ?? "").trim());
-  if (!Number.isFinite(seconds)) throw new Error(`could not read duration of ${file}`);
-  return Math.round(seconds * 1000);
+  if (result.status !== 0 || !fs.existsSync(target)) {
+    throw new Error(
+      `piper failed for "${text.slice(0, 40)}…":\n${(result.stderr ?? "").slice(-400)}`
+    );
+  }
 }
 
 async function main() {
-  const segments = JSON.parse(fs.readFileSync(SCRIPT, "utf8")) as Segment[];
-  fs.mkdirSync(OUT, { recursive: true });
+  const args = process.argv.slice(2);
+  const only = args.includes("--scenario") ? args[args.indexOf("--scenario") + 1] : null;
 
-  const tts = new MsEdgeTTS();
-  await tts.setMetadata(VOICE, OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3);
+  if (!fs.existsSync(PIPER)) throw new Error(`piper not found at ${PIPER}`);
+  if (!fs.existsSync(MODEL)) throw new Error(`piper model not found at ${MODEL}`);
 
-  const timings: Array<Segment & { file: string; durationMs: number }> = [];
-  for (let index = 0; index < segments.length; index += 1) {
-    const segment = segments[index];
-    const scratch = path.join(OUT, `scratch-${index}`);
-    fs.mkdirSync(scratch, { recursive: true });
-    // Signature: toFile(outputDirectory, text). The file is `audio.mp3`.
-    await tts.toFile(scratch, segment.text);
-    // msedge-tts writes `audio.mp3` inside the output directory.
-    const produced = path.join(scratch, "audio.mp3");
-    if (!fs.existsSync(produced)) throw new Error(`no audio for segment ${index}`);
-    const target = path.join(OUT, `${index}.mp3`);
-    fs.copyFileSync(produced, target);
-    fs.rmSync(scratch, { recursive: true, force: true });
-    timings.push({ ...segment, file: target, durationMs: durationMs(target) });
-    console.log(`${index + 1}/${segments.length}  ${(timings[index].durationMs / 1000).toFixed(1)}s  ${segment.chapter}`);
+  const script = JSON.parse(fs.readFileSync(SCRIPT, "utf8")) as Script;
+  const scenarios = Object.keys(script).filter((key) => !only || key === only);
+  if (scenarios.length === 0) throw new Error(`no scenario named ${only}`);
+
+  for (const scenario of scenarios) {
+    const out = path.join(VO_DIR, scenario);
+    fs.mkdirSync(out, { recursive: true });
+    const segments = script[scenario];
+    const timings: Array<Segment & { file: string; durationMs: number }> = [];
+
+    for (let index = 0; index < segments.length; index += 1) {
+      const segment = segments[index];
+      const target = path.join(out, `${index}.wav`);
+      synthesize(segment.text, target);
+      timings.push({ ...segment, file: target, durationMs: mediaDurationMs(target) });
+      console.log(
+        `  ${scenario} ${index + 1}/${segments.length}  ${(timings[index].durationMs / 1000).toFixed(1)}s  ${segment.chapter}`
+      );
+    }
+
+    fs.writeFileSync(path.join(out, "timings.json"), JSON.stringify(timings, null, 2));
   }
 
-  fs.writeFileSync(path.join(OUT, "timings.json"), JSON.stringify(timings, null, 2));
-  console.log(`wrote ${path.join(OUT, "timings.json")}`);
+  console.log(`wrote ${VO_DIR}`);
 }
 
 void main().catch((error) => {

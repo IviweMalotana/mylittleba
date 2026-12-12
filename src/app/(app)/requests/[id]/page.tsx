@@ -953,10 +953,10 @@ export default async function RequestDetail(
 
           {devOpsNotes.length > 0 && (
             <>
-              <h4>Needs a human or MCP tool</h4>
+              <h4>Handover notes</h4>
               <p className="small muted" style={{ margin: "4px 0 10px" }}>
-                Infra/third-party work the automated pipeline can&apos;t do from a
-                pull request — tracked on its own DevOps delivery ticket.
+                Work that needs a person or another tool. It travels with the
+                brief as its own DevOps ticket.
               </p>
               <ul>
                 {devOpsNotes.map((n, i) => (

@@ -1,34 +1,64 @@
-[
-  {
-    "chapter": "The agent room",
-    "text": "This is MyLittleBA — a little BA on tap for product owners and business analysts."
-  },
-  {
-    "chapter": "One request, one pipeline",
-    "text": "Every request runs one pipeline, from a raw ask to an approved brief."
-  },
-  {
-    "chapter": "A brief, not a blank page",
-    "text": "It interviews the stakeholder, then writes the brief in plain language."
-  },
-  {
-    "chapter": "Acceptance criteria you can test",
-    "text": "Gherkin scenarios and acceptance criteria travel with it, straight into Jira."
-  },
-  {
-    "chapter": "The design truth",
-    "text": "It also proposes the design change, grounded in the real code."
-  },
-  {
-    "chapter": "Current truth, from the code",
-    "text": "Current screens, components and states are read from the repository — never hand-drawn."
-  },
-  {
-    "chapter": "A team-ready plan",
-    "text": "And it hands the team thirteen validated tasks, with their dependencies."
-  },
-  {
-    "chapter": "Closing",
-    "text": "MyLittleBA. Your little BA, on tap."
-  }
-]
+{
+  "ask": [
+    {
+      "chapter": "The ask",
+      "text": "My CFO wants wholesale customers to reorder from the portal. I do not start with a blank document. I start with the ask."
+    },
+    {
+      "chapter": "Filed in plain language",
+      "text": "I file it the way she said it. No template, no blank brief."
+    },
+    {
+      "chapter": "The brief",
+      "text": "It comes back as a brief I can actually read. The problem, the outcome, and what done looks like."
+    },
+    {
+      "chapter": "Acceptance criteria",
+      "text": "Acceptance criteria written as tests, not adjectives. QA can pick these up on day one."
+    },
+    {
+      "chapter": "Stories",
+      "text": "And the stories are already split and sized, ready for grooming."
+    },
+    {
+      "chapter": "Close",
+      "text": "One conversation. A brief, the criteria, and the stories."
+    }
+  ],
+  "repo": [
+    {
+      "chapter": "Connected",
+      "text": "Before it writes anything, it reads the repository."
+    },
+    {
+      "chapter": "Design truth",
+      "text": "Screens, components and states, pulled from the code. Not from memory, and not from a workshop."
+    },
+    {
+      "chapter": "The change",
+      "text": "So when my request touches checkout, it can tell me what changes, what gets reused, and what is new."
+    },
+    {
+      "chapter": "Close",
+      "text": "Fewer surprises in review, because the map is real."
+    }
+  ],
+  "handover": [
+    {
+      "chapter": "Handover",
+      "text": "A brief is only useful if the team can start on Monday."
+    },
+    {
+      "chapter": "The plan",
+      "text": "Every role gets its tasks, with the dependencies already worked out."
+    },
+    {
+      "chapter": "The pack",
+      "text": "Stories, diagrams, test cases and release notes travel together, so nobody has to ask what I meant."
+    },
+    {
+      "chapter": "Close",
+      "text": "By Monday morning, they are building."
+    }
+  ]
+}
