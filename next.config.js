@@ -1,5 +1,7 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // The dev server indicator would appear in recorded demo footage.
+  devIndicators: false,
   reactStrictMode: true,
   async headers() {
     return [

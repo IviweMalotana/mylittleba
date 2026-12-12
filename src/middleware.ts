@@ -16,7 +16,8 @@ import { isConsoleHost } from "@/lib/console/host";
  */
 
 const PRODUCTION = process.env.NODE_ENV === "production";
-const ACTIVE_COOKIE = PRODUCTION ? "__Host-mylittleba_active" : "mylittleba_active";
+const SECURE_COOKIES = PRODUCTION && process.env.COOKIE_INSECURE !== "1";
+const ACTIVE_COOKIE = SECURE_COOKIES ? "__Host-mylittleba_active" : "mylittleba_active";
 const TOUCH_INTERVAL_MS = 60 * 1000;
 const SESSION_NAMES = PRODUCTION
   ? ["__Host-mylittleba_session", "mylittleba_session", "__Host-baton_session", "baton_session"]
@@ -33,7 +34,7 @@ function withActivity(request: NextRequest, response: NextResponse): NextRespons
   response.cookies.set(ACTIVE_COOKIE, String(Date.now()), {
     httpOnly: true,
     sameSite: "lax",
-    secure: PRODUCTION,
+    secure: SECURE_COOKIES,
     path: "/",
     maxAge: 60 * 60 * 24 * 7,
   });
@@ -123,7 +124,10 @@ export function middleware(request: NextRequest) {
   }
 
   const { pathname } = request.nextUrl;
-  const documentRequest = isDocumentRequest(request, pathname);
+  // Only GET documents need the nonce rewrite. Server actions and uploads are
+  // POSTs and must keep their original headers (including the session cookie).
+  const documentRequest =
+    request.method === "GET" && isDocumentRequest(request, pathname);
 
   if (!isConsoleHost(request.headers.get("host"))) {
     const response = documentRequest

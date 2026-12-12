@@ -12,13 +12,14 @@ const PRODUCTION = process.env.NODE_ENV === "production";
  * uses the prefixed name. The pre-rename cookie names are still read so nobody
  * is logged out by the rename; they can be dropped after a release cycle.
  */
-const SESSION_COOKIE = PRODUCTION
+const SECURE_COOKIES = PRODUCTION && process.env.COOKIE_INSECURE !== "1";
+const SESSION_COOKIE = SECURE_COOKIES
   ? "__Host-mylittleba_session"
   : "mylittleba_session";
 const SESSION_COOKIE_LEGACY = PRODUCTION
   ? ["__Host-baton_session", "baton_session", "baton_session"]
   : ["baton_session", "MyLittleBA_session"];
-const ACTIVE_COOKIE = PRODUCTION
+const ACTIVE_COOKIE = SECURE_COOKIES
   ? "__Host-mylittleba_active"
   : "mylittleba_active";
 
@@ -75,14 +76,14 @@ export async function createSession(payload: SessionPayload): Promise<void> {
   (await cookies()).set(SESSION_COOKIE, token, {
     httpOnly: true,
     sameSite: "lax",
-    secure: PRODUCTION,
+    secure: SECURE_COOKIES,
     path: "/",
     maxAge: SESSION_MAX_SECONDS,
   });
   (await cookies()).set(ACTIVE_COOKIE, String(Date.now()), {
     httpOnly: true,
     sameSite: "lax",
-    secure: PRODUCTION,
+    secure: SECURE_COOKIES,
     path: "/",
     maxAge: SESSION_MAX_SECONDS,
   });
@@ -103,7 +104,7 @@ export async function createMfaPending(userId: string): Promise<void> {
   (await cookies()).set(MFA_COOKIE, token, {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    secure: SECURE_COOKIES,
     // Covers both the product MFA page (/login/mfa) and the console's own
     // (/console/login/mfa). A path of "/login" would never reach the console.
     path: "/",
