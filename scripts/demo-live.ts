@@ -139,7 +139,8 @@ async function main() {
     await page.fill('input[name="title"]', TITLE);
     await page.fill('textarea[name="description"]', DESCRIPTION);
     await page.waitForTimeout(2600);
-    await page.click('button[type="submit"]');
+    // The shell's Sign out is also a submit button; target the form's own.
+    await page.click('button:has-text("File request")');
     await page.waitForURL((url) => /\/requests\/[a-z0-9]{20,}$/i.test(url.pathname), { timeout: 40000 });
     requestUrl = page.url();
     await page.waitForTimeout(2500);
