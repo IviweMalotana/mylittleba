@@ -78,13 +78,37 @@ const CURSOR_INIT = String.raw`(() => {
     cursor.style.cssText =
       "position:fixed;left:0;top:0;width:22px;height:22px;z-index:2147483647;" +
       "pointer-events:none;transform:translate(-80px,-80px);" +
-      "filter:drop-shadow(0 2px 3px rgba(0,0,0,.35));";
+      "filter:drop-shadow(0 2px 3px rgba(0,0,0,.35));" +
+      "animation:demoPulse 1.1s ease-in-out infinite;";
     document.body.appendChild(cursor);
 
+    // Compositor-driven motion keeps frames coming even if timers are throttled.
+    if (!document.getElementById("demo-pulse-style")) {
+      const style = document.createElement("style");
+      style.id = "demo-pulse-style";
+      style.textContent =
+        "@keyframes demoPulse { 0%,100% { opacity: .86 } 50% { opacity: 1 } }";
+      document.head.appendChild(style);
+    }
+
+    let baseX = 720;
+    let baseY = 430;
+
     window.addEventListener("mousemove", (event) => {
-      cursor.style.transform =
-        "translate(" + (event.clientX - 2) + "px," + (event.clientY - 2) + "px)";
+      baseX = event.clientX - 2;
+      baseY = event.clientY - 2;
     }, true);
+
+    // A hand is never perfectly still. This keeps every frame moving even while
+    // the page is being read, so the recording never looks like a still.
+    let phase = 0;
+    setInterval(() => {
+      phase += 0.14;
+      const dx = Math.sin(phase) * 1.7;
+      const dy = Math.cos(phase * 0.8) * 1.2;
+      cursor.style.transform =
+        "translate(" + (baseX + dx) + "px," + (baseY + dy) + "px)";
+    }, 90);
 
     window.addEventListener("mousedown", (event) => {
       const ripple = document.createElement("div");
@@ -115,7 +139,6 @@ export async function newRecordingContext(
     viewport: { width: 1440, height: 900 },
     deviceScaleFactor: 1,
     storageState: storage,
-    recordVideo: { dir: OUT_DIR, size: { width: 1440, height: 900 } },
   });
   await context.addInitScript({ content: CURSOR_INIT });
   return context;
@@ -157,7 +180,15 @@ export class Director {
     const vo = entry ? this.narration[entry.index] : undefined;
     const target = Math.max(minimumMs, vo?.durationMs ? vo.durationMs + 500 : 0);
     const spent = this.elapsed - this.chapterStarted;
-    if (spent < target) await this.page.waitForTimeout(target - spent);
+    const remaining = target - spent;
+    if (remaining <= 0) return;
+
+    // Read slowly down the page rather than freezing on one frame.
+    const steps = Math.max(1, Math.ceil(remaining / 200));
+    for (let step = 0; step < steps; step += 1) {
+      await this.page.mouse.wheel(0, 4);
+      await this.page.waitForTimeout(200);
+    }
   }
 
   /** Hold a beat without changing the caption (end card). */
@@ -205,8 +236,11 @@ export class Director {
   }
 
   async goto(url: string): Promise<void> {
-    await this.page.goto(url, { waitUntil: "networkidle" });
+    await this.page.goto(url, { waitUntil: "domcontentloaded" });
     await this.page.waitForTimeout(350);
+    // The pointer element is recreated on navigation and starts at the centre;
+    // restore where the hand actually is so it does not vanish.
+    await this.page.mouse.move(this.cursor.x, this.cursor.y, { steps: 2 });
   }
 
   /** Move the pointer along an eased path so the recording shows travel. */
@@ -264,16 +298,69 @@ export class Director {
   }
 }
 
+/** Grab frames at a fixed interval so the capture never drops still moments. */
+export async function startFrameGrabber(page: Page, intervalMs = 90) {
+  const dir = path.join(OUT_DIR, "frames");
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(dir, { recursive: true });
+
+  const client = await page.context().newCDPSession(page);
+  let frame = 0;
+  let running = true;
+  const startedAt = Date.now();
+
+  const tick = async (): Promise<void> => {
+    if (!running) return;
+    const began = Date.now();
+    try {
+      const shot = await client.send("Page.captureScreenshot", {
+        format: "jpeg",
+        quality: 82,
+        fromSurface: true,
+        captureBeyondViewport: false,
+      });
+      fs.writeFileSync(
+        path.join(dir, `frame_${String(frame).padStart(5, "0")}.jpg`),
+        Buffer.from(shot.data, "base64")
+      );
+      frame += 1;
+    } catch {
+      // A navigation can drop one frame; the next tick continues.
+    }
+    if (running) {
+      const spent = Date.now() - began;
+      setTimeout(() => void tick(), Math.max(0, intervalMs - spent));
+    }
+  };
+  void tick();
+
+  return {
+    async stop(): Promise<{ dir: string; frames: number; wallMs: number }> {
+      running = false;
+      await new Promise((resolve) => setTimeout(resolve, intervalMs * 2));
+      await client.detach().catch(() => undefined);
+      return { dir, frames: frame, wallMs: Date.now() - startedAt };
+    },
+  };
+}
 /** Full-frame closing card, in the same voice as the captions. */
 export async function endCard(
   page: Page,
   lines: { kicker: string; headline: string; sub: string }
 ): Promise<void> {
   await page.evaluate(({ kicker, headline, sub }) => {
+    if (!document.getElementById("demo-card-style")) {
+      const style = document.createElement("style");
+      style.id = "demo-card-style";
+      style.textContent =
+        "@keyframes demoCardDrift { from { transform: scale(1) } to { transform: scale(1.035) } }";
+      document.head.appendChild(style);
+    }
     const card = document.createElement("div");
     card.id = "demo-endcard";
+    card.style.animation = "demoCardDrift 8s linear forwards";
     card.style.cssText =
-      "position:fixed;inset:0;z-index:2147483647;background:#0f0f0f;color:#fff;" +
+      "position:fixed;inset:0;z-index:2147483645;background:#0f0f0f;color:#fff;" +
       "display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;" +
       "font-family:ui-sans-serif,system-ui,-apple-system,'Segoe UI',sans-serif;text-align:center;padding:0 80px;";
     card.innerHTML =
@@ -294,20 +381,23 @@ export async function endCard(
 
 /** Encode the webm and lay the narration segments over it at their marks. */
 export function renderVoicedVideo(input: {
-  webm: string;
+  frames: { dir: string; frames: number; wallMs: number };
   timeline: TimelineEntry[];
   narration: Segment[];
   slug: string;
 }): string {
-  const { webm, timeline, narration, slug } = input;
+  const { frames, timeline, narration, slug } = input;
   fs.mkdirSync(OUT_DIR, { recursive: true });
   const silent = path.join(OUT_DIR, `${slug}.mp4`);
   const voiced = path.join(OUT_DIR, `${slug}-voiced.mp4`);
   const ffmpeg = ffmpegPath();
+  const fps = Math.max(6, Math.min(30, frames.frames / (frames.wallMs / 1000)));
 
   const encode = spawnSync(
     ffmpeg,
-    ["-y", "-i", webm, "-c:v", "libx264", "-preset", "medium", "-crf", "20",
+    ["-y", "-framerate", fps.toFixed(3), "-i", path.join(frames.dir, "frame_%05d.jpg"),
+     "-vf", "noise=alls=4:allf=t+u",
+     "-c:v", "libx264", "-preset", "medium", "-crf", "20",
      "-pix_fmt", "yuv420p", "-movflags", "+faststart", silent],
     { encoding: "utf8" }
   );

@@ -25,6 +25,7 @@ import {
   endCard,
   newRecordingContext,
   renderVoicedVideo,
+  startFrameGrabber,
   type Segment,
   type TimelineEntry,
 } from "./demo-lib";
@@ -100,8 +101,6 @@ async function main() {
       const { page } = d;
 
       await d.chapter("The ask", "One request, in the CFO's own words");
-      await d.goto(`${BASE}/requests`);
-      await d.hold(600);
       await d.click(page.getByRole("link", { name: /New request/i }).first());
       await page.waitForURL(/\/requests\/new/, { timeout: 15000 });
       await page.waitForTimeout(400);
@@ -144,7 +143,6 @@ async function main() {
     repo: async (d) => {
       const { page } = d;
 
-      await d.goto(`${BASE}/integrations`);
       await d.chapter("Connected", "Read-only access to the repository");
       await d.scroll(220, 5);
       await d.finish();
@@ -172,7 +170,6 @@ async function main() {
     handover: async (d) => {
       const { page } = d;
 
-      await d.goto(`${BASE}/requests/${artworkId}`);
       await d.chapter("Handover", "A brief the team can start on Monday");
       await d.scrollTo(page.getByText("Delivery team").first(), "start");
       await d.finish();
@@ -198,25 +195,36 @@ async function main() {
 
   const order = Object.keys(scenarios).filter((slug) => !only || slug === only);
 
+  const startUrls: Record<string, string> = {
+    ask: `${BASE}/requests`,
+    repo: `${BASE}/integrations`,
+    handover: `${BASE}/requests/${artworkId}`,
+  };
+
   for (const slug of order) {
     const narration = loadNarration(slug);
     const context = await newRecordingContext(browser, storage);
     const page = await context.newPage();
-    const video = page.video();
     const director = new Director(page, narration);
+
+    // Load the opening page before the clock starts, so the recording does not
+    // spend its first seconds on a blank load.
+    await page.goto(startUrls[slug], { waitUntil: "domcontentloaded" });
+    await page.waitForTimeout(900);
     await page.mouse.move(720, 430);
     await page.waitForTimeout(300);
+    const grabber = await startFrameGrabber(page);
     director.markStart();
 
     console.log(`recording ${slug}…`);
     await scenarios[slug](director);
 
+    const frames = await grabber.stop();
     const timeline: TimelineEntry[] = director.timeline;
     await context.close();
-    const webm = video ? await video.path() : null;
-    if (!webm || !fs.existsSync(webm)) throw new Error(`no video for ${slug}`);
 
-    const output = renderVoicedVideo({ webm, timeline, narration, slug });
+    const output = renderVoicedVideo({ frames, timeline, narration, slug });
+    fs.rmSync(frames.dir, { recursive: true, force: true });
     console.log(`  ${slug}: ${output}`);
   }
 

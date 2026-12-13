@@ -2,7 +2,7 @@
   "ask": [
     {
       "chapter": "The ask",
-      "text": "My CFO wants wholesale customers to reorder from the portal. I do not start with a blank document. I start with the ask."
+      "text": "My CFO wants wholesale customers to reorder from the portal. So I start with the ask."
     },
     {
       "chapter": "Filed in plain language",
@@ -10,15 +10,15 @@
     },
     {
       "chapter": "The brief",
-      "text": "It comes back as a brief I can actually read. The problem, the outcome, and what done looks like."
+      "text": "It comes back as a brief: the problem, the outcome, what done looks like."
     },
     {
       "chapter": "Acceptance criteria",
-      "text": "Acceptance criteria written as tests, not adjectives. QA can pick these up on day one."
+      "text": "Acceptance criteria written as tests. QA can use them on day one."
     },
     {
       "chapter": "Stories",
-      "text": "And the stories are already split and sized, ready for grooming."
+      "text": "Stories, already split and sized."
     },
     {
       "chapter": "Close",
@@ -32,11 +32,11 @@
     },
     {
       "chapter": "Design truth",
-      "text": "Screens, components and states, pulled from the code. Not from memory, and not from a workshop."
+      "text": "Screens, components and states, straight from the code."
     },
     {
       "chapter": "The change",
-      "text": "So when my request touches checkout, it can tell me what changes, what gets reused, and what is new."
+      "text": "So it can tell me what changes, what is reused, and what is new."
     },
     {
       "chapter": "Close",
@@ -46,19 +46,19 @@
   "handover": [
     {
       "chapter": "Handover",
-      "text": "A brief is only useful if the team can start on Monday."
+      "text": "A brief is only useful if the team can start."
     },
     {
       "chapter": "The plan",
-      "text": "Every role gets its tasks, with the dependencies already worked out."
+      "text": "Every role gets its tasks, with the dependencies worked out."
     },
     {
       "chapter": "The pack",
-      "text": "Stories, diagrams, test cases and release notes travel together, so nobody has to ask what I meant."
+      "text": "Stories, diagrams, tests and release notes travel together."
     },
     {
       "chapter": "Close",
-      "text": "By Monday morning, they are building."
+      "text": "By Monday, they are building."
     }
   ]
 }
