@@ -37,7 +37,6 @@ export function AppShell({
       <header className="appv2-bar">
         <div className="appv2-inner">
           <Link href="/dashboard" className="brand" aria-label={`${APP_NAME} home`}>
-            <span className="brand-dot" aria-hidden />
             {APP_NAME}
           </Link>
 

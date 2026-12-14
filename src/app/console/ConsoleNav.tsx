@@ -17,7 +17,6 @@ export function ConsoleNav({ children }: { children?: ReactNode }) {
     <header className="appv2-bar">
       <div className="appv2-inner">
         <span className="brand" aria-label="Platform console">
-          <span className="brand-dot" aria-hidden />
           Platform
         </span>
 

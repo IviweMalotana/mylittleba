@@ -56,7 +56,6 @@ export default function TermsPage() {
       <section className="site-panel">
         <header className="site-nav">
           <Link href="/" className="brand" aria-label={`${APP_NAME} home`}>
-            <span className="brand-dot" aria-hidden />
             {APP_NAME}
           </Link>
           <nav className="site-links" aria-label="Primary">

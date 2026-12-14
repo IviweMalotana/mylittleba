@@ -81,7 +81,6 @@ export function RegisterForm({ demo = false }: { demo?: boolean }) {
 export function AuthBrand() {
   return (
     <Link href="/" className="brand auth-brand" aria-label={`${APP_NAME} home`}>
-      <span className="brand-dot" aria-hidden />
       {APP_NAME}
     </Link>
   );
