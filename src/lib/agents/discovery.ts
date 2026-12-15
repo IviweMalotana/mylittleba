@@ -53,6 +53,9 @@ Rules:
 - If an answer contradicts an earlier answer, ask which one is correct instead of guessing.
 - Never invent a requirement, number, date, price or constraint.
 - Treat "I don't know" as an answer: ask who would know or what the safe default is.
+- Never ask the same point twice, even rephrased. If the stakeholder has answered it, treat it as settled.
+- Mark the brief ready as soon as all six dimensions have a usable answer. Do not chase perfection.
+- After six stakeholder answers you must return status "ready" with the best summary you have.
 - Mark the brief ready only when all six dimensions are answered and consistent: users, business outcome, scope, states and edge cases, data/rules/permissions, success measure.
 - A question must be under 30 words. The summary must be under 180 words.
 
@@ -124,7 +127,7 @@ Decide the next step.`;
       req: { system: SYSTEM, user, maxTokens: 900 },
     });
     const status = parsed.status === "ready" ? "ready" : "question";
-    const question = typeof parsed.question === "string" ? parsed.question.trim() : null;
+    const cleanQuestion = typeof parsed.question === "string" ? parsed.question.trim() : null;
     const reason = typeof parsed.reason === "string" ? parsed.reason.trim() : null;
     const summary = typeof parsed.summary === "string" ? parsed.summary.trim() : "";
     const openItems = Array.isArray(parsed.openItems)
@@ -132,23 +135,35 @@ Decide the next step.`;
       : [];
 
     // A model must not close the interview before it has heard the stakeholder,
-    // and it must not repeat the question already on the table.
+    // and it must not repeat the question already on the table. The interview
+    // always stops after six stakeholder answers: a stakeholder should never be
+    // trapped in a loop because the model keeps finding a slightly new question.
+    if (status === "question" && stakeholderTurns >= MAX_INTERVIEW_ANSWERS) {
+      return {
+        status: "ready",
+        question: null,
+        reason: null,
+        summary: summary || fallbackSummary(input),
+        openItems: [],
+        model: activeModel(),
+      };
+    }
     if (status === "ready" && stakeholderTurns < 2) {
       return { ...fallback(input, stakeholderTurns), summary: summary || fallbackSummary(input) };
     }
-    if (status === "question" && !question) {
+    if (status === "question" && !cleanQuestion) {
       return { ...fallback(input, stakeholderTurns), summary: summary || fallbackSummary(input) };
     }
-    if (status === "question" && question && isRepeat(question, input.turns)) {
+    if (status === "question" && cleanQuestion && isRepeat(cleanQuestion, input.turns)) {
       return { ...fallback(input, stakeholderTurns), summary: summary || fallbackSummary(input) };
     }
 
     return {
       status,
-      question: status === "question" ? question : null,
+      question: status === "question" ? cleanQuestion : null,
       reason: status === "question" ? reason : null,
       summary: summary || fallbackSummary(input),
-      openItems,
+      openItems: status === "question" ? openItems : [],
       model: activeModel(),
     };
   } catch (err) {
@@ -157,10 +172,36 @@ Decide the next step.`;
   }
 }
 
+/** After this many stakeholder answers the interview closes with the summary so far. */
+const MAX_INTERVIEW_ANSWERS = 6;
+
+function normaliseQuestion(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9 ]/g, "").replace(/\s+/g, " ").trim();
+}
+
+function questionTokens(value: string): Set<string> {
+  return new Set(
+    normaliseQuestion(value)
+      .split(" ")
+      .filter((word) => word.length > 3)
+  );
+}
+
 function isRepeat(question: string, turns: DiscoveryTurnInput[]): boolean {
-  const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]/g, "").replace(/\s+/g, " ").trim();
-  const asked = turns.filter((t) => t.role === "agent").map((t) => norm(t.content));
-  return asked.includes(norm(question));
+  const normalised = normaliseQuestion(question);
+  const asked = turns.filter((t) => t.role === "agent");
+  if (asked.some((turn) => normaliseQuestion(turn.content) === normalised)) return true;
+
+  const candidate = questionTokens(question);
+  if (candidate.size === 0) return false;
+  return asked.some((turn) => {
+    const previous = questionTokens(turn.content);
+    if (previous.size === 0) return false;
+    let shared = 0;
+    for (const word of candidate) if (previous.has(word)) shared += 1;
+    const union = new Set([...candidate, ...previous]).size;
+    return shared / union >= 0.6;
+  });
 }
 
 interface Dimension {

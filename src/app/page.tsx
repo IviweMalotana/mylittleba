@@ -125,11 +125,11 @@ export default async function Home() {
           </article>
           <article className="output">
             <span className="output-num">03</span>
-            <h3>CI and browser-verified PR</h3>
+            <h3>Validated and ready for dev</h3>
             <ul>
-              <li>Check-runs awaited before the PR</li>
-              <li>Browser QA on the branch preview</li>
-              <li>Evidence kept on the request</li>
+              <li>Browser validation before and after</li>
+              <li>UAT pack, defects and change pack</li>
+              <li>Handover pack kept on the request</li>
             </ul>
           </article>
         </div>

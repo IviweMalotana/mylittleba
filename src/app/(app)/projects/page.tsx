@@ -150,7 +150,7 @@ export default async function ProjectsPage() {
               label="Seed requirements corpus"
               pendingLabel="Queueing…"
               disabled={!canRun || !githubReady}
-              hint="Reads the repository and opens a PR with baseline Gherkin requirements."
+              hint="Reads the repository and records baseline Gherkin requirements in the corpus. Read-only."
             />
             <CompanyJobButton
               kind="extract_design"

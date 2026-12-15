@@ -343,7 +343,7 @@ export async function runStories(
           ctx.baseline ? `Existing product style and conventions (follow them):\n${ctx.baseline}` : "",
           "Write the stories.",
         ].join("\n"),
-        maxTokens: 2600,
+        maxTokens: 5000,
       },
     });
     drafts = normalizeStories(json, input, context);

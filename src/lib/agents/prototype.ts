@@ -264,7 +264,7 @@ async function generatePrototype(
           "",
           "Build the clickable prototype now.",
         ].join("\n"),
-        maxTokens: 4200,
+        maxTokens: 8000,
       },
     });
 

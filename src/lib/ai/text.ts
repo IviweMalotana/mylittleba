@@ -122,6 +122,7 @@ async function deepSeekText(args: {
   const base = env.DEEPSEEK_BASE_URL.replace(/\/$/, "").replace(/^https?:\/\//, "");
 
   let lastFinish = "unknown";
+  let bestText = "";
   for (const maxTokens of tokenBudgets(args.maxTokens ?? 2000)) {
     const payload = JSON.stringify({
       model: env.DEEPSEEK_MODEL,
@@ -175,12 +176,16 @@ async function deepSeekText(args: {
     }
 
     const text = (choice.message?.content ?? "").trim();
-    if (text) return text;
     lastFinish = choice.finish_reason ?? "unknown";
+    // Content cut off by the token budget is not usable: retry with more room.
+    // Keep it only as a last resort when every budget is exhausted.
+    if (text && lastFinish !== "length") return text;
+    if (text && !bestText) bestText = text;
     // Only a length-truncated answer is worth retrying with more room.
     if (lastFinish !== "length") break;
   }
 
+  if (bestText) return bestText;
   throw new Error(`DeepSeek returned an empty answer (finish: ${lastFinish}).`);
 }
 
@@ -212,14 +217,24 @@ export async function completeJson(
   let budget = args.maxTokens ?? 2000;
   let lastError: unknown = null;
   // A long structured answer can be cut off mid-object even when the provider
-  // returns content. Retry once with a much larger budget before giving up, so
-  // the generator can fall back to its deterministic template.
+  // returns content. Retry with a larger budget and an explicit instruction to
+  // keep the JSON compact, so the generator can still fall back to its
+  // deterministic template if every attempt fails.
   for (let attempt = 0; attempt < 2; attempt++) {
-    const text = await completeText({ ...args, maxTokens: budget });
+    const user =
+      attempt === 0
+        ? args.user
+        : `${args.user}\n\nIMPORTANT: your previous reply was cut off or was not valid JSON. Reply again with one COMPLETE, valid, compact JSON object matching the exact shape. Keep every string under 25 words, no markdown fences, no commentary.`;
+    const text = await completeText({ ...args, user, maxTokens: budget });
     try {
       return extractJson(text);
     } catch (err) {
       lastError = err;
+      if (attempt === 1) {
+        console.warn(
+          `[ai] JSON parse failed after retry: ${(err as Error).message} | tail: ${text.slice(-160).replace(/\s+/g, " ")}`
+        );
+      }
       budget = Math.min(Math.max(budget * 3, 6000), 16000);
     }
   }

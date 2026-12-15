@@ -123,8 +123,9 @@ export default async function SettingsPage(
           <div>
             <h2>GitHub</h2>
             <p className="muted small">
-              MyLittleBA reads the repo while it plans, then commits to a branch and
-              opens a PR when you approve. Nothing is written before that.
+              MyLittleBA reads the repo for context — code, components and
+              requirements. Access is read-only; nothing is written to your
+              repository.
             </p>
           </div>
           <span className={`badge ${connected ? "ok" : ""}`}>
@@ -198,9 +199,9 @@ export default async function SettingsPage(
           ) : (
             <>
               <p className="muted small">
-                Connect the GitHub account that owns (or can push to) your app
-                repo. MyLittleBA asks for repo access only; it never touches anything
-                until a request is approved.
+                Connect the GitHub account that owns your app repo. MyLittleBA asks
+                for read access only; it indexes code for briefs, stories and design
+                truth and never writes to the repository.
               </p>
               <div className="row" style={{ gap: 10, flexWrap: "wrap" }}>
                 {manage ? (

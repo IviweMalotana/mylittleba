@@ -42,7 +42,7 @@ export function ReleaseForm({ candidates }: { candidates: ReleaseCandidate[] }) 
 
       <div>
         <p className="small muted" style={{ marginBottom: 8 }}>
-          Completed requests in this release
+          Development-ready requests in this release
         </p>
         <div className="checklist">
           {candidates.map((candidate) => (
@@ -63,7 +63,7 @@ export function ReleaseForm({ candidates }: { candidates: ReleaseCandidate[] }) 
 
       <p className="small muted">
         MyLittleBA drafts customer, technical and internal notes from each request&apos;s
-        BRD and pull request. Review the notes after creating the release.
+        BRD and stories. Review the notes after creating the release.
       </p>
 
       {state?.error && <p className="error-text">{state.error}</p>}

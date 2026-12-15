@@ -67,8 +67,8 @@ export function CompanyRuntimeForm({
         <div>
           <h2>App &amp; browser verification</h2>
           <p className="muted small">
-            Where your app runs, how MyLittleBA signs in to it, and what QA is allowed
-            to rely on before a PR.
+            Where your app runs and how MyLittleBA signs in to it for browser
+            validation.
           </p>
         </div>
         {state?.ok && <span className="badge ok">Saved</span>}
@@ -184,9 +184,8 @@ export function CompanyRuntimeForm({
                 disabled={!canManage}
               />
               <span className="small">
-                Require browser verification — a failed or missing Playwright run
-                blocks the PR. Unchecked, MyLittleBA falls back to code review only,
-                clearly labelled.
+                Require browser verification — a failed or missing Playwright run is
+                flagged on the request. Unchecked, browser validation stays advisory.
               </span>
             </label>
           </div>
@@ -299,7 +298,7 @@ export function RepoManager({
         <div>
           <h2>Repositories</h2>
           <p className="muted small">
-            Repos the pipeline may read and open PRs against. One is the default
+            Repos the pipeline may read for context. One is the default
             when a request doesn&apos;t pick its own.
           </p>
         </div>

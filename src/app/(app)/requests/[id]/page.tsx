@@ -1101,7 +1101,7 @@ export default async function RequestDetail(
               <>
                 <h4>Drafted requirement changes</h4>
                 <p className="small muted">
-                  Committed to the build branch alongside the code when this is approved.
+                  Saved to the requirements corpus for review when this is approved.
                 </p>
                 {drafts.map((d) => (
                   <details key={d.filePath} style={{ marginBottom: 8 }}>

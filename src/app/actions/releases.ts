@@ -107,7 +107,7 @@ export async function createRelease(
     db.request.findMany({
       where: {
         companyId: user.companyId,
-        status: "DONE",
+        status: { in: ["READY_FOR_DEV", "DONE"] },
         id: { in: requestIds },
       },
       include: {
@@ -125,7 +125,7 @@ export async function createRelease(
   if (requests.length === 0) {
     return {
       error:
-        "None of the selected requests are DONE in this workspace, so there is nothing to release.",
+        "None of the selected requests are development-ready in this workspace, so there is nothing to release.",
     };
   }
 
@@ -166,7 +166,7 @@ export async function createRelease(
     notes = {
       user: `What's new\n\n${list || "No customer-visible changes in this release."}`,
       technical: `Changelog\n\n${list || "(no requests)"}`,
-      internal: `Release ${version}: ${tickets.length} completed request(s).`,
+      internal: `Release ${version}: ${tickets.length} development-ready request(s).`,
     };
   }
 

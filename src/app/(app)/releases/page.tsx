@@ -68,7 +68,7 @@ export default async function ReleasesPage() {
       },
     }),
     db.request.findMany({
-      where: { companyId: user.companyId, status: "DONE" },
+      where: { companyId: user.companyId, status: { in: ["READY_FOR_DEV", "DONE"] } },
       orderBy: { updatedAt: "desc" },
       select: { id: true, title: true, projectId: true },
     }),
@@ -108,8 +108,8 @@ export default async function ReleasesPage() {
           <p className="eyebrow">What shipped</p>
           <h1>Releases</h1>
           <p className="lede">
-            Group completed requests into a release and write the customer,
-            technical and internal notes from their BRDs and pull requests.
+            Group development-ready requests into a release and write the customer,
+            technical and internal notes from their BRDs and stories.
           </p>
         </div>
         <div className="row" style={{ gap: 8 }}>
@@ -123,7 +123,7 @@ export default async function ReleasesPage() {
           <div>
             <h2>New release</h2>
             <p className="muted small">
-              {candidates.length} completed request
+              {candidates.length} development-ready request
               {candidates.length === 1 ? "" : "s"} not yet in a release
             </p>
           </div>
@@ -137,7 +137,7 @@ export default async function ReleasesPage() {
           ) : candidates.length === 0 ? (
             <p className="muted" style={{ margin: 0 }}>
               Nothing is waiting for a release. Requests appear here once they reach
-              DONE and are not already included in another release.
+              Ready for dev and are not already included in another release.
             </p>
           ) : (
             <ReleaseForm candidates={candidates} />
@@ -149,7 +149,7 @@ export default async function ReleasesPage() {
         <section className="panel">
           <div className="panel-body">
             <p className="muted" style={{ margin: 0 }}>
-              No releases yet. Create one from the completed requests above.
+              No releases yet. Create one from the development-ready requests above.
             </p>
           </div>
         </section>
@@ -222,11 +222,6 @@ export default async function ReleasesPage() {
                                 <span>{link.title || "Untitled request"}</span>
                               )}
                             </div>
-                            {link.requestId && (
-                              <p className="small muted mono" style={{ marginTop: 2 }}>
-                                {link.requestId}
-                              </p>
-                            )}
                           </div>
                           {link.prUrl && (
                             <a
