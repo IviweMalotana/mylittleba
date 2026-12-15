@@ -209,8 +209,23 @@ export async function completeText(args: {
 export async function completeJson(
   args: { system: string; user: string; maxTokens?: number }
 ): Promise<Record<string, unknown>> {
-  const text = await completeText(args);
-  return extractJson(text);
+  let budget = args.maxTokens ?? 2000;
+  let lastError: unknown = null;
+  // A long structured answer can be cut off mid-object even when the provider
+  // returns content. Retry once with a much larger budget before giving up, so
+  // the generator can fall back to its deterministic template.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const text = await completeText({ ...args, maxTokens: budget });
+    try {
+      return extractJson(text);
+    } catch (err) {
+      lastError = err;
+      budget = Math.min(Math.max(budget * 3, 6000), 16000);
+    }
+  }
+  throw lastError instanceof Error
+    ? lastError
+    : new Error("Model did not return valid JSON");
 }
 
 function extractJson(text: string): Record<string, unknown> {

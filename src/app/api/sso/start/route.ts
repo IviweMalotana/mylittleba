@@ -25,6 +25,8 @@ function targetFor(product: SsoProduct, ticket: string, next: string): string {
       return `${env.SALES_APP_URL.replace(/\/$/, "")}/api/sso?ticket=${encoded}&next=${after}`;
     case "bdp":
       return `${env.BDP_API_URL.replace(/\/$/, "")}/api/auth/sso?ticket=${encoded}&next=${after}`;
+    case "scam":
+      return `${env.SCAM_APP_URL.replace(/\/$/, "")}/api/auth/sso?ticket=${encoded}&next=${after}`;
   }
 }
 
@@ -32,6 +34,7 @@ const DEFAULT_NEXT: Record<SsoProduct, string> = {
   MyLittleBA: "/dashboard",
   sales: "/app",
   bdp: "/",
+  scam: "/account",
 };
 
 export async function GET(request: Request) {

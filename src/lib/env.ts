@@ -41,30 +41,14 @@ export const env = {
   DEEPSEEK_PRICE_INPUT: process.env.DEEPSEEK_PRICE_INPUT ?? "270000",
   DEEPSEEK_PRICE_CACHED_INPUT: process.env.DEEPSEEK_PRICE_CACHED_INPUT ?? "70000",
   DEEPSEEK_PRICE_OUTPUT: process.env.DEEPSEEK_PRICE_OUTPUT ?? "1100000",
-  // Used only to compare AI cost (USD) with subscription revenue (ZAR) on the
-  // admin page. Set it to the rate the business actually budgets with.
+  // Used by the platform console to convert USD figures before summing across
+  // products. Set it to the rate the business budgets with.
   USD_ZAR_RATE: process.env.USD_ZAR_RATE ?? "18.5",
 
   // Live stakeholder capture. The browser never sees this key: audio is streamed
   // to the server-side proxy at /api/deepgram/stream.
   DEEPGRAM_API_KEY: process.env.DEEPGRAM_API_KEY ?? "",
   DEEPGRAM_MODEL: process.env.DEEPGRAM_MODEL ?? "nova-3",
-
-  // Paystack billing. Plan codes are created in the Paystack dashboard; amounts
-  // are minor units (cents/kobo) matching PAYSTACK_CURRENCY.
-  PAYSTACK_SECRET_KEY: process.env.PAYSTACK_SECRET_KEY ?? "",
-  PAYSTACK_PUBLIC_KEY: process.env.PAYSTACK_PUBLIC_KEY ?? "",
-  PAYSTACK_CURRENCY: process.env.PAYSTACK_CURRENCY ?? "USD",
-  PAYSTACK_PLAN_PRO: process.env.PAYSTACK_PLAN_PRO ?? "",
-  PAYSTACK_PLAN_TEAM: process.env.PAYSTACK_PLAN_TEAM ?? "",
-  PAYSTACK_PLAN_BUSINESS: process.env.PAYSTACK_PLAN_BUSINESS ?? "",
-  PAYSTACK_AMOUNT_PRO: process.env.PAYSTACK_AMOUNT_PRO ?? "179900",
-  PAYSTACK_AMOUNT_TEAM: process.env.PAYSTACK_AMOUNT_TEAM ?? "49900",
-  PAYSTACK_AMOUNT_BUSINESS: process.env.PAYSTACK_AMOUNT_BUSINESS ?? "149900",
-  // Shared-account relay: when another product owns the Paystack webhook, MyLittleBA
-  // receives it, verifies the signature, mirrors it here and forwards the raw
-  // body so the other product keeps working.
-  PAYSTACK_FORWARD_WEBHOOK_URL: process.env.PAYSTACK_FORWARD_WEBHOOK_URL ?? "",
 
   // Platform console. Each product exposes a read-only aggregate metrics
   // endpoint guarded by its own secret; the console pulls them on a schedule.
@@ -97,6 +81,13 @@ export const env = {
   SALES_METRICS_SECRET: process.env.SALES_METRICS_SECRET ?? "",
   SALES_APP_URL:
     process.env.SALES_APP_URL ?? "https://sales.bedifferentpackaging.com",
+  SCAM_METRICS_URL:
+    process.env.SCAM_METRICS_URL ??
+    "https://amibeingscammed.bedifferentpackaging.com/api/console/metrics",
+  SCAM_METRICS_SECRET: process.env.SCAM_METRICS_SECRET ?? "",
+  SCAM_APP_URL:
+    process.env.SCAM_APP_URL ??
+    "https://amibeingscammed.bedifferentpackaging.com",
   // The BA app itself, linked from the console. Kept absolute so the link still
   // works when the console is served from the admin host.
   BA_APP_URL: process.env.BA_APP_URL ?? "https://app.bedifferentpackaging.com",
@@ -116,8 +107,6 @@ export const features = {
   ai: Boolean(env.DEEPSEEK_API_KEY),
   /** Live transcription of the stakeholder conversation. */
   deepgram: Boolean(env.DEEPGRAM_API_KEY),
-  /** Paystack checkout is usable only when a secret key is configured. */
-  paystack: Boolean(env.PAYSTACK_SECRET_KEY),
 };
 
 /** True when the public demo workspace may be entered or signed into. */

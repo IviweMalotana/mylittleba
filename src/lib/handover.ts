@@ -1,6 +1,15 @@
 import { db } from "./db";
 import { validationEvidenceMarkdown } from "./agents/validation";
 import { roleLabel } from "./agents/deliveryTeam";
+import {
+  buildTraceability,
+  parseBusinessCase,
+  parseChangePack,
+  parseUatPack,
+  traceabilityCsv,
+  type TraceabilityRun,
+  type TraceabilityStory,
+} from "./artefacts";
 
 /**
  * Developer handover pack.
@@ -52,6 +61,8 @@ export async function buildHandover(
       approvals: { orderBy: { createdAt: "desc" }, include: { user: { select: { email: true } } } },
       validationEvidence: { orderBy: { createdAt: "desc" } },
       validationRuns: { orderBy: { createdAt: "desc" }, take: 20 },
+      artefacts: true,
+      defects: { orderBy: { createdAt: "desc" } },
     },
   });
   if (!request) return null;
@@ -80,6 +91,16 @@ export async function buildHandover(
       request.prototype ? "- `prototype.html` — clickable prototype" : "",
       "- `qa/` — QA rules and Playwright drafts",
       "- `validation/` — before/after runs and sealed evidence",
+      request.artefacts.some((artefact) => artefact.kind === "business-case")
+        ? "- `business-case.md` — problem, options and recommendation"
+        : "",
+      "- `traceability.csv` — acceptance criteria traced to stories, tests and runs",
+      request.artefacts.some((artefact) => artefact.kind === "uat-pack")
+        ? "- `uat/` — UAT scenarios, results and defects"
+        : "",
+      request.artefacts.some((artefact) => artefact.kind === "change-pack")
+        ? "- `change/` — user guide, training outline, comms and FAQ"
+        : "",
       "- `manifest.json` — versions, approvals and counts",
       "",
       "## Decisions",
@@ -269,6 +290,176 @@ export async function buildHandover(
     ].join("\n"),
   });
 
+  const artefactOf = (kind: string) =>
+    request.artefacts.find((artefact) => artefact.kind === kind) ?? null;
+  const businessCase = parseBusinessCase(artefactOf("business-case")?.payload);
+  const uatPack = parseUatPack(artefactOf("uat-pack")?.payload);
+  const changePack = parseChangePack(artefactOf("change-pack")?.payload);
+
+  if (businessCase) {
+    files.push({
+      name: "business-case.md",
+      data: [
+        `# Business case — ${request.title}`,
+        "",
+        "## Problem",
+        businessCase.problem,
+        "",
+        "## Options",
+        "| Option | Cost | Benefit | Risk | Recommended |",
+        "| --- | --- | --- | --- | --- |",
+        ...businessCase.options.map(
+          (option) =>
+            `| ${option.name.replace(/\|/g, "/")} | ${option.cost.replace(/\|/g, "/")} | ${option.benefit.replace(/\|/g, "/")} | ${option.risk.replace(/\|/g, "/")} | ${option.recommended ? "yes" : "no"} |`
+        ),
+        "",
+        "## Recommendation",
+        businessCase.recommendation,
+        "",
+        "## Benefits",
+        ...businessCase.benefits.map((item) => `- ${item}`),
+        "",
+        "## Risks",
+        ...businessCase.risks.map((item) => `- ${item}`),
+        "",
+        "## Success measures",
+        ...businessCase.successMeasures.map((item) => `- ${item}`),
+        "",
+        "## Assumptions",
+        ...(businessCase.assumptions.length
+          ? businessCase.assumptions.map((item) => `- ${item}`)
+          : ["- (none recorded)"]),
+        "",
+      ].join("\n"),
+    });
+  }
+
+  const traceabilityStories: TraceabilityStory[] = request.stories.map((story) => {
+    let qaRuleCount = 0;
+    try {
+      const parsed = JSON.parse(story.qaRules);
+      if (Array.isArray(parsed)) qaRuleCount = parsed.length;
+    } catch {
+      qaRuleCount = 0;
+    }
+    return {
+      key: story.key,
+      title: story.title,
+      acceptance: parseArray(story.acceptance),
+      qaRuleCount,
+    };
+  });
+  const handoverStoryKeyById = new Map(request.stories.map((story) => [story.id, story.key]));
+  const traceabilityRuns: TraceabilityRun[] = request.validationRuns.map((run) => ({
+    storyId: run.storyId ? (handoverStoryKeyById.get(run.storyId) ?? null) : null,
+    status: run.status,
+    phase: run.phase,
+  }));
+  const traceabilityRows = buildTraceability({
+    criteria,
+    stories: traceabilityStories,
+    tasks: request.deliveryTasks.map((task) => ({
+      role: task.role,
+      status: task.status,
+      title: task.title,
+    })),
+    runs: traceabilityRuns,
+    approved: request.approvals.some(
+      (approval) => approval.decision.toUpperCase() === "ACCEPTED"
+    ),
+  });
+  files.push({
+    name: "traceability.csv",
+    data: traceabilityCsv(traceabilityRows),
+  });
+
+  if (uatPack) {
+    files.push({
+      name: "uat/plan.md",
+      data: [
+        `# UAT pack — ${request.title}`,
+        "",
+        uatPack.intro,
+        "",
+        ...uatPack.scenarios.flatMap((scenario) => [
+          `## ${scenario.title}`,
+          "",
+          `**Criterion:** ${scenario.criterion}`,
+          `**Status:** ${scenario.status}${scenario.testedBy ? ` — ${scenario.testedBy}` : ""}${scenario.testedAt ? ` on ${scenario.testedAt.slice(0, 10)}` : ""}`,
+          "",
+          "### Steps",
+          ...scenario.steps.map((step, index) => `${index + 1}. ${step}`),
+          "",
+          `**Expected:** ${scenario.expected}`,
+          "",
+          `**Data:** ${scenario.data}`,
+          "",
+          scenario.notes ? `**Notes:** ${scenario.notes}` : "",
+          "",
+        ]),
+      ]
+        .filter((line) => line !== "")
+        .join("\n"),
+    });
+  }
+
+  if (request.defects.length > 0) {
+    files.push({
+      name: "uat/defects.md",
+      data: [
+        `# UAT defects — ${request.title}`,
+        "",
+        "| Defect | Severity | Status | Owner | Logged |",
+        "| --- | --- | --- | --- | --- |",
+        ...request.defects.map(
+          (defect) =>
+            `| ${defect.title.replace(/\|/g, "/")} | ${defect.severity} | ${defect.status} | ${defect.ownerName ?? "—"} | ${defect.createdAt.toISOString().slice(0, 10)} |`
+        ),
+        "",
+        ...request.defects.flatMap((defect) => [
+          `## ${defect.title}`,
+          "",
+          defect.steps ? `**Steps:** ${defect.steps}` : "",
+          defect.expected ? `**Expected:** ${defect.expected}` : "",
+          defect.actual ? `**Actual:** ${defect.actual}` : "",
+          "",
+        ]),
+      ]
+        .filter((line) => line !== "")
+        .join("\n"),
+    });
+  }
+
+  if (changePack) {
+    files.push({
+      name: "change/user-guide.md",
+      data: changePack.userGuide,
+    });
+    files.push({
+      name: "change/training-outline.md",
+      data: changePack.trainingOutline,
+    });
+    files.push({
+      name: "change/comms-email.md",
+      data: changePack.commsEmail,
+    });
+    files.push({
+      name: "change/faq.md",
+      data: [
+        `# FAQ — ${request.title}`,
+        "",
+        ...(changePack.faq.length
+          ? changePack.faq.flatMap((item) => [
+              `## ${item.question}`,
+              "",
+              item.answer,
+              "",
+            ])
+          : ["No FAQ recorded."]),
+      ].join("\n"),
+    });
+  }
+
   const evidenceFiles: string[] = [];
   for (const evidence of request.validationEvidence) {
     const story = request.stories.find((candidate) => candidate.id === evidence.storyId);
@@ -369,6 +560,21 @@ export async function buildHandover(
           title: task.title,
           status: task.status,
         })),
+        artefacts: request.artefacts.map((artefact) => ({
+          kind: artefact.kind,
+          status: artefact.status,
+          model: artefact.model,
+          updatedAt: artefact.updatedAt.toISOString(),
+        })),
+        defects: request.defects.map((defect) => ({
+          title: defect.title,
+          severity: defect.severity,
+          status: defect.status,
+        })),
+        traceability: {
+          rows: traceabilityRows.length,
+          covered: traceabilityRows.filter((row) => row.covered).length,
+        },
       },
       null,
       2

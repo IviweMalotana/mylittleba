@@ -83,19 +83,7 @@ const CSV_GHERKIN = `Feature: Export rejected expenses as CSV
 export async function seedDemoWorkspace(): Promise<boolean> {
   if (!demoEnabled()) return false;
   const existing = await db.user.findUnique({ where: { email: DEMO.email } });
-  if (existing) {
-    // Older demo workspaces were created before plans existed. Keep the public
-    // demo in a paid state so billing/usage/audit surfaces are explorable.
-    await db.company.updateMany({
-      where: { slug: DEMO.companySlug, plan: "explorer" },
-      data: {
-        plan: "business",
-        billingStatus: "active",
-        billingCurrentPeriodEnd: new Date(Date.now() + 30 * 86_400_000),
-      },
-    });
-    return false;
-  }
+  if (existing) return false;
 
   const passwordHash = await bcrypt.hash(DEMO.password, 10);
 
@@ -115,9 +103,6 @@ export async function seedDemoWorkspace(): Promise<boolean> {
               githubLogin: "acme",
               githubDefaultRepo: "acme/storefront",
               appBaseUrl: "https://storefront.example.com",
-              plan: "business",
-              billingStatus: "active",
-              billingCurrentPeriodEnd: new Date(Date.now() + 30 * 86_400_000),
             },
           },
         },

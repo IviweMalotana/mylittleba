@@ -51,7 +51,7 @@ function withActivity(request: NextRequest, response: NextResponse): NextRespons
 function crossOriginRejected(request: NextRequest): boolean {
   const method = request.method.toUpperCase();
   if (method === "GET" || method === "HEAD" || method === "OPTIONS") return false;
-  if (request.headers.get("x-github-event") || request.headers.get("x-paystack-signature")) {
+  if (request.headers.get("x-github-event")) {
     return false;
   }
   const origin = request.headers.get("origin");

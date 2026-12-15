@@ -1,0 +1,306 @@
+[
+  {
+    "clip": "01-overview",
+    "clipTitle": "Overview and the agent room",
+    "id": "dashboard",
+    "chapter": "The agent room",
+    "body": "A radial launcher over eight specialist agents, live runs and the attention queue.",
+    "text": "This is MyLittleBA, a free AI business analyst workspace. The agent room puts every specialist one click away."
+  },
+  {
+    "clip": "01-overview",
+    "clipTitle": "Overview and the agent room",
+    "id": "agent-prompt",
+    "chapter": "Ask an agent",
+    "body": "Pick a specialist, edit its task, attach a request, and run it.",
+    "text": "Pick an agent, edit the task it will run, attach a request for context, and run it."
+  },
+  {
+    "clip": "02-requests-discovery",
+    "clipTitle": "Requests and discovery",
+    "id": "requests-list",
+    "chapter": "Requests",
+    "body": "Every request, every status, newest first.",
+    "text": "Every request lives on one board with its live pipeline status."
+  },
+  {
+    "clip": "02-requests-discovery",
+    "clipTitle": "Requests and discovery",
+    "id": "new-request",
+    "chapter": "File a request",
+    "body": "Title, description, repo or project, Jira key and priority.",
+    "text": "Filing a request takes one short form: what happened, where, and how urgent."
+  },
+  {
+    "clip": "02-requests-discovery",
+    "clipTitle": "Requests and discovery",
+    "id": "discovery",
+    "chapter": "Discovery interview",
+    "body": "Voice or pasted notes, one question at a time, until the brief is confirmed.",
+    "text": "Discovery captures the stakeholder in their own words, one question at a time, then freezes a confirmed brief."
+  },
+  {
+    "clip": "03-brd-business-case",
+    "clipTitle": "BRD and business case",
+    "id": "brd",
+    "chapter": "The BRD",
+    "body": "Plain-language narrative, Gherkin and testable acceptance criteria.",
+    "text": "The BRD is written in plain business language with Gherkin scenarios and testable acceptance criteria."
+  },
+  {
+    "clip": "03-brd-business-case",
+    "clipTitle": "BRD and business case",
+    "id": "brd-decision",
+    "chapter": "Your decision",
+    "body": "Approve, alter the wording, or reject. Nothing is built.",
+    "text": "You approve, alter or reject the BRD. The pipeline only moves on your decision."
+  },
+  {
+    "clip": "03-brd-business-case",
+    "clipTitle": "BRD and business case",
+    "id": "business-case",
+    "chapter": "Business case",
+    "body": "Problem, options including do nothing, recommendation and success measures.",
+    "text": "A business case lays out the problem, the options including doing nothing, and the recommendation."
+  },
+  {
+    "clip": "04-stories-impact-traceability",
+    "clipTitle": "Stories, impact and traceability",
+    "id": "stories",
+    "chapter": "Stories",
+    "body": "Sized, code-aware stories with acceptance criteria, QA rules and Playwright hints.",
+    "text": "Stories are sized and code-aware, with acceptance criteria, QA rules and Playwright drafts."
+  },
+  {
+    "clip": "04-stories-impact-traceability",
+    "clipTitle": "Stories, impact and traceability",
+    "id": "impact",
+    "chapter": "Impact on requirements",
+    "body": "Related requirements in the corpus and drafts for what changes.",
+    "text": "Impact analysis checks the living requirements corpus and drafts the requirements this change touches."
+  },
+  {
+    "clip": "04-stories-impact-traceability",
+    "clipTitle": "Stories, impact and traceability",
+    "id": "traceability",
+    "chapter": "Traceability",
+    "body": "Every criterion traced to a story, test plan, validation and approval. Export CSV.",
+    "text": "The traceability matrix links every acceptance criterion to a story, a test plan, a validation run and approval."
+  },
+  {
+    "clip": "05-design-prototype",
+    "clipTitle": "Diagrams, prototype and design truth",
+    "id": "diagrams",
+    "chapter": "Diagrams",
+    "body": "Process, state, BPMN, sequence and architecture as editable Mermaid.",
+    "text": "Process, state, BPMN, sequence and architecture diagrams are editable Mermaid sources."
+  },
+  {
+    "clip": "05-design-prototype",
+    "clipTitle": "Diagrams, prototype and design truth",
+    "id": "prototype",
+    "chapter": "Clickable prototype",
+    "body": "A sandboxed prototype generated with the brief.",
+    "text": "A sandboxed clickable prototype is generated with the brief."
+  },
+  {
+    "clip": "05-design-prototype",
+    "clipTitle": "Diagrams, prototype and design truth",
+    "id": "design-truth",
+    "chapter": "Design truth",
+    "body": "Current screens, components and routes derived from the code.",
+    "text": "Design truth is derived from the code: current screens, components, routes and history."
+  },
+  {
+    "clip": "05-design-prototype",
+    "clipTitle": "Diagrams, prototype and design truth",
+    "id": "design-proposal",
+    "chapter": "Design proposals",
+    "body": "What this request changes, proposed on top of the code snapshot.",
+    "text": "Each request proposes its design change on top of the current code snapshot, with no manual editing."
+  },
+  {
+    "clip": "06-delivery-team",
+    "clipTitle": "Product decision and delivery team",
+    "id": "product-decision",
+    "chapter": "Product owner",
+    "body": "NOW, NEXT, LATER or NO, validated by the BA.",
+    "text": "A product decision ranks the request, and the BA validates it before delivery work counts."
+  },
+  {
+    "clip": "06-delivery-team",
+    "clipTitle": "Product decision and delivery team",
+    "id": "delivery-team",
+    "chapter": "Delivery team",
+    "body": "Specialist handoffs with dependencies, validated in order.",
+    "text": "The delivery team drafts specialist handoffs with dependencies. Tasks validate in order."
+  },
+  {
+    "clip": "06-delivery-team",
+    "clipTitle": "Product decision and delivery team",
+    "id": "tickets-jira",
+    "chapter": "Jira and handover",
+    "body": "Tickets filed in Jira, the issue linked, and a handover pack to download.",
+    "text": "Tickets are filed in Jira, the request links to its issue, and the handover pack downloads as a zip."
+  },
+  {
+    "clip": "07-validation-uat",
+    "clipTitle": "Validation, UAT and change pack",
+    "id": "validation",
+    "chapter": "Validation",
+    "body": "Before and after browser runs with sealed evidence.",
+    "text": "Validation drives a headless browser before and after the change, and seals the evidence."
+  },
+  {
+    "clip": "07-validation-uat",
+    "clipTitle": "Validation, UAT and change pack",
+    "id": "uat",
+    "chapter": "UAT",
+    "body": "Scenarios traced to criteria, results recorded, defects triaged.",
+    "text": "The UAT pack turns criteria into scenarios. Record results and triage defects."
+  },
+  {
+    "clip": "07-validation-uat",
+    "clipTitle": "Validation, UAT and change pack",
+    "id": "change-pack",
+    "chapter": "Change and training pack",
+    "body": "User guide, training outline, comms email and FAQ.",
+    "text": "The change pack drafts the user guide, training outline, comms email and FAQ."
+  },
+  {
+    "clip": "08-share-inbox",
+    "clipTitle": "Stakeholder link and inbox",
+    "id": "share-card",
+    "chapter": "Stakeholder link",
+    "body": "A login-free link to the brief and BRD; expiring and revocable.",
+    "text": "Create a login-free stakeholder link to the brief. It expires and can be revoked."
+  },
+  {
+    "clip": "08-share-inbox",
+    "clipTitle": "Stakeholder link and inbox",
+    "id": "share-public",
+    "chapter": "Stakeholder view",
+    "body": "The brief and BRD, with approve, request changes or comment.",
+    "text": "The stakeholder reads the brief and leaves a decision without an account."
+  },
+  {
+    "clip": "08-share-inbox",
+    "clipTitle": "Stakeholder link and inbox",
+    "id": "inbox",
+    "chapter": "Inbox",
+    "body": "Everything waiting on a person, in one list.",
+    "text": "The inbox collects every request waiting on a person."
+  },
+  {
+    "clip": "09-knowledge-projects",
+    "clipTitle": "Knowledge, projects, requirements and connections",
+    "id": "knowledge",
+    "chapter": "Knowledge",
+    "body": "Company profile, notes and the design and copy asset library.",
+    "text": "The knowledge base holds company voice, notes and the design and copy rules every agent reads."
+  },
+  {
+    "clip": "09-knowledge-projects",
+    "clipTitle": "Knowledge, projects, requirements and connections",
+    "id": "projects",
+    "chapter": "Projects",
+    "body": "Repo, Jira project, design baseline and codebase scan.",
+    "text": "Projects tie a repo and Jira project to the baseline scan."
+  },
+  {
+    "clip": "09-knowledge-projects",
+    "clipTitle": "Knowledge, projects, requirements and connections",
+    "id": "requirements",
+    "chapter": "Requirements corpus",
+    "body": "Living Gherkin requirements, searchable by category.",
+    "text": "The living requirements corpus keeps Gherkin requirements searchable by category."
+  },
+  {
+    "clip": "09-knowledge-projects",
+    "clipTitle": "Knowledge, projects, requirements and connections",
+    "id": "connections",
+    "chapter": "Connections",
+    "body": "GitHub, Jira, Figma and model settings.",
+    "text": "Connections wire up GitHub, Jira and Figma."
+  },
+  {
+    "clip": "10-releases-delivery-activity",
+    "clipTitle": "Releases, delivery portfolio and activity",
+    "id": "releases",
+    "chapter": "Releases",
+    "body": "Customer, technical and internal release notes.",
+    "text": "Releases hold customer, technical and internal notes drafted from the tickets."
+  },
+  {
+    "clip": "10-releases-delivery-activity",
+    "clipTitle": "Releases, delivery portfolio and activity",
+    "id": "delivery",
+    "chapter": "Delivery portfolio",
+    "body": "Cross-request product queue, sprint board and QA.",
+    "text": "Delivery is the cross-request view: product queue, sprint board and QA."
+  },
+  {
+    "clip": "10-releases-delivery-activity",
+    "clipTitle": "Releases, delivery portfolio and activity",
+    "id": "activity",
+    "chapter": "Activity",
+    "body": "Every agent run, filterable by role.",
+    "text": "Activity lists every agent run so you can filter by role."
+  },
+  {
+    "clip": "11-team-settings-audit",
+    "clipTitle": "Members, settings, security and audit",
+    "id": "members",
+    "chapter": "Members and roles",
+    "body": "Add collaborators and choose what they can approve.",
+    "text": "Add collaborators and give them roles."
+  },
+  {
+    "clip": "11-team-settings-audit",
+    "clipTitle": "Members, settings, security and audit",
+    "id": "settings",
+    "chapter": "Workspace settings",
+    "body": "Runtime URLs, methodology stack and writing style.",
+    "text": "Settings hold runtime URLs, the methodology stack and the company writing style."
+  },
+  {
+    "clip": "11-team-settings-audit",
+    "clipTitle": "Members, settings, security and audit",
+    "id": "security",
+    "chapter": "Security",
+    "body": "Password, two-factor authentication and session revocation.",
+    "text": "Security covers password changes, two-factor authentication and session revocation."
+  },
+  {
+    "clip": "11-team-settings-audit",
+    "clipTitle": "Members, settings, security and audit",
+    "id": "audit",
+    "chapter": "Audit log",
+    "body": "Pipeline and security events, exportable as CSV.",
+    "text": "The audit log records pipeline and security events, exportable as CSV."
+  },
+  {
+    "clip": "12-admin-closing",
+    "clipTitle": "Admin and close",
+    "id": "admin",
+    "chapter": "Platform admin",
+    "body": "Users, workspaces, system checks, security events and AI cost. No subscriptions.",
+    "text": "Platform admins see users, system checks and AI cost. There is no billing."
+  },
+  {
+    "clip": "12-admin-closing",
+    "clipTitle": "Admin and close",
+    "id": "landing",
+    "chapter": "Free",
+    "body": "No plans, no checkout, no card.",
+    "text": "MyLittleBA is free: no plans, no checkout, and no card."
+  },
+  {
+    "clip": "12-admin-closing",
+    "clipTitle": "Admin and close",
+    "id": "closing",
+    "chapter": "Closing",
+    "body": "mylittleba.bedifferentpackaging.com",
+    "text": "MyLittleBA. Your little BA, on tap."
+  }
+]

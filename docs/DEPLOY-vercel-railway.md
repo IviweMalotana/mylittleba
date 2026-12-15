@@ -33,12 +33,6 @@ Vercel and Railway.
 | `DEEPGRAM_API_KEY` | optional, for live stakeholder transcription |
    | `GITHUB_CLIENT_ID` | optional, from the GitHub OAuth App |
    | `GITHUB_CLIENT_SECRET` | optional, from the GitHub OAuth App |
-   | `PAYSTACK_SECRET_KEY` | optional, `sk_live_…` for checkout |
-   | `PAYSTACK_PUBLIC_KEY` | optional, `pk_live_…` |
-   | `PAYSTACK_CURRENCY` | `ZAR` for the Victor The Label account |
-   | `PAYSTACK_PLAN_PRO` | `PLN_…` for MyLittleBA Pro |
-   | `PAYSTACK_AMOUNT_PRO` | `179900` (R1,799 in minor units) |
-   | `PAYSTACK_FORWARD_WEBHOOK_URL` | optional, mirror webhooks to another app on the same account |
 
    Schema changes are applied with `prisma db push`. A unique-constraint change
    on a populated database makes Prisma ask for `--accept-data-loss`; the Railway

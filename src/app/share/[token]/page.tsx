@@ -6,7 +6,7 @@ import { resolveShareLinkId } from "@/lib/share-token";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Shared brief · Baton",
+  title: "Shared brief · MyLittleBA",
   robots: { index: false, follow: false },
 };
 
@@ -108,7 +108,7 @@ export default async function StakeholderSharePage(
         <header className="page-head" style={{ marginBottom: 24 }}>
           <div>
             <p className="small muted" style={{ marginBottom: 6 }}>
-              Baton · shared brief
+              MyLittleBA · shared brief
             </p>
             <h1 style={{ fontSize: "clamp(28px, 4vw, 44px)" }}>
               {request.title}

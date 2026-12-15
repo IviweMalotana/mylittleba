@@ -3,18 +3,26 @@
  *
  * The methodology catalog declares the artefacts and gates a process pack
  * expects. This module maps those expectations onto the evidence a request
- * actually carries (confirmed discovery, BRD, plan, build, checks, PR,
- * approvals, ...) so the request page can show what is evidenced and what is
+ * actually carries so the request page can show what is evidenced and what is
  * still missing.
  *
+ * Honesty rule: an artefact or gate is only "satisfied" when the product
+ * produces or records that evidence. Built-in methodology keys with no mapping
+ * are reported as "unsupported" — they are not counted as done and are excluded
+ * from the score. Unknown keys introduced by a custom pack still fall back to
+ * their stage evidence.
+ *
  * Read-only by design: a low score is information for the team, not a pipeline
- * blocker. The result is a pure projection of its inputs, so it is cheap to
- * compute during render and easy to unit-test without a database.
+ * blocker. The result is a pure projection of its inputs.
  */
 
-import type { MyLittleBAStage, ResolvedMethodology } from "./catalog";
+import {
+  METHODOLOGY_PROFILES,
+  type MyLittleBAStage,
+  type ResolvedMethodology,
+} from "./catalog";
 
-export type ComplianceStatus = "satisfied" | "missing";
+export type ComplianceStatus = "satisfied" | "missing" | "unsupported";
 
 export interface ComplianceArtifactStatus {
   key: string;
@@ -34,12 +42,16 @@ export interface ComplianceGateStatus {
 export interface ComplianceResult {
   artifacts: ComplianceArtifactStatus[];
   gates: ComplianceGateStatus[];
-  /** Percentage (0–100) of artefacts + gates that are evidenced. */
+  /** Percentage (0–100) of *supported* artefacts + gates that are evidenced. */
   score: number;
   satisfiedArtifacts: number;
   totalArtifacts: number;
+  supportedArtifacts: number;
   satisfiedGates: number;
   totalGates: number;
+  supportedGates: number;
+  unsupportedArtifacts: number;
+  unsupportedGates: number;
 }
 
 /**
@@ -58,6 +70,20 @@ export interface ComplianceRequest {
   pullReq: { url: string } | null;
   approvals: ReadonlyArray<{ decision: string }>;
   designPrototypeUrl?: string | null;
+  /** True when at least one story exists. */
+  stories?: boolean;
+  /** True when at least one diagram exists. */
+  diagrams?: boolean;
+  /** True when a business case artefact has been generated. */
+  businessCase?: boolean;
+  /** True when a UAT pack has been generated. */
+  uatPack?: boolean;
+  /** True when a change/training pack has been generated. */
+  changePack?: boolean;
+  /** True when every acceptance criterion is traced to a test or a run. */
+  traceability?: boolean;
+  /** True when at least one UAT defect has been logged. */
+  defects?: boolean;
 }
 
 interface Evidence {
@@ -73,20 +99,24 @@ interface Evidence {
   pullRequest: boolean;
   acceptedApproval: boolean;
   analysis: boolean;
+  stories: boolean;
+  diagrams: boolean;
+  businessCase: boolean;
+  uatPack: boolean;
+  changePack: boolean;
+  traceability: boolean;
+  defects: boolean;
 }
 
 function collectEvidence(request: ComplianceRequest): Evidence {
   const checks = request.checks ?? [];
-  const designPrototype = Boolean(request.designPrototypeUrl?.trim());
   const brd = Boolean(request.brd);
-  const impact = Boolean(request.impact);
-
   return {
     discoveryConfirmed: request.discoveryState === "confirmed",
     brd,
-    ux: Boolean(request.uxCheck) || designPrototype,
-    designPrototype,
-    impact,
+    ux: Boolean(request.uxCheck) || Boolean(request.designPrototypeUrl?.trim()),
+    designPrototype: Boolean(request.designPrototypeUrl?.trim()),
+    impact: Boolean(request.impact),
     plan: Boolean(request.plan),
     build: Boolean(request.build),
     anyCheck: checks.length > 0,
@@ -95,114 +125,80 @@ function collectEvidence(request: ComplianceRequest): Evidence {
     acceptedApproval: (request.approvals ?? []).some(
       (approval) => approval.decision.toUpperCase() === "ACCEPTED"
     ),
-    analysis: brd || impact,
+    analysis: brd || Boolean(request.impact),
+    stories: Boolean(request.stories),
+    diagrams: Boolean(request.diagrams),
+    businessCase: Boolean(request.businessCase),
+    uatPack: Boolean(request.uatPack),
+    changePack: Boolean(request.changePack),
+    traceability: Boolean(request.traceability),
+    defects: Boolean(request.defects),
   };
 }
 
 /**
- * Explicit artefact key -> evidence. Only keys whose evidence is more precise
- * than their stage default belong here; everything else falls through to
- * `artifactStageSatisfied`, which keeps new methodology packs covered.
+ * Artefact key -> evidence the product actually holds. Everything mapped here
+ * is a real artefact or a computed projection of real data.
  */
 const ARTIFACT_EVIDENCE: Record<string, keyof Evidence> = {
-  // Discovery / analysis framing.
-  "stakeholder-map": "discoveryConfirmed",
-  "stakeholder-analysis": "discoveryConfirmed",
-  "business-case": "discoveryConfirmed",
-  "problem-statement": "discoveryConfirmed",
+  // Analysis framing. The problem and scope live in the BRD narrative.
+  "problem-statement": "brd",
+  "problem-definition": "brd",
+  "scope-statement": "brd",
+  "solution-scope": "brd",
   "discovery-evidence": "discoveryConfirmed",
-  "job-map": "discoveryConfirmed",
-  "empathy-map": "discoveryConfirmed",
-  "project-charter": "discoveryConfirmed",
-  "agile-ba-approach": "analysis",
+  "agile-ba-approach": "discoveryConfirmed",
   "ba-plan": "plan",
-  "solution-scope": "analysis",
-  "scope-statement": "analysis",
-  "decision-log": "analysis",
-  "epic-hypothesis": "analysis",
-  hypothesis: "analysis",
-  experiment: "analysis",
-  "problem-definition": "analysis",
-  "outcome-statements": "analysis",
-  "point-of-view": "analysis",
-  "dmaic-charter": "analysis",
-  "measurement-plan": "analysis",
-  "root-cause-analysis": "analysis",
-  pid: "analysis",
-  "architecture-vision": "analysis",
-  "business-architecture": "analysis",
-  "service-value-chain": "analysis",
+
+  // Commercial.
+  "business-case": "businessCase",
+  "risk-list": "businessCase",
 
   // Requirements.
-  "requirements-traceability": "brd",
-  "business-rules": "brd",
-  "requirements-specification": "brd",
-  glossary: "brd",
-  "traceability-matrix": "brd",
   "requirements-document": "brd",
+  "requirements-specification": "brd",
   "requirements-structure": "brd",
+  "business-rules": "brd",
   "example-map": "brd",
   "feature-file": "brd",
+  "requirements-traceability": "traceability",
+  "traceability-matrix": "traceability",
+  "decision-log": "acceptedApproval",
 
-  // UX / design.
+  // UX.
   "usability-findings": "ux",
   prototype: "ux",
-  "prototype-test": "ux",
+  "prototype-test": "uatPack",
 
-  // Plan.
-  "change-request": "plan",
-  "backlog-ready": "plan",
+  // Plan / backlog. These are represented by the implementation plan, the
+  // stories and the delivery handoffs the product actually stores.
   "product-backlog": "plan",
-  "sprint-goal": "plan",
-  "definition-of-ready": "plan",
-  "flow-policy": "plan",
-  "wip-limits": "plan",
-  "service-level-expectation": "plan",
-  wsjf: "plan",
-  features: "plan",
-  "stage-plan": "plan",
-  "dependency-map": "plan",
-  "requirement-areas": "plan",
+  "backlog-ready": "plan",
   "team-backlog": "plan",
-  "opportunity-score": "plan",
-  "risk-list": "plan",
-  wbs: "plan",
-  "risk-register": "plan",
-  "test-plan": "plan",
-  "sla": "plan",
-  "change-enablement": "plan",
-  "architecture-roadmap": "plan",
+  "requirement-areas": "plan",
+  features: "plan",
+  "dependency-map": "stories",
+  "test-plan": "uatPack",
+  "test-conditions": "uatPack",
+  "quality-plan": "uatPack",
+  "change-enablement": "changePack",
 
-  // Build / QA / release.
-  "definition-of-done": "passingCheck",
+  // QA / acceptance.
   "acceptance-tests": "passingCheck",
-  "test-conditions": "anyCheck",
-  "coverage-matrix": "anyCheck",
-  "defect-report": "anyCheck",
-  "quality-plan": "anyCheck",
-  increment: "pullRequest",
-  "cycle-time-report": "pullRequest",
-  "pi-objectives": "pullRequest",
-  "overall-retrospective": "pullRequest",
-  "delivery-evidence": "pullRequest",
-  "control-plan": "pullRequest",
-  "lessons-log": "pullRequest",
-  "incident-review": "pullRequest",
+  "definition-of-done": "passingCheck",
+  "coverage-matrix": "traceability",
+  "defect-report": "defects",
 };
 
-/**
- * Explicit gate key -> evidence. Requirements gates deliberately require an
- * ACCEPTED human approval; QA gates require at least one passing check; release
- * gates require a pull request.
- */
+/** Gates the product can genuinely evidence. */
 const GATE_EVIDENCE: Record<string, keyof Evidence> = {
   // Discovery.
   "context-confirmed": "discoveryConfirmed",
-  "business-approval": "discoveryConfirmed",
   "problem-validated": "discoveryConfirmed",
   "discovery-complete": "discoveryConfirmed",
   "job-validated": "discoveryConfirmed",
   "charter-approved": "discoveryConfirmed",
+  "business-approval": "acceptedApproval",
 
   // Analysis.
   "scope-agreed": "analysis",
@@ -210,7 +206,6 @@ const GATE_EVIDENCE: Record<string, keyof Evidence> = {
   "lean-portfolio": "analysis",
   "definition-approved": "analysis",
   "problem-framed": "analysis",
-  "measure-baseline": "analysis",
   initiation: "analysis",
   "scope-baseline": "analysis",
 
@@ -231,33 +226,36 @@ const GATE_EVIDENCE: Record<string, keyof Evidence> = {
   "backlog-ready": "plan",
   "backlog-refined": "plan",
   ready: "plan",
-  "pi-planning": "plan",
-  "stage-boundary": "plan",
   "requirement-area-agreed": "plan",
-  "outcome-prioritised": "plan",
   "test-strategy-approved": "plan",
   "architecture-review": "plan",
 
   // QA.
-  "traceability-complete": "passingCheck",
+  "traceability-complete": "traceability",
   "acceptance-passed": "passingCheck",
   "exit-criteria-met": "passingCheck",
-
-  // Release.
-  "sprint-review": "pullRequest",
-  "flow-review": "pullRequest",
-  "release-approval": "pullRequest",
-  "overall-retro": "pullRequest",
-  "control-approved": "pullRequest",
-  "stage-gate": "pullRequest",
-  "service-accepted": "pullRequest",
+  "flow-review": "uatPack",
 };
 
-/** Evidence fallback for artefact keys a pack may introduce in future. */
-function artifactStageSatisfied(stage: MyLittleBAStage, evidence: Evidence): boolean {
+/**
+ * Built-in keys the catalogue knows about. A key in this set with no explicit
+ * evidence mapping is reported as unsupported rather than guessed from its
+ * stage. Custom pack keys are not in this set and keep the stage fallback.
+ */
+const BUILTIN_ARTEFACT_KEYS = new Set(
+  Object.values(METHODOLOGY_PROFILES).flatMap((profile) =>
+    profile.artifacts.map((artifact) => artifact.key)
+  )
+);
+const BUILTIN_GATE_KEYS = new Set(
+  Object.values(METHODOLOGY_PROFILES).flatMap((profile) =>
+    profile.gates.map((gate) => gate.key)
+  )
+);
+
+function artifactFallback(stage: MyLittleBAStage, evidence: Evidence): boolean {
   switch (stage) {
     case "intake":
-      // The request itself is the intake evidence.
       return true;
     case "discovery":
       return evidence.discoveryConfirmed;
@@ -278,11 +276,9 @@ function artifactStageSatisfied(stage: MyLittleBAStage, evidence: Evidence): boo
   }
 }
 
-/** Evidence fallback for gate keys a pack may introduce in future. */
-function gateStageSatisfied(stage: MyLittleBAStage, evidence: Evidence): boolean {
+function gateFallback(stage: MyLittleBAStage, evidence: Evidence): boolean {
   switch (stage) {
     case "intake":
-      // A filed request satisfies the intake gate; nothing earlier is modelled.
       return true;
     case "discovery":
       return evidence.discoveryConfirmed;
@@ -303,16 +299,18 @@ function gateStageSatisfied(stage: MyLittleBAStage, evidence: Evidence): boolean
   }
 }
 
-function evaluate(
-  key: string,
-  stage: MyLittleBAStage,
-  mapping: Record<string, keyof Evidence>,
-  fallback: (stage: MyLittleBAStage, evidence: Evidence) => boolean,
-  evidence: Evidence
-): ComplianceStatus {
-  const evidenceKey = mapping[key];
-  const satisfied = evidenceKey ? evidence[evidenceKey] : fallback(stage, evidence);
-  return satisfied ? "satisfied" : "missing";
+function evaluate(input: {
+  key: string;
+  stage: MyLittleBAStage;
+  mapping: Record<string, keyof Evidence>;
+  builtin: Set<string>;
+  fallback: (stage: MyLittleBAStage, evidence: Evidence) => boolean;
+  evidence: Evidence;
+}): ComplianceStatus {
+  const evidenceKey = input.mapping[input.key];
+  if (evidenceKey) return input.evidence[evidenceKey] ? "satisfied" : "missing";
+  if (input.builtin.has(input.key)) return "unsupported";
+  return input.fallback(input.stage, input.evidence) ? "satisfied" : "missing";
 }
 
 export function computeCompliance(
@@ -325,13 +323,14 @@ export function computeCompliance(
     key: artifact.key,
     label: artifact.label,
     stage: artifact.stage,
-    status: evaluate(
-      artifact.key,
-      artifact.stage,
-      ARTIFACT_EVIDENCE,
-      artifactStageSatisfied,
-      evidence
-    ),
+    status: evaluate({
+      key: artifact.key,
+      stage: artifact.stage,
+      mapping: ARTIFACT_EVIDENCE,
+      builtin: BUILTIN_ARTEFACT_KEYS,
+      fallback: artifactFallback,
+      evidence,
+    }),
   }));
 
   const gates: ComplianceGateStatus[] = methodology.gates.map((gate) => ({
@@ -339,24 +338,35 @@ export function computeCompliance(
     label: gate.label,
     stage: gate.stage,
     approver: gate.approver,
-    status: evaluate(gate.key, gate.stage, GATE_EVIDENCE, gateStageSatisfied, evidence),
+    status: evaluate({
+      key: gate.key,
+      stage: gate.stage,
+      mapping: GATE_EVIDENCE,
+      builtin: BUILTIN_GATE_KEYS,
+      fallback: gateFallback,
+      evidence,
+    }),
   }));
 
-  const satisfiedArtifacts = artifacts.filter((a) => a.status === "satisfied").length;
-  const satisfiedGates = gates.filter((g) => g.status === "satisfied").length;
-  const totalArtifacts = artifacts.length;
-  const totalGates = gates.length;
-  const total = totalArtifacts + totalGates;
+  const supportedArtifacts = artifacts.filter((item) => item.status !== "unsupported").length;
+  const supportedGates = gates.filter((item) => item.status !== "unsupported").length;
+  const satisfiedArtifacts = artifacts.filter((item) => item.status === "satisfied").length;
+  const satisfiedGates = gates.filter((item) => item.status === "satisfied").length;
+  const supported = supportedArtifacts + supportedGates;
   const satisfied = satisfiedArtifacts + satisfiedGates;
 
   return {
     artifacts,
     gates,
-    // A pack with nothing to evidence is trivially compliant.
-    score: total === 0 ? 100 : Math.round((satisfied / total) * 100),
+    // A pack with nothing the product can evidence is trivially compliant.
+    score: supported === 0 ? 100 : Math.round((satisfied / supported) * 100),
     satisfiedArtifacts,
-    totalArtifacts,
+    totalArtifacts: artifacts.length,
+    supportedArtifacts,
     satisfiedGates,
-    totalGates,
+    totalGates: gates.length,
+    supportedGates,
+    unsupportedArtifacts: artifacts.length - supportedArtifacts,
+    unsupportedGates: gates.length - supportedGates,
   };
 }

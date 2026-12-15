@@ -58,14 +58,7 @@ model Company {
   // release notes (JSON: tone, person, length, reading level, terms, sample).
   writingStyleConfig String @default("{}")
 
-  // Billing (Paystack). Plan is the commercial tier; billingStatus is the
-  // subscription/payment state. Codes are Paystack identifiers, not secrets.
-  plan                    String    @default("explorer") // explorer | pro | team | business | enterprise
-  billingStatus           String    @default("inactive") // inactive | active | past_due | cancelled
-  billingCustomerCode     String?
-  billingSubscriptionCode String?
-  billingPlanCode         String?
-  billingCurrentPeriodEnd DateTime?
+  // MyLittleBA is free: there is no plan, checkout or subscription state.
 
   // Erasure protocol. A request freezes the workspace and schedules a hard
   // delete after a grace period; the owner can cancel until then.
@@ -494,9 +487,51 @@ model Request {
   tickets             DeliveryTicket[]
   stakeholderLinks    StakeholderLink[]
   stakeholderFeedback StakeholderFeedback[]
+  artefacts           RequestArtefact[]
+  defects             Defect[]
 
   @@index([companyId])
   @@index([status])
+}
+
+// BA artefacts that are not part of the core pipeline: business case, UAT pack
+// and the change/training pack. One row per kind per request, payload as JSON so
+// edits keep the same shape. The traceability matrix is computed from the BRD,
+// stories and validation runs rather than stored.
+model RequestArtefact {
+  id          String   @id @default(cuid())
+  requestId   String
+  request     Request  @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  kind        String // business-case | uat-pack | change-pack
+  payload     String   @default("{}") // JSON
+  status      String   @default("draft") // draft | ready
+  model       String   @default("template-fallback")
+  generatedAt DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([requestId, kind])
+  @@index([requestId])
+}
+
+// One UAT defect. Kept separate from the UAT pack so triage has a lifecycle
+// instead of being rewritten inside a JSON blob.
+model Defect {
+  id          String    @id @default(cuid())
+  requestId   String
+  request     Request   @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  title       String
+  severity    String    @default("medium") // low | medium | high | critical
+  status      String    @default("open") // open | in_progress | fixed | verified | closed
+  steps       String    @default("")
+  expected    String    @default("")
+  actual      String    @default("")
+  ownerName   String?
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  resolvedAt  DateTime?
+
+  @@index([requestId, status])
 }
 
 // One line of the BA <-> stakeholder interview. Voice lines are transcribed by
@@ -614,23 +649,6 @@ model StakeholderFeedback {
   createdAt DateTime        @default(now())
 
   @@index([requestId])
-}
-
-// Idempotency and audit trail for Paystack callbacks/webhooks. The payload is
-// stored raw so a disputed subscription event can be inspected later.
-model BillingEvent {
-  id          String   @id @default(cuid())
-  provider    String   @default("paystack")
-  eventId     String
-  type        String
-  reference   String?
-  companyId   String?
-  payload     String
-  processedAt DateTime @default(now())
-  createdAt   DateTime @default(now())
-
-  @@unique([provider, eventId])
-  @@index([companyId])
 }
 
 model Plan {

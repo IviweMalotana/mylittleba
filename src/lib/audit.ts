@@ -70,8 +70,6 @@ export type AuditAction =
   | "share.revoked"
   | "sso.start"
   | "sso.redeemed"
-  | "plan.changed"
-  | "billing.mismatch"
   | "export.requested"
   | "deletion.requested"
   | "deletion.cancelled"

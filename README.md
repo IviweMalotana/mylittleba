@@ -4,12 +4,13 @@
 MyLittleBA investigates it, writes the brief, turns it into stories, diagrams,
 UX and a delivery plan, and stops for human approval at every gate.
 
-[![Watch the 60-second walkthrough](docs/assets/social-preview.png)](docs/assets/mylittleba-demo.mp4)
+[![Watch the full feature tour](docs/assets/social-preview.png)](docs/assets/videos/mylittleba-full-tour.mp4)
 
-![MyLittleBA walkthrough](docs/assets/mylittleba-demo.gif)
+![MyLittleBA walkthrough](docs/assets/mylittleba-tour.gif)
 
-> The walkthrough above is recorded from the running app: agent room → request →
-> brief → design truth → delivery plan. No mockups.
+> The full feature tour (about five minutes, narrated) is recorded from the
+> running app. Prefer short clips? [`docs/assets/videos/`](docs/assets/videos)
+> splits the same recording into twelve feature videos. No mockups.
 
 ---
 
@@ -76,7 +77,7 @@ development-ready specification and handover pack.
 - Next.js 16 (App Router, React 19, server actions) · TypeScript
 - Prisma + Postgres (SQLite locally) · durable job queue with retries
 - DeepSeek for text generation; deterministic fallbacks when no key is present
-- GitHub + Jira read integrations; Paystack billing
+- GitHub + Jira read integrations
 - Playwright for browser evidence and for the demo recording
 
 ## Quickstart
@@ -111,11 +112,11 @@ CI runs `prisma generate` → `tsc --noEmit` → 40+ test scripts → `next buil
 - [`docs/DESIGN-TRUTH.md`](docs/DESIGN-TRUTH.md) — current, proposed, affected and released design truth
 - [`docs/BASELINE.md`](docs/BASELINE.md) — what the baseline learns and how it layers
 - [`docs/PLATFORM-CONSOLE.md`](docs/PLATFORM-CONSOLE.md) — console, SSO and hostnames
-- [`docs/DEMO-VIDEO.md`](docs/DEMO-VIDEO.md) — how the walkthrough is recorded
+- [`docs/DEMO-VIDEO.md`](docs/DEMO-VIDEO.md) — how the demo and full feature tour are recorded
 - [`docs/RLS.md`](docs/RLS.md) — row-level security plan
 
 ## Status
 
-Working product, in production at `app.bedifferentpackaging.com`. The demo
+Working product, in production at `mylittleba.bedifferentpackaging.com`. MyLittleBA is free. The demo
 workspace is seeded locally with `npm run demo:seed`; the recording is
-regenerated with `npm run demo:video`.
+regenerated with `npm run demo:video` or `npx tsx scripts/demo-tour.ts`.

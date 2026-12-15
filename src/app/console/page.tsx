@@ -124,6 +124,7 @@ function ssoLink(id: string, next?: string): string {
 function adminLink(id: string): string {
   if (id === "MyLittleBA") return ssoLink("MyLittleBA", "/admin");
   if (id === "sales") return ssoLink("sales", "/admin");
+  if (id === "scam") return ssoLink("scam", "/account");
   return ssoLink("bdp");
 }
 

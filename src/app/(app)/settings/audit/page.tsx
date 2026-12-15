@@ -7,7 +7,6 @@ import { can } from "@/lib/auth";
 export const dynamic = "force-dynamic";
 
 const PIPELINE_LIMIT = 200;
-const BILLING_LIMIT = 100;
 const SECURITY_LIMIT = 150;
 
 /** UTC timestamps keep server-rendered rows stable across deployments. */
@@ -25,7 +24,7 @@ export default async function AuditPage() {
   const user = await requireUser();
   if (!can.manageCompany(user.role)) redirect("/settings");
 
-  const [pipelineEvents, billingEvents, securityEvents] = await Promise.all([
+  const [pipelineEvents, securityEvents] = await Promise.all([
     db.pipelineEvent.findMany({
       where: { request: { companyId: user.companyId } },
       orderBy: { createdAt: "desc" },
@@ -37,18 +36,6 @@ export default async function AuditPage() {
         message: true,
         createdAt: true,
         request: { select: { id: true, title: true } },
-      },
-    }),
-    db.billingEvent.findMany({
-      where: { companyId: user.companyId },
-      orderBy: { createdAt: "desc" },
-      take: BILLING_LIMIT,
-      select: {
-        id: true,
-        type: true,
-        reference: true,
-        eventId: true,
-        createdAt: true,
       },
     }),
     db.auditEvent.findMany({
@@ -77,7 +64,7 @@ export default async function AuditPage() {
           <p className="eyebrow">Settings</p>
           <h1>Audit log</h1>
           <p className="lede">
-            Pipeline activity and billing events for {user.companyName}. Owners
+            Pipeline activity and security events for {user.companyName}. Owners
             and admins can export either log as CSV.
           </p>
         </div>
@@ -210,71 +197,6 @@ export default async function AuditPage() {
                     <td className="small muted mono">
                       {event.metadata && event.metadata !== "{}" ? event.metadata : "—"}
                     </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
-
-      <section style={{ marginTop: 40 }}>
-        <div
-          className="row"
-          style={{
-            justifyContent: "space-between",
-            alignItems: "baseline",
-            gap: 12,
-            flexWrap: "wrap",
-          }}
-        >
-          <div>
-            <h2 style={{ margin: 0 }}>Billing events</h2>
-            <p className="muted small">
-              Paystack webhooks processed for this workspace, newest first.
-              Showing the latest {BILLING_LIMIT}.
-            </p>
-          </div>
-          <a
-            className="btn secondary small"
-            href="/api/audit/export?type=billing"
-          >
-            Export CSV
-          </a>
-        </div>
-
-        {billingEvents.length === 0 ? (
-          <p className="muted small" style={{ marginTop: 16 }}>
-            No billing events yet. They appear here when Paystack reports a
-            checkout or subscription change.
-          </p>
-        ) : (
-          <div style={{ overflowX: "auto", marginTop: 12 }}>
-            <table className="audit-table">
-              <thead>
-                <tr>
-                  <th>Time</th>
-                  <th>Type</th>
-                  <th>Reference</th>
-                  <th>Company</th>
-                  <th>Event ID</th>
-                </tr>
-              </thead>
-              <tbody>
-                {billingEvents.map((event) => (
-                  <tr key={event.id}>
-                    <td
-                      className="small muted mono"
-                      style={{ whiteSpace: "nowrap" }}
-                    >
-                      {formatTime(event.createdAt)}
-                    </td>
-                    <td className="small mono">{event.type}</td>
-                    <td className="small mono">
-                      {event.reference ?? "—"}
-                    </td>
-                    <td className="small">{user.companyName}</td>
-                    <td className="small muted mono">{event.eventId}</td>
                   </tr>
                 ))}
               </tbody>

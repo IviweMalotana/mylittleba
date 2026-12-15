@@ -45,6 +45,19 @@ import {
 } from "@/app/actions/jira-request";
 import { features, env } from "@/lib/env";
 import { activeModel } from "@/lib/ai/text";
+import {
+  buildTraceability,
+  parseBusinessCase,
+  parseChangePack,
+  parseUatPack,
+  traceabilitySummary,
+  type TraceabilityRun,
+  type TraceabilityStory,
+} from "@/lib/artefacts";
+import { BusinessCasePanel } from "@/components/BusinessCasePanel";
+import { ChangePackPanel } from "@/components/ChangePackPanel";
+import { TraceabilityPanel } from "@/components/TraceabilityPanel";
+import { UatPanel } from "@/components/UatPanel";
 
 export const dynamic = "force-dynamic";
 
@@ -131,6 +144,8 @@ export default async function RequestDetail(
       validationRuns: { orderBy: { createdAt: "desc" }, take: 12 },
       validationEvidence: { orderBy: { createdAt: "desc" }, take: 10 },
       prototype: true,
+      artefacts: { orderBy: { updatedAt: "desc" } },
+      defects: { orderBy: { createdAt: "desc" } },
       agentRuns: { orderBy: { startedAt: "desc" }, take: 20 },
     },
   });
@@ -148,18 +163,6 @@ export default async function RequestDetail(
   const methodology = resolveMethodology(
     parseMethodologySelection(company?.methodologyConfig)
   );
-  const compliance = computeCompliance(methodology, {
-    discoveryState: request.discoveryState,
-    brd: request.brd,
-    uxCheck: request.uxCheck,
-    impact: request.impact,
-    plan: request.plan,
-    build: request.build,
-    checks: request.checks,
-    pullReq: request.pullReq,
-    approvals: request.approvals,
-    designPrototypeUrl: request.designPrototypeUrl,
-  });
   const canManageStakeholder = can.runPipeline(user.role);
   const canManageProduct = can.manageProduct(user.role);
   const canValidateDelivery = can.runPipeline(user.role);
@@ -221,6 +224,72 @@ export default async function RequestDetail(
     Boolean(productDecision) ||
     request.status === "TEAM_PLANNING" ||
     request.status === "AWAITING_TEAM_VALIDATION";
+
+  const artefactByKind = new Map(
+    request.artefacts.map((artefact) => [artefact.kind, artefact])
+  );
+  const businessCaseArtefact = artefactByKind.get("business-case") ?? null;
+  const uatArtefact = artefactByKind.get("uat-pack") ?? null;
+  const changePackArtefact = artefactByKind.get("change-pack") ?? null;
+  const businessCase = parseBusinessCase(businessCaseArtefact?.payload);
+  const uatPack = parseUatPack(uatArtefact?.payload);
+  const changePack = parseChangePack(changePackArtefact?.payload);
+  const traceabilityStories: TraceabilityStory[] = request.stories.map((story) => {
+    let qaRuleCount = 0;
+    try {
+      const parsed = JSON.parse(story.qaRules);
+      if (Array.isArray(parsed)) qaRuleCount = parsed.length;
+    } catch {
+      qaRuleCount = 0;
+    }
+    return {
+      key: story.key,
+      title: story.title,
+      acceptance: parseArray(story.acceptance),
+      qaRuleCount,
+    };
+  });
+  const storyKeyById = new Map(request.stories.map((story) => [story.id, story.key]));
+  const traceabilityRuns: TraceabilityRun[] = request.validationRuns.map((run) => ({
+    storyId: run.storyId ? (storyKeyById.get(run.storyId) ?? null) : null,
+    status: run.status,
+    phase: run.phase,
+  }));
+  const traceabilityRows = buildTraceability({
+    criteria: parseArray(request.brd?.acceptanceCriteria),
+    stories: traceabilityStories,
+    tasks: request.deliveryTasks.map((task) => ({
+      role: task.role,
+      status: task.status,
+      title: task.title,
+    })),
+    runs: traceabilityRuns,
+    approved: request.approvals.some(
+      (approval) => approval.decision.toUpperCase() === "ACCEPTED"
+    ),
+  });
+  const traceability = traceabilitySummary(traceabilityRows);
+  const compliance = computeCompliance(methodology, {
+    discoveryState: request.discoveryState,
+    brd: request.brd,
+    uxCheck: request.uxCheck,
+    impact: request.impact,
+    plan: request.plan,
+    build: request.build,
+    checks: request.checks,
+    pullReq: request.pullReq,
+    approvals: request.approvals,
+    designPrototypeUrl: request.designPrototypeUrl,
+    stories: request.stories.length > 0,
+    diagrams: request.diagrams.length > 0,
+    businessCase: Boolean(businessCase),
+    uatPack: Boolean(uatPack),
+    changePack: Boolean(changePack),
+    traceability: traceability.complete,
+    defects: request.defects.length > 0,
+  });
+  const artefactStamp = (artefact: typeof businessCaseArtefact) =>
+    artefact ? artefact.updatedAt.toISOString().slice(0, 10) : null;
 
   const validationGroups = new Map<
     string,
@@ -619,7 +688,7 @@ export default async function RequestDetail(
             ) : (
               <p className="small muted" style={{ marginBottom: 4 }}>
                 No Jira issue is linked yet. Linking an existing ticket lets
-                Baton file delivery tickets under it and keep the ticket status
+                MyLittleBA file delivery tickets under it and keep the ticket status
                 in sync.
               </p>
             )}
@@ -809,9 +878,12 @@ export default async function RequestDetail(
           {methodology.label}
         </p>
         <p className="small muted" style={{ marginBottom: 8 }}>
-          {compliance.satisfiedArtifacts}/{compliance.totalArtifacts} artefacts ·{" "}
-          {compliance.satisfiedGates}/{compliance.totalGates} gates ·{" "}
+          {compliance.satisfiedArtifacts}/{compliance.supportedArtifacts} artefacts ·{" "}
+          {compliance.satisfiedGates}/{compliance.supportedGates} gates ·{" "}
           {compliance.score}% evidenced
+          {compliance.unsupportedArtifacts + compliance.unsupportedGates > 0
+            ? ` · ${compliance.unsupportedArtifacts + compliance.unsupportedGates} not generated by MyLittleBA`
+            : ""}
         </p>
         <details>
           <summary className="small" style={{ cursor: "pointer" }}>
@@ -822,10 +894,18 @@ export default async function RequestDetail(
               <li key={artifact.key}>
                 <span
                   className={`badge ${
-                    artifact.status === "satisfied" ? "status" : "role"
+                    artifact.status === "satisfied"
+                      ? "status"
+                      : artifact.status === "unsupported"
+                        ? "role"
+                        : "bug"
                   }`}
                 >
-                  {artifact.status === "satisfied" ? "done" : "missing"}
+                  {artifact.status === "satisfied"
+                    ? "done"
+                    : artifact.status === "unsupported"
+                      ? "n/a"
+                      : "missing"}
                 </span>{" "}
                 {artifact.label} · {stageLabel(artifact.stage)}
               </li>
@@ -841,10 +921,18 @@ export default async function RequestDetail(
               <li key={gate.key}>
                 <span
                   className={`badge ${
-                    gate.status === "satisfied" ? "status" : "role"
+                    gate.status === "satisfied"
+                      ? "status"
+                      : gate.status === "unsupported"
+                        ? "role"
+                        : "bug"
                   }`}
                 >
-                  {gate.status === "satisfied" ? "done" : "missing"}
+                  {gate.status === "satisfied"
+                    ? "done"
+                    : gate.status === "unsupported"
+                      ? "n/a"
+                      : "missing"}
                 </span>{" "}
                 {gate.label} · {gate.approver} · {stageLabel(gate.stage)}
               </li>
@@ -1055,6 +1143,18 @@ export default async function RequestDetail(
         </div>
       )}
 
+      <BusinessCasePanel
+        requestId={request.id}
+        payload={businessCase}
+        model={
+          businessCaseArtefact && businessCaseArtefact.model !== "template-fallback"
+            ? businessCaseArtefact.model
+            : null
+        }
+        updatedAt={artefactStamp(businessCaseArtefact)}
+        canManage={canValidateDelivery}
+      />
+
       {/* Downstream artifacts */}
       {request.plan && (
         <div className="card">
@@ -1116,7 +1216,7 @@ export default async function RequestDetail(
               })() as { criterion?: string; given?: string; when?: string; then?: string }[];
 
               return (
-                <li key={story.id}>
+                <li key={story.id} id={`story-${story.key}`}>
                   <div className="knowledge-title">
                     <span className="badge role">{story.key}</span>
                     <span>{story.title}</span>
@@ -1308,6 +1408,8 @@ export default async function RequestDetail(
         </div>
       )}
 
+      <TraceabilityPanel requestId={request.id} rows={traceabilityRows} />
+
       <div className="card">
         <div className="row">
           <h3 style={{ marginTop: 0, marginBottom: 0 }}>Validation</h3>
@@ -1316,7 +1418,7 @@ export default async function RequestDetail(
         </div>
         <p className="small muted">
           Run a story against a URL. “Before” captures the baseline, “after”
-          proves the change; the pair is the evidence. Baton drives the browser
+          proves the change; the pair is the evidence. MyLittleBA drives the browser
           itself — no code is executed.
         </p>
 
@@ -1521,6 +1623,32 @@ export default async function RequestDetail(
           </>
         )}
       </div>
+
+      <UatPanel
+        requestId={request.id}
+        payload={uatPack}
+        defects={request.defects.map((defect) => ({
+          id: defect.id,
+          title: defect.title,
+          severity: defect.severity,
+          status: defect.status,
+          steps: defect.steps,
+          expected: defect.expected,
+          actual: defect.actual,
+          ownerName: defect.ownerName,
+          createdAt: defect.createdAt.toISOString(),
+        }))}
+        model={
+          uatArtefact && uatArtefact.model !== "template-fallback"
+            ? uatArtefact.model
+            : null
+        }
+        updatedAt={artefactStamp(uatArtefact)}
+        canManage={canValidateDelivery}
+        canTest={
+          can.runPipeline(user.role) || can.runVerification(user.role)
+        }
+      />
 
       <div className="card">
         <div className="row">
@@ -1809,6 +1937,18 @@ export default async function RequestDetail(
           }
         />
       )}
+
+      <ChangePackPanel
+        requestId={request.id}
+        payload={changePack}
+        model={
+          changePackArtefact && changePackArtefact.model !== "template-fallback"
+            ? changePackArtefact.model
+            : null
+        }
+        updatedAt={artefactStamp(changePackArtefact)}
+        canManage={canValidateDelivery}
+      />
 
       {tickets.length > 0 && (
         <div className="card">

@@ -2,7 +2,7 @@
 
 **Status:** architecture and product plan  
 **Date:** 2026-12-01  
-**Related:** [Pricing](./PRICING.md) · [Curriculum](./learning/CURRICULUM.md) · [Phase 2 roadmap](./PHASE-2-ROADMAP.md)
+**Related:** [Curriculum](./learning/CURRICULUM.md) · [Phase 2 roadmap](./PHASE-2-ROADMAP.md)
 
 ## 1. The shift
 
@@ -310,12 +310,10 @@ The score is not a generic AI grade. It is a checklist against the selected pack
 - export audit pack;
 - methodology coverage across the team.
 
-### 8.5 Admin / billing
+### 8.5 Admin
 - active packs;
 - add/remove packs;
-- usage and request credits;
-- upgrade prompts;
-- trial expiry.
+- coverage across workspaces.
 
 ## 9. Data model
 
@@ -369,18 +367,15 @@ model GateRecord {
 Static pack definitions can live in code (`src/lib/methodology/catalog.ts`) for
 version one; move to database when customers need custom packs.
 
-## 10. Pricing and entitlements
+## 10. Availability
 
-Methodology packs are a natural paid expansion because they map to real
-organisational requirements.
+Every methodology pack is available to every workspace. There are no paid tiers,
+entitlements or upgrade prompts.
 
-- Core included: BABOK, Scrum, BDD, Lean UX, lightweight governance.
-- Premium packs: IREB, BCS, IQBBA, SAFe, PMBOK, PRINCE2, TOGAF, ISTQB,
+- Core: BABOK, Scrum, BDD, Lean UX, lightweight governance.
+- Premium: IREB, BCS, IQBBA, SAFe, PMBOK, PRINCE2, TOGAF, ISTQB and the
   regulated/audit pack.
-- Team and enterprise bundles include multiple packs.
-- Custom methodology pack is a services add-on.
-
-Full pricing model: [PRICING.md](./PRICING.md).
+- Packs can be combined freely in one stack.
 
 ## 11. Rollout
 
@@ -401,7 +396,6 @@ Full pricing model: [PRICING.md](./PRICING.md).
 
 ### Phase 2 — Premium packs
 - IREB, PMBOK, PRINCE2, SAFe, ISTQB;
-- entitlements and upgrade prompts;
 - audit export.
 
 ### Phase 3 — Custom packs

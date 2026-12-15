@@ -31,7 +31,7 @@ deliverable, approves it, and moves on.
    Versions only appear for Testing, Release and Technical. Components, stories
    and artefact links live inside the output record.
 5. **Team and roles are hidden until multi-user exists.**
-   Settings contains account, connections, data/approval policy and billing.
+   Settings contains account, connections, data/approval policy and security.
    No team screen in the single-BA product.
 
 ## Home anatomy

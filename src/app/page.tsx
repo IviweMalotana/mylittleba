@@ -19,7 +19,6 @@ export default async function Home() {
           <nav className="site-links" aria-label="Primary">
             <a href="#how">How it works</a>
             <a href="#solo">One BA</a>
-            <Link href="/pricing">Pricing</Link>
             <Link href="/security">Security</Link>
             <Link href="/login">Sign in</Link>
             <Link href="/register" className="btn small">
@@ -134,8 +133,7 @@ export default async function Home() {
           </article>
         </div>
         <p className="price-line">
-          Priced for the work, not the tokens.{" "}
-          <Link href="/pricing">See pricing</Link>
+          Free. No plans, no checkout, no card.
         </p>
       </section>
 
@@ -155,7 +153,6 @@ export default async function Home() {
           © {new Date().getFullYear()} {APP_NAME}. A senior BA, on tap.
         </span>
         <nav aria-label="Footer">
-          <Link href="/pricing">Pricing</Link>
           <Link href="/security">Security</Link>
           <Link href="/login">Sign in</Link>
           <Link href="/register">Create account</Link>

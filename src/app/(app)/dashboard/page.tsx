@@ -30,7 +30,7 @@ const AGENTS: {
   {
     key: "requirements",
     label: "Requirements",
-    blurb: "Turns a brief or transcript into a BRD, functional and non-functional requirements.",
+    blurb: "Turns a brief or transcript into a BRD with business rules, assumptions and open questions.",
     roles: ["ba"],
     outputs: ["BRD", "business rules", "assumptions", "open questions"],
     prompt:
@@ -75,27 +75,27 @@ const AGENTS: {
   {
     key: "technical",
     label: "Tech spec",
-    blurb: "Turns requirements into a build plan with API, data and repo impact.",
+    blurb: "Turns requirements into an implementation plan with ordered steps and likely files.",
     roles: ["backend", "frontend", "devops"],
-    outputs: ["plan", "API impact", "data impact", "handover"],
+    outputs: ["implementation plan", "ordered steps", "likely files", "open questions"],
     prompt:
       "Write the technical spec: data model, API contracts, permissions, integrations, failure modes and the open questions for engineering.",
   },
   {
     key: "testing",
     label: "Testing",
-    blurb: "Writes test cases, runs them and captures evidence.",
+    blurb: "Writes the test plan; validated browser runs capture the evidence.",
     roles: ["qa"],
-    outputs: ["test plan", "test cases", "negative cases", "UAT"],
+    outputs: ["test plan", "negative cases", "QA rules"],
     prompt:
       "Define the test conditions: positive, negative, edge and regression cases, traceability to acceptance criteria, and the Playwright checks that prove them.",
   },
   {
     key: "release",
     label: "Release notes",
-    blurb: "Drafts release notes, a changelog and help articles.",
+    blurb: "Drafts customer, technical and internal release notes.",
     roles: ["release", "docs"],
-    outputs: ["release notes", "changelog", "known issues", "help article"],
+    outputs: ["customer notes", "technical changelog", "internal notes"],
     prompt:
       "Draft the customer, technical and internal release notes, known issues and a help article for this change.",
   },
@@ -123,7 +123,7 @@ export default async function Workspace(
   const [company, jira, runs, requests, attention, projects, promptRuns] = await Promise.all([
     db.company.findUnique({
       where: { id: user.companyId },
-      select: { name: true, plan: true, billingStatus: true, githubConnected: true },
+      select: { name: true, githubConnected: true },
     }),
     db.jiraConnection.findUnique({ where: { companyId: user.companyId }, select: { id: true } }),
     db.agentRun.findMany({
@@ -412,11 +412,8 @@ export default async function Workspace(
               </div>
             </li>
             <li>
-              <span className={`dot ${company?.billingStatus === "active" ? "on" : "warn"}`} aria-hidden />
-              <div className="small">
-                {company?.plan ?? "explorer"} · {company?.billingStatus ?? "inactive"} ·{" "}
-                <Link href="/settings/billing">billing</Link>
-              </div>
+              <span className="dot on" aria-hidden />
+              <div className="small">Free · no plan needed</div>
             </li>
           </ul>
         </section>
@@ -426,7 +423,6 @@ export default async function Workspace(
         <Link href="/activity">Activity</Link>
         <Link href="/requests">Requests</Link>
         <Link href="/settings">Account</Link>
-        <Link href="/settings/billing">Billing</Link>
         <Link href="/terms">Terms</Link>
         <Link href="/security">Security</Link>
       </footer>

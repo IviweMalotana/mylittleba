@@ -1,7 +1,6 @@
 import { db } from "../db";
 import { env, features } from "../env";
-import { getPlan } from "../billing/plans";
-import type { Currency, ProductMetrics } from "./types";
+import type { ProductMetrics } from "./types";
 
 /**
  * MyLittleBA's own aggregate metrics, collected in-process by the console.
@@ -33,7 +32,7 @@ export async function gatherMyLittleBAMetrics(now = new Date()): Promise<Product
     monthUsage,
     lifetimeUsage,
   ] = await Promise.all([
-    db.company.findMany({ select: { plan: true, billingStatus: true } }),
+    db.company.findMany({ select: { id: true } }),
     db.membership.count(),
     db.request.count({ where: { createdAt: { gte: since30 } } }),
     db.request.groupBy({
@@ -53,45 +52,23 @@ export async function gatherMyLittleBAMetrics(now = new Date()): Promise<Product
     }),
   ]);
 
-  const paidActive = companies.filter((company) => {
-    const plan = getPlan(company.plan);
-    return (
-      company.billingStatus === "active" &&
-      Boolean(plan?.paid) &&
-      (plan?.amountMinor ?? 0) > 0
-    );
-  });
-
-  const mrrMinor = paidActive.reduce(
-    (sum, company) => sum + (getPlan(company.plan)?.amountMinor ?? 0),
-    0
-  );
-
   const statusCounts = new Map(
     statusRows.map((row) => [row.status, row._count._all])
   );
-
-  const revenueCurrency: Currency =
-    env.PAYSTACK_CURRENCY.toUpperCase() === "USD" ? "USD" : "ZAR";
 
   return {
     product: "MyLittleBA",
     version: 1,
     generatedAt: now.toISOString(),
     revenue: {
-      currency: revenueCurrency,
-      mrr: mrrMinor / 100,
-      arr: (mrrMinor / 100) * 12,
-      activeSubscriptions: paidActive.length,
-      pastDue: companies.filter((company) => company.billingStatus === "past_due")
-        .length,
-      trialing: companies.filter((company) => {
-        const plan = getPlan(company.plan);
-        return !plan?.paid;
-      }).length,
-      // Company has no cancellation timestamp, so this stays unknown rather
-      // than pretending zero churn.
-      churned30d: null,
+      // MyLittleBA is free: no subscriptions, no money.
+      currency: "USD",
+      mrr: 0,
+      arr: 0,
+      activeSubscriptions: 0,
+      pastDue: 0,
+      trialing: companies.length,
+      churned30d: 0,
     },
     cost: {
       monthToDateUsd: (monthUsage._sum.costMicros ?? 0) / 1_000_000,
@@ -113,11 +90,10 @@ export async function gatherMyLittleBAMetrics(now = new Date()): Promise<Product
       failedJobs,
     },
     health: {
-      ok: features.ai && features.paystack,
+      ok: features.ai,
       checks: {
         database: true,
         aiProvider: features.ai,
-        billing: features.paystack,
       },
     },
     links: {

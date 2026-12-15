@@ -35,6 +35,13 @@ function evidence(overrides: Partial<ComplianceRequest> = {}): ComplianceRequest
     pullReq: null,
     approvals: [],
     designPrototypeUrl: null,
+    stories: false,
+    diagrams: false,
+    businessCase: false,
+    uatPack: false,
+    changePack: false,
+    traceability: false,
+    defects: false,
     ...overrides,
   };
 }
@@ -55,6 +62,13 @@ const full = evidence({
   checks: [{ kind: "acceptance", passed: true }],
   pullReq: { url: "https://github.com/acme/repo/pull/1" },
   approvals: [{ decision: "ACCEPTED" }],
+  stories: true,
+  diagrams: true,
+  businessCase: true,
+  uatPack: true,
+  changePack: true,
+  traceability: true,
+  defects: true,
 });
 
 console.log("methodology compliance\n");
@@ -72,16 +86,39 @@ check(
     empty.totalGates === methodology.gates.length
 );
 check(
-  "empty request reports missing artefacts",
-  empty.artifacts.length > 0 && empty.artifacts.every((a) => a.status === "missing")
+  "empty request reports missing or unsupported items",
+  empty.artifacts.length > 0 &&
+    empty.artifacts.every(
+      (a) => a.status === "missing" || a.status === "unsupported"
+    )
 );
 
 const complete = computeCompliance(methodology, full);
 check(
-  "fully evidenced request satisfies every item",
-  complete.satisfiedArtifacts === complete.totalArtifacts &&
-    complete.satisfiedGates === complete.totalGates &&
+  "fully evidenced request satisfies every supported item",
+  complete.satisfiedArtifacts === complete.supportedArtifacts &&
+    complete.satisfiedGates === complete.supportedGates &&
     complete.score === 100
+);
+check(
+  "built-in artefacts the product does not produce are unsupported, not done",
+  complete.artifacts.find((a) => a.key === "stakeholder-map")?.status ===
+    "unsupported" &&
+    computeCompliance(
+      {
+        ...methodology,
+        artifacts: [
+          { key: "risk-register", label: "Risk register", stage: "plan" },
+          { key: "glossary", label: "Glossary", stage: "requirements" },
+        ],
+      },
+      full
+    ).artifacts.every((a) => a.status === "unsupported")
+);
+check(
+  "unsupported items are excluded from the score denominator",
+  complete.supportedArtifacts < complete.totalArtifacts &&
+    complete.unsupportedArtifacts > 0
 );
 check(
   "artefact statuses carry key, label and stage",
@@ -98,8 +135,16 @@ check(
     noApproval.gates.find((g) => g.key === "approval")?.status === "missing"
 );
 check(
-  "requirements artefacts still pass with a BRD",
-  noApproval.artifacts.find((a) => a.key === "requirements-traceability")?.status ===
+  "a BRD alone does not satisfy the traceability matrix",
+  computeCompliance(
+    methodology,
+    evidence({ ...full, traceability: false })
+  ).artifacts.find((a) => a.key === "requirements-traceability")?.status ===
+    "missing"
+);
+check(
+  "a completed traceability matrix satisfies it",
+  complete.artifacts.find((a) => a.key === "requirements-traceability")?.status ===
     "satisfied"
 );
 check(
@@ -117,20 +162,24 @@ const failedChecks = computeCompliance(
 );
 check(
   "QA gates require a passing check",
-  failedChecks.gates.find((g) => g.key === "acceptance-passed")?.status === "missing" &&
-    failedChecks.gates.find((g) => g.key === "traceability-complete")?.status ===
-      "missing"
+  failedChecks.gates.find((g) => g.key === "acceptance-passed")?.status === "missing"
 );
 check(
   "a failing check is not treated as QA evidence",
   failedChecks.artifacts.find((a) => a.key === "acceptance-tests")?.status === "missing"
 );
+check(
+  "traceability-complete needs the matrix, not just a passing check",
+  computeCompliance(
+    methodology,
+    evidence({ ...full, traceability: false })
+  ).gates.find((g) => g.key === "traceability-complete")?.status === "missing"
+);
 
 const noPr = computeCompliance(methodology, evidence({ ...full, pullReq: null }));
 check(
-  "release artefacts need a pull request",
-  noPr.artifacts.find((a) => a.key === "increment")?.status === "missing" &&
-    noPr.gates.find((g) => g.key === "sprint-review")?.status === "missing"
+  "release artefacts are unsupported in a preparation-only product",
+  noPr.artifacts.find((a) => a.key === "increment")?.status === "unsupported"
 );
 
 const prototypeOnly = computeCompliance(
@@ -143,6 +192,42 @@ check(
     "satisfied" &&
     prototypeOnly.gates.find((g) => g.key === "solution-validated")?.status ===
       "satisfied"
+);
+
+const newArtefacts = computeCompliance(
+  {
+    ...methodology,
+    artifacts: [
+      { key: "business-case", label: "Business case", stage: "analysis" },
+      { key: "test-plan", label: "Test plan", stage: "plan" },
+      { key: "change-enablement", label: "Change enablement", stage: "plan" },
+    ],
+  },
+  evidence({ ...full, businessCase: false, uatPack: false, changePack: false })
+);
+check(
+  "business case is missing until generated",
+  newArtefacts.artifacts.find((a) => a.key === "business-case")?.status === "missing"
+);
+check(
+  "UAT and change handoffs are missing until generated",
+  newArtefacts.artifacts.find((a) => a.key === "test-plan")?.status === "missing" &&
+    newArtefacts.artifacts.find((a) => a.key === "change-enablement")?.status ===
+      "missing"
+);
+check(
+  "the new artefacts satisfy their items once generated",
+  computeCompliance(
+    {
+      ...methodology,
+      artifacts: [
+        { key: "business-case", label: "Business case", stage: "analysis" },
+        { key: "test-plan", label: "Test plan", stage: "plan" },
+        { key: "change-enablement", label: "Change enablement", stage: "plan" },
+      ],
+    },
+    full
+  ).artifacts.every((a) => a.status === "satisfied")
 );
 
 const custom: ResolvedMethodology = {
@@ -168,12 +253,15 @@ check(
   computeCompliance(custom, evidence()).artifacts[0]?.status === "missing"
 );
 
-const partial = computeCompliance(methodology, evidence({ brd, approvals: [{ decision: "ACCEPTED" }] }));
+const partial = computeCompliance(
+  methodology,
+  evidence({ brd, approvals: [{ decision: "ACCEPTED" }] })
+);
 const satisfied = partial.satisfiedArtifacts + partial.satisfiedGates;
-const total = partial.totalArtifacts + partial.totalGates;
+const supported = partial.supportedArtifacts + partial.supportedGates;
 check(
-  "score is the rounded share of satisfied items",
-  partial.score === Math.round((satisfied / total) * 100)
+  "score is the rounded share of supported items",
+  partial.score === Math.round((satisfied / supported) * 100)
 );
 check(
   "partial evidence is not reported as compliant",
@@ -185,4 +273,4 @@ if (failures > 0) {
   console.error(`FAILED: ${failures} assertion(s) failed.`);
   process.exit(1);
 }
-console.log("PASSED: compliance maps methodology artefacts and gates to request evidence.");
+console.log("PASSED: compliance maps methodology artefacts and gates to real evidence.");

@@ -40,13 +40,13 @@ than taken on trust.
 | --- | --- |
 | **Workspace isolation** | Every read and write carries `companyId`. Pages resolve the company from the session, never from browser input. Worker jobs resolve it from the request row. There is no cross-company query path in the app. |
 | **Secrets encrypted at rest** | GitHub tokens, Jira API tokens and QA test passwords are AES-256-GCM encrypted before storage (`src/lib/crypto.ts`). They are decrypted only at the point of use in the worker and never written to pipeline events. |
-| **Encrypted in transit** | The app is served over TLS only (Railway terminates HTTPS). Outbound calls to DeepSeek, GitHub, Jira and Paystack use HTTPS. |
+| **Encrypted in transit** | The app is served over TLS only (Railway terminates HTTPS). Outbound calls to DeepSeek, GitHub and Jira use HTTPS. |
 | **No training on customer data** | MyLittleBA does not use customer content to train or fine-tune models. Prompts are sent to the model provider for inference only under that provider's API terms. |
 | **Human approval before development** | The pipeline stops at `AWAITING_APPROVAL` after the BRD, and at `AWAITING_TEAM_VALIDATION` after the delivery sprint. It ends at `READY_FOR_DEV`: MyLittleBA writes no code, pushes no branch and opens no pull request. |
 | **BA validation of specialist work** | Thirteen delivery tasks with explicit dependencies; a task cannot be validated before the work it depends on, and the build cannot start from a partial team. |
 | **Preparation, not code** | MyLittleBA stops at development-ready stories, diagrams, prototypes, handoffs and QA rules. GitHub is read-only for indexing; the builder/CI/PR stages are disabled. |
 | **Preview-only browser QA** | Browser checks run against a per-branch preview and sign in with the workspace's encrypted test account. Production is never used to verify an unmerged branch. Workspaces that require browser verification fail closed when no preview exists. |
-| **Audit trail** | Pipeline events record every stage, decision, validation, build and verification with timestamps. Owners and admins can export pipeline and billing events as CSV. |
+| **Audit trail** | Pipeline and security events record every stage, decision, validation and account change with timestamps. Owners and admins can export the event trail as CSV. |
 | **Access control** | Role-based access (`OWNER`, `ADMIN`, `BA`, `PRODUCT`, `DEVELOPER`, `QA`) enforced server-side with `requireUser()` and `can.*` helpers. Public stakeholder links are read-only, expiring and revocable. |
 | **Login protection** | bcrypt password hashing, per-IP and per-account rate limiting, and a 15-minute lockout after repeated failures. Session cookies are HttpOnly, SameSite=Lax, Secure in production, 7-day expiry. |
 | **Export and no lock-in** | Requirements live in the customer's own repository as `.feature` files. Owners/admins can download the whole workspace as JSON from Settings, excluding credentials and share tokens. |
@@ -71,13 +71,12 @@ customer-managed keys; no in-region-only processing (see §5).
 | Delivery | product decisions, delivery tasks, agent runs, delivery tickets | Postgres | Confidential |
 | Code and releases | build summaries and diffs, pull request refs, verification checks, release notes | Postgres | Confidential (source code excerpts) |
 | Integrations | GitHub OAuth token, Jira email/token/site, repo and project ids | Postgres (encrypted) | Secret |
-| Billing | plan, subscription state, Paystack references, webhook payloads | Postgres | Personal + financial metadata |
-| Audit | pipeline events, billing events | Postgres | Confidential |
+| Audit | pipeline events, security events, audit events | Postgres | Confidential |
 | Transient | stakeholder feedback, share tokens | Postgres | Personal data |
 
-Not stored by MyLittleBA: card numbers (Paystack hosts checkout), GitHub passwords,
-customer source code beyond the excerpts the builder reads and the diffs it
-writes, and end-user analytics beyond what the model prompt needs.
+Not stored by MyLittleBA: payment details (there is no checkout), GitHub passwords,
+customer source code beyond the excerpts the indexer reads, and end-user analytics
+beyond what the model prompt needs.
 
 ---
 
@@ -119,7 +118,6 @@ GitHub/Jira tokens, or the full repository.
 | DeepSeek | Model inference for every agent | Prompts described above | Cross-border (China) — **requires SCC/IDTA + disclosure** |
 | GitHub | Repository, branches, PRs, CI | Code, requirement files, diffs | US |
 | Atlassian Jira | Delivery tickets | Ticket titles/bodies | Customer's site region |
-| Paystack | Checkout and subscription billing | Email, plan, payment metadata | Nigeria / regional |
 | Deepgram | Live stakeholder transcription (optional) | Audio stream during capture | US |
 
 **Commitments we can make now**
@@ -145,7 +143,6 @@ state the cross-border transfer plainly and offer a private-deployment option.
 | Agent runs and pipeline events | 12 months | Scheduled job (roadmap P1) |
 | Stakeholder links | Expire at 14 days; purged 30 days after expiry | Existing expiry + purge job |
 | Stakeholder feedback | With the request | Cascade on request delete |
-| Billing events | 7 years (tax/accounting) | Retained after company deletion, pseudonymised |
 | Backups | 7 days rolling | Provider snapshot policy (verify quarterly) |
 | Server logs | 30 days | Platform default |
 
@@ -176,9 +173,8 @@ sweep from §6 hourly.
 3. **Execution.** Hard delete of the company row cascades to memberships,
    requests, BRDs, plans, builds, tasks, assets, knowledge, releases, events and
    share links. Users are deleted when they belong to no other workspace.
-4. **Exceptions.** Billing events are retained for statutory accounting with
-   personal identifiers removed. Backups age out within 7 days; a restore after
-   deletion must re-apply the deletion.
+4. **Backups.** Backups age out within 7 days; a restore after deletion must
+   re-apply the deletion.
 5. **Evidence.** A deletion record (timestamp, scope, actor hash) is written to
    an internal log outside the customer database and retained 3 years.
 6. **Subprocessors.** Deletion is propagated to the model provider and GitHub
@@ -197,10 +193,10 @@ after seven days by the worker, with a cancellable grace period.
 
 | Requirement | Position |
 | --- | --- |
-| Role | Customer is controller for their business content; MyLittleBA is processor. MyLittleBA is controller for account and billing data. |
+| Role | Customer is controller for their business content; MyLittleBA is processor. MyLittleBA is controller for account data. |
 | Lawful basis | Contract (service), legitimate interests (security), consent (optional transcription). |
 | DPA | Needed before enterprise sale. Template: controller/processor, subprocessor list, 48-hour breach notice, audit rights, deletion on termination. |
-| International transfers | DeepSeek (China) and GitHub/Paystack/Deepgram (US). Requires SCCs/IDTA and a transfer impact assessment. Disclose in the DPA. |
+| International transfers | DeepSeek (China), GitHub and Deepgram (US). Requires SCCs/IDTA and a transfer impact assessment. Disclose in the DPA. |
 | Data subject rights | Access, rectification, erasure, restriction, portability, objection. Route: workspace owner + `security@` contact; 30-day response. |
 | Records of processing | ROPA per processing activity — to be written (P1). |
 | DPIA | Required for the AI processing of business documents; template to be completed per customer where they ask (P2). |
@@ -252,7 +248,7 @@ after seven days by the worker, with a cancellable grace period.
 
 ## 10. Logging, monitoring and incident response
 
-**Now:** pipeline and billing events are queryable and exportable. Application
+**Now:** pipeline and security events are queryable and exportable. Application
 logs are platform logs (Railway), retained 30 days. There is no dedicated
 security event stream, no alerting on anomalous access, and no append-only
 tamper-evident audit log.
@@ -318,8 +314,7 @@ Never publish the retention table or deletion promise until the jobs exist.
    an EU-hosted provider for regulated buyers? Cost vs. sales friction.
 2. **Data residency.** Single EU region now; do we offer US/SA residency?
 3. **Deletion grace period.** 7 days, or 30 for enterprise?
-4. **Billing retention.** 7 years is conservative; confirm with an accountant.
-5. **Certification timing.** SOC 2 Type I before or after the first enterprise
+4. **Certification timing.** SOC 2 Type I before or after the first enterprise
    contract?
 
 ---

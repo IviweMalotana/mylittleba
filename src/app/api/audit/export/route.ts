@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 /** Upper bound so a large workspace cannot trigger a multi-gigabyte download. */
 const MAX_ROWS = 5000;
 
-type AuditType = "pipeline" | "billing";
+type AuditType = "pipeline";
 
 /** Quote a CSV field only when it needs it, doubling embedded quotes. */
 function csvField(value: string | null | undefined): string {
@@ -42,56 +42,18 @@ function csvResponse(type: AuditType, rows: string[]): NextResponse {
 }
 
 /**
- * Company-scoped audit export.
+ * Company-scoped pipeline audit export.
  *
- * `?type=pipeline` (default) exports the pipeline event trail; `?type=billing`
- * exports processed Paystack events. Raw event payloads are deliberately left
- * out of both exports so internal detail and customer data are not widened.
+ * Raw event payloads are deliberately left out so internal detail and customer
+ * data are not widened.
  */
-export async function GET(req: NextRequest): Promise<NextResponse> {
+export async function GET(_req: NextRequest): Promise<NextResponse> {
   const user = await getCurrentUser();
   if (!user) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
   if (!can.manageCompany(user.role)) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
-  }
-
-  const typeParam = req.nextUrl.searchParams.get("type") ?? "pipeline";
-  if (typeParam !== "pipeline" && typeParam !== "billing") {
-    return NextResponse.json(
-      { error: "type must be pipeline or billing" },
-      { status: 400 }
-    );
-  }
-
-  if (typeParam === "billing") {
-    const events = await db.billingEvent.findMany({
-      where: { companyId: user.companyId },
-      orderBy: { createdAt: "desc" },
-      take: MAX_ROWS,
-      select: {
-        type: true,
-        reference: true,
-        eventId: true,
-        createdAt: true,
-      },
-    });
-
-    const rows = [
-      csvRow(["time", "type", "reference", "company", "event_id"]),
-      ...events.map((event) =>
-        csvRow([
-          event.createdAt.toISOString(),
-          event.type,
-          event.reference,
-          user.companyName,
-          event.eventId,
-        ])
-      ),
-    ];
-
-    return csvResponse("billing", rows);
   }
 
   const events = await db.pipelineEvent.findMany({

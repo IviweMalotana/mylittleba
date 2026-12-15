@@ -3,12 +3,12 @@
 > **
 Historical roadmap.
 ** 
-Shipping moved faster than this plan: Paystack billing, security export/erasure, MFA, retention and the diagram/prototype suite are live. Use AGENTS.md and the current docs for status.
+Shipping moved faster than this plan: security export/erasure, MFA, retention and the diagram/prototype suite are live. MyLittleBA is free — billing and plans were removed. Use AGENTS.md and the current docs for status.
 
 
 **Status:** execution plan  
 **Date:** 2026-12-01  
-**Related:** [Methodology engine](./METHODOLOGY-ENGINE.md) · [Pricing](./PRICING.md) · [Learning platform](./LEARNING-PLATFORM.md) · [Curriculum](./learning/CURRICULUM.md)
+**Related:** [Methodology engine](./METHODOLOGY-ENGINE.md) · [Learning platform](./LEARNING-PLATFORM.md) · [Curriculum](./learning/CURRICULUM.md)
 
 ## 1. Where MyLittleBA is now
 
@@ -119,7 +119,6 @@ A repeatable, sellable product.
 - certification pilot: MyLittleBA Certified BA (Foundation/Practitioner);
 - team skill heatmap and custom paths;
 - SSO/SAML, SCIM, audit export;
-- billing, plans, trials, usage limits;
 - Jira/GitHub/Confluence/Slack/Figma integration depth;
 - public security/compliance pack;
 - onboarding templates and domain playbooks;
@@ -161,7 +160,6 @@ Defensible platform, not a feature bundle.
 | Integrations | 1–3 | Jira, GitHub, Confluence, Slack, Figma |
 | Analytics/value | 1–3 | proof of ROI |
 | Security/admin | 3–4 | enterprise readiness |
-| Billing/growth | 3–4 | repeatable revenue |
 
 ## 9. What to measure
 
@@ -268,7 +266,7 @@ Add in Phase 2–3:
 - decide paid v1 scope;
 - start the methodology engine (BABOK + Scrum + BDD + Lean UX);
 - pilot premium packs with one design partner;
-- price the pilot using [PRICING.md](./PRICING.md);
+- treat the pilot as free; there is no pricing model to apply;
 - leave the learning layer as a planned add-on, not the core build.
 
 ## 14. Decision log

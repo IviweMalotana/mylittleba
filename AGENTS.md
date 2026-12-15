@@ -62,10 +62,8 @@ runs the agent pipeline.
   credential: validate expiry/revocation, keep internal pipeline data out, and
   never log the token. `/inbox` and the nav count share `src/lib/attention.ts`.
   `/onboarding` is the first-run setup guide; registration redirects there.
-- Paystack billing lives in `src/lib/billing/`; checkout verifies server-side in
-  `/billing/callback`, and `/api/webhooks/paystack` is idempotent in
-  `BillingEvent`. Never mark a company paid from the browser alone. Plan limits
-  and premium-pack gating live in `src/lib/billing/entitlements.ts`.
+- MyLittleBA is free: there is no billing, plan, checkout or payment state. Do
+  not reintroduce plan limits or paywall prompts.
 - `/delivery` is the cross-request build/QA/PR queue; `/settings/audit` and
   `/api/audit/export` are owner/admin-only and company-scoped. These surfaces
   must never expose tokens or raw provider payloads.
@@ -81,7 +79,7 @@ runs the agent pipeline.
   is Home, Activity, Settings (plus Admin for platform admins). Keep it bare;
   other surfaces stay reachable from request and settings links.
 - `/admin` is the platform back office (users, sign-ups, core-loop counts, system
-  checks, security events, subscriptions and AI cost). It is gated on
+  checks, security events and AI cost). It is gated on
   `User.isPlatformAdmin` or an email in `PLATFORM_ADMIN_EMAILS`; company roles
   never grant it. Bootstrap with `npx tsx scripts/set-platform-admin.ts <email>`.
   AI cost comes from `AiUsage` rows written by `src/lib/ai/usage.ts`; every job
@@ -91,6 +89,13 @@ runs the agent pipeline.
   (`diagrams.ts`, `prototype.ts`). Prototype HTML is untrusted model output:
   serve it only through `/api/prototypes/[id]` (strict CSP) and embed it in a
   sandboxed iframe without `allow-same-origin`.
+- Per-request BA artefacts that are not pipeline stages live in
+  `RequestArtefact` (`business-case`, `uat-pack`, `change-pack`, JSON payloads)
+  and `Defect` (UAT defect lifecycle). The traceability matrix is computed from
+  BRD/stories/QA task/validation runs — export at
+  `/api/requests/[id]/traceability`. Methodology compliance only marks an item
+  satisfied when the product actually holds that evidence; built-in keys with no
+  mapping report `unsupported` and are excluded from the score.
 - AI calls go through `src/lib/ai/providers.ts` / `text.ts`
   (`runAgentJson` / `runAgentText`, with per-role routing). DeepSeek is the
   only configured provider for now and powers every stage, including the

@@ -9,7 +9,7 @@ import { env } from "../env";
  * a code change.
  */
 
-export type ConsoleProductId = "MyLittleBA" | "bdp" | "sales";
+export type ConsoleProductId = "MyLittleBA" | "bdp" | "sales" | "scam";
 
 export interface ConsoleProduct {
   id: ConsoleProductId;
@@ -50,6 +50,16 @@ export function consoleProducts(): ConsoleProduct[] {
       secret: env.SALES_METRICS_SECRET,
       appUrl: env.SALES_APP_URL,
       adminUrl: `${env.SALES_APP_URL.replace(/\/$/, "")}/admin`,
+    },
+    {
+      id: "scam",
+      name: "Am I Being Scammed?",
+      description:
+        "Seller fraud checks for social commerce: stolen content, payment traps, chat analysis and bulk screening.",
+      metricsUrl: env.SCAM_METRICS_URL,
+      secret: env.SCAM_METRICS_SECRET,
+      appUrl: env.SCAM_APP_URL,
+      adminUrl: `${env.SCAM_APP_URL.replace(/\/$/, "")}/account`,
     },
   ];
 }

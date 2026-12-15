@@ -14,9 +14,9 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypt
  * Sales Assist and the BDP API.
  */
 
-export type SsoProduct = "MyLittleBA" | "bdp" | "sales";
+export type SsoProduct = "MyLittleBA" | "bdp" | "sales" | "scam";
 
-export const SSO_PRODUCTS: SsoProduct[] = ["MyLittleBA", "bdp", "sales"];
+export const SSO_PRODUCTS: SsoProduct[] = ["MyLittleBA", "bdp", "sales", "scam"];
 
 const TTL_SECONDS = 60;
 

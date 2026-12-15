@@ -4,7 +4,7 @@ import { db } from "./db";
  * Workspace export (GDPR Art. 20 / POPIA access).
  *
  * Builds one JSON document with the customer's own content. Secrets are not
- * included: GitHub/Jira tokens, the QA password, Paystack codes and share-link
+ * included: GitHub/Jira tokens, the QA password and share-link
  * tokens are credentials, not customer data. Share links are exported as
  * metadata (expiry/revocation), never as usable URLs.
  */
@@ -36,9 +36,6 @@ export async function buildWorkspaceExport(companyId: string): Promise<Workspace
       voice: true,
       methodologyConfig: true,
       writingStyleConfig: true,
-      plan: true,
-      billingStatus: true,
-      billingCurrentPeriodEnd: true,
       githubConnected: true,
       githubLogin: true,
       githubDefaultRepo: true,
@@ -47,8 +44,7 @@ export async function buildWorkspaceExport(companyId: string): Promise<Workspace
       requireBrowserVerification: true,
       deletionRequestedAt: true,
       deletionScheduledFor: true,
-      // Never selected: githubAccessToken, appTestPasswordCipher,
-      // billingCustomerCode, billingSubscriptionCode.
+      // Never selected: githubAccessToken, appTestPasswordCipher.
     },
   });
   if (!company) return null;

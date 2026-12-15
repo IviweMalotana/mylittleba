@@ -12,6 +12,7 @@ import "./load-env";
 import bcrypt from "bcryptjs";
 import { db } from "../src/lib/db";
 import { encryptSecret } from "../src/lib/crypto";
+import { generateShareToken, shareTokenColumns } from "../src/lib/share-token";
 
 const DEMO = {
   company: "Northwind Coffee",
@@ -56,11 +57,13 @@ async function main() {
   if (oldUser) {
     await db.user.delete({ where: { id: oldUser.id } });
   }
+  await db.user.deleteMany({ where: { email: "sam@northwind.test" } });
 
   const passwordHash = await bcrypt.hash(DEMO.password, 12);
   const user = await db.user.create({
     data: { email: DEMO.email, name: DEMO.name, passwordHash },
   });
+  await db.user.update({ where: { id: user.id }, data: { isPlatformAdmin: true } });
 
   const company = await db.company.create({
     data: {
@@ -70,8 +73,6 @@ async function main() {
         "A specialty green-coffee importer supplying independent roasters and cafes across southern Africa.",
       voice:
         "Warm, plain-spoken, practical. Talks about lots, harvests and roast profiles rather than marketing claims.",
-      plan: "business",
-      billingStatus: "active",
       githubConnected: true,
       githubLogin: "northwind-coffee",
       githubDefaultRepo: "northwind/storefront",
@@ -306,7 +307,18 @@ async function main() {
     ["SHOP-4", "Keep the original artwork", "stockist", "reuse the artwork on the order", "production does not need a new file", "S"],
   ] as const;
 
+  const storyAcceptance = [
+    ["A past order can be reordered in one action from the order detail page."],
+    [
+      "Current tier price and MOQ are shown for every line before confirmation.",
+      "Changed lines are highlighted with the previous value and the new one.",
+    ],
+    ["Discontinued lines are removed with a reason and do not block the order."],
+    ["The reorder creates a normal order with the same delivery address and artwork."],
+  ];
+
   for (const [key, title, asA, iWant, soThat, size] of storySpecs) {
+    const index = storySpecs.findIndex((s) => s[0] === key);
     await db.story.create({
       data: {
         companyId: company.id,
@@ -317,9 +329,9 @@ async function main() {
         iWant,
         soThat,
         size,
-        acceptance: JSON.stringify(["Reorder completes with current pricing."]),
+        acceptance: JSON.stringify(storyAcceptance[index] ?? []),
         status: "approved",
-        sortOrder: storySpecs.findIndex((s) => s[0] === key),
+        sortOrder: index,
       },
     });
   }
@@ -422,6 +434,838 @@ async function main() {
       },
     });
   }
+
+  /* ---------------------------------------------------------------------- */
+  /* Rich data for the full feature tour                                     */
+  /* ---------------------------------------------------------------------- */
+
+  // Discovery interview in progress.
+  const gift = await db.request.create({
+    data: {
+      title: "Gift notes on wholesale invoices",
+      description:
+        "Stockists want to add a short gift note to an order so the roaster can include it in the box.",
+      type: "FEATURE",
+      status: "DISCOVERY",
+      priority: "normal",
+      companyId: company.id,
+      projectId: project.id,
+      createdById: user.id,
+      repoFullName: "northwind/storefront",
+      discoveryState: "questioning",
+    },
+  });
+  const turns = [
+    ["agent", "Who needs to add the note: the stockist or the roaster's team?"],
+    ["stakeholder", "The stockist, when they place a wholesale order."],
+    ["agent", "Should the note appear on the invoice, the packing slip, or both?"],
+    ["stakeholder", "Packing slip only. Invoices stay clean for accounts."],
+    ["agent", "What is the longest note you would want to allow?"],
+  ] as const;
+  for (const [role, content] of turns) {
+    await db.discoveryTurn.create({
+      data: { requestId: gift.id, role, content, source: "text" },
+    });
+  }
+
+  // Analysis artefacts for the reorder request.
+  await db.uxCheck.create({
+    data: {
+      requestId: reorder.id,
+      classifiedType: "FEATURE",
+      reproduced: false,
+      summary:
+        "Feature, not a bug. The order detail screen already has the past-order data; the change adds a reorder action and a review step.",
+      steps: JSON.stringify([
+        "Reviewed the order detail screen and pricing table in the code snapshot.",
+        "Confirmed no existing reorder route or action.",
+      ]),
+      screenshots: "[]",
+    },
+  });
+  await db.requirementImpact.create({
+    data: {
+      requestId: reorder.id,
+      summary:
+        "Adds one new customer-facing requirement for reordering and updates the existing checkout requirement so basket totals stay visible.",
+      related: JSON.stringify([
+        {
+          reqId: "REQ-3fa9c2b1",
+          title: "Checkout keeps the basket visible on every step",
+          category: "ux",
+          affected: true,
+          reason: "The reorder review step reuses the basket summary.",
+        },
+        {
+          reqId: "REQ-9b2e4d70",
+          title: "Wholesale tier pricing is applied at checkout",
+          category: "backend",
+          affected: true,
+          reason: "Reorder must re-price at current tier before confirmation.",
+        },
+      ]),
+      drafts: JSON.stringify([
+        {
+          op: "new",
+          category: "ux",
+          title: "Stockists can reorder a past order with current pricing",
+          filePath: "requirements/ux/REQ-re024a1c.feature",
+          body: "Feature: Reorder a previous order\n  Scenario: Reorder with a tier change\n    Given a stockist with a past order\n    When they reorder it\n    Then current tier prices and MOQ are shown before confirmation.",
+          codeAreas: ["src/app/account/orders/**"],
+        },
+      ]),
+    },
+  });
+
+  // Business case, UAT pack and change pack for both requests.
+  const reorderBusinessCase = {
+    problem:
+      "Wholesale stockists repeat the same order every few weeks by phone or email, and operations re-keys it. Because prices move with the harvest, a repeat order can quietly go through at last season's tier.",
+    options: [
+      {
+        name: "Do nothing",
+        description: "Keep phone and email reorders with manual re-keying.",
+        cost: "No build cost; operations time keeps growing with each stockist.",
+        benefit: "No delivery risk or change effort.",
+        risk: "Order errors and stale pricing continue; stockists wait longer.",
+        recommended: false,
+      },
+      {
+        name: "Change the product (this request)",
+        description:
+          "Add a reorder action on past orders that re-prices lines and shows what changed.",
+        cost: "One delivery cycle using existing order and pricing APIs.",
+        benefit: "Two-minute reorders with current pricing and fewer keying errors.",
+        risk: "Adoption depends on stockists finding the action and trusting the review step.",
+        recommended: true,
+      },
+      {
+        name: "Buy a distributor portal add-on",
+        description: "Licence a third-party wholesale portal with repeat ordering.",
+        cost: "Licence and integration cost; quotes to be supplied by procurement.",
+        benefit: "Adds a ready-made portal if the storefront were being replaced.",
+        risk: "Duplicate catalogue and pricing logic to keep in sync.",
+        recommended: false,
+      },
+    ],
+    recommendation:
+      "Proceed with the in-product reorder change. It reuses the order API and pricing service, so the cost is one delivery cycle and the benefit lands directly on the stockist's regular pack run.",
+    benefits: [
+      "Stockists repeat a regular order without a phone call.",
+      "Tier prices and MOQ are current before confirmation.",
+      "Discontinued lines are explained instead of causing a failed order.",
+    ],
+    risks: [
+      "Build cost is not yet estimated; add delivery estimates before approval.",
+      "Stockists who rely on phone orders need a short walkthrough.",
+    ],
+    successMeasures: [
+      "Reorder completes for a past order in under two minutes.",
+      "Price changes are visible before confirmation on every reordered line.",
+      "Every acceptance criterion passes UAT.",
+    ],
+    assumptions: [
+      "Tier pricing can be read from the existing pricing service per line.",
+      "Artwork choices are stored on the past order and can be copied.",
+    ],
+  };
+
+  const reorderUat = {
+    intro:
+      "Business acceptance for wholesale reorder. Each scenario traces to an acceptance criterion. Record a result per scenario and log any defect.",
+    scenarios: [
+      {
+        id: "ac-1",
+        criterion: "A past order can be reordered in one action from the order detail page.",
+        title: "Reorder from order detail",
+        steps: [
+          "Sign in as a stockist with at least one past order.",
+          "Open the past order from account orders.",
+          "Choose Reorder and review the lines.",
+        ],
+        expected: "The reorder review opens with the same lines from the past order.",
+        data: "Stockist account with order NW-1042.",
+        status: "passed",
+        notes: "Opened NW-1042 and reached the review step in one click.",
+        testedBy: "Alex Meyer",
+        testedAt: new Date(NOW - 1000 * 60 * 60 * 3).toISOString(),
+      },
+      {
+        id: "ac-2",
+        criterion: "Current tier price and MOQ are shown for every line before confirmation.",
+        title: "Current tier price and MOQ shown",
+        steps: [
+          "Open a past order that includes a line whose tier changed.",
+          "Review every line before confirming.",
+        ],
+        expected: "Each line shows the current tier price and MOQ.",
+        data: "Order whose Colombia Huila line moved to Tier 3.",
+        status: "passed",
+        notes: "All six lines show current tier pricing.",
+        testedBy: "Alex Meyer",
+        testedAt: new Date(NOW - 1000 * 60 * 60 * 3).toISOString(),
+      },
+      {
+        id: "ac-3",
+        criterion: "Changed lines are highlighted with the previous value and the new one.",
+        title: "Changed line summary",
+        steps: [
+          "Open a past order with a price change since it was placed.",
+          "Look at the changed line in the review step.",
+        ],
+        expected: "The line shows the previous price struck through and the new price.",
+        data: "Colombia Huila 30kg line.",
+        status: "failed",
+        notes: "Previous price is shown but the new MOQ is not displayed. Defect logged.",
+        testedBy: "Alex Meyer",
+        testedAt: new Date(NOW - 1000 * 60 * 60 * 2).toISOString(),
+      },
+      {
+        id: "ac-4",
+        criterion: "Discontinued lines are removed with a reason and do not block the order.",
+        title: "Discontinued line removed",
+        steps: [
+          "Use a past order containing one discontinued lot.",
+          "Reorder and confirm.",
+        ],
+        expected: "The discontinued line is removed with a reason and the order proceeds.",
+        data: "Past order with a discontinued lot.",
+        status: "pending",
+        notes: "",
+        testedBy: null,
+        testedAt: null,
+      },
+      {
+        id: "ac-5",
+        criterion: "The reorder creates a normal order with the same delivery address and artwork.",
+        title: "Reorder keeps address and artwork",
+        steps: ["Reorder a past order and confirm.", "Open the new order and check address and artwork."],
+        expected: "A normal order is created with the same delivery address and artwork choice.",
+        data: "Stockist with stored artwork on the past order.",
+        status: "pending",
+        notes: "",
+        testedBy: null,
+        testedAt: null,
+      },
+    ],
+  };
+
+  const reorderChangePack = {
+    audience:
+      "Wholesale stockists who order regularly, plus the operations team who key phone and email orders.",
+    userGuide: [
+      "# Reordering a past order",
+      "",
+      "## What changed",
+      "You can now repeat a past wholesale order from the portal instead of phoning or emailing it. Prices and minimum order quantities are always the current ones.",
+      "",
+      "## How to use it",
+      "1. Open Account → Orders and choose the order you want to repeat.",
+      "2. Select Reorder. The review screen lists every line at today's tier price and MOQ.",
+      "3. Lines whose price or MOQ changed are highlighted with the old and new value.",
+      "4. Anything discontinued is removed with a reason and does not block the order.",
+      "5. Confirm to create a normal order with the same delivery address and artwork.",
+      "",
+      "## If something looks wrong",
+      "Note the line and what you expected, then raise it with the change owner so it can be logged as a UAT defect.",
+    ].join("\n"),
+    trainingOutline: [
+      "# Training outline — wholesale reorder",
+      "",
+      "## Who needs it",
+      "All stockist accounts and the operations team who handle repeat orders.",
+      "",
+      "## Session plan (30 minutes)",
+      "1. Why reorder exists — fewer phone calls and no stale pricing (5 min).",
+      "2. Walk through order detail → reorder review → confirm (10 min).",
+      "3. Hands-on: each stockist reorders their own last order (10 min).",
+      "4. What to do when a line changes or is discontinued (5 min).",
+      "",
+      "## Materials",
+      "- This user guide.",
+      "- The UAT scenarios, reused as practice exercises.",
+      "- A named change owner for questions.",
+    ].join("\n"),
+    commsEmail: [
+      "Subject: Reorder your regular wholesale order in the portal",
+      "",
+      "Hello,",
+      "",
+      "You can now repeat a past wholesale order directly from your account. The portal shows today's tier prices and MOQ before you confirm, and highlights anything that changed since the last order.",
+      "",
+      "What you need to know:",
+      "- Open Account → Orders and choose the order you want to repeat.",
+      "- Review any highlighted price or MOQ changes before confirming.",
+      "- Discontinued lines are removed with a reason and do not block the order.",
+      "",
+      "We will run a short walkthrough before launch. Reply to this note if anything is unclear.",
+      "",
+      "— Northwind Coffee",
+    ].join("\n"),
+    faq: [
+      {
+        question: "Will I be charged last season's price?",
+        answer:
+          "No. Every reorder is re-priced at today's tier price and MOQ, and any change is shown before you confirm.",
+      },
+      {
+        question: "What happens to a discontinued line?",
+        answer:
+          "It is removed from the reorder with a reason and the rest of the order continues.",
+      },
+    ],
+  };
+
+  const reorderArtefacts = [
+    ["business-case", reorderBusinessCase],
+    ["uat-pack", reorderUat],
+    ["change-pack", reorderChangePack],
+  ] as const;
+  for (const [kind, payload] of reorderArtefacts) {
+    await db.requestArtefact.create({
+      data: {
+        requestId: reorder.id,
+        kind,
+        payload: JSON.stringify(payload),
+        model: "deepseek-flash",
+        status: kind === "uat-pack" ? "draft" : "ready",
+      },
+    });
+  }
+  await db.defect.create({
+    data: {
+      requestId: reorder.id,
+      title: "New MOQ is not shown on a changed reorder line",
+      severity: "high",
+      status: "open",
+      steps: "Open order NW-1042 → Reorder → look at the Colombia Huila line.",
+      expected: "Previous and new MOQ are both shown.",
+      actual: "Only the previous MOQ is shown; the new 30kg MOQ is missing.",
+      ownerName: "Frontend",
+      createdById: user.id,
+    },
+  });
+  await db.defect.create({
+    data: {
+      requestId: reorder.id,
+      title: "Reorder button label missing on narrow screens",
+      severity: "low",
+      status: "fixed",
+      steps: "Resize the order detail page below 360px.",
+      expected: "The Reorder action stays visible.",
+      actual: "The label is clipped.",
+      ownerName: "UX",
+      createdById: user.id,
+      resolvedAt: new Date(NOW - 1000 * 60 * 60),
+    },
+  });
+
+  // Stakeholder link with one recorded decision.
+  const shareToken = "demo-share-northwind-2026";
+  const shareLink = await db.stakeholderLink.create({
+    data: {
+      ...shareTokenColumns(shareToken),
+      companyId: company.id,
+      requestId: reorder.id,
+      expiresAt: new Date(NOW + 14 * 24 * 60 * 60 * 1000),
+    },
+  });
+  await db.stakeholderFeedback.create({
+    data: {
+      requestId: reorder.id,
+      linkId: shareLink.id,
+      name: "Maya Naidoo",
+      email: "maya@northwind.test",
+      decision: "CHANGES_REQUESTED",
+      comment:
+        "Please make sure the reorder review also shows the new MOQ, not only the new price.",
+      createdAt: new Date(NOW - 1000 * 60 * 60 * 4),
+    },
+  });
+
+  /* ---- Artwork approvals: further along the pipeline ---------------------- */
+
+  await db.brd.create({
+    data: {
+      requestId: artwork.id,
+      narrative:
+        "Every print run needs a signed-off artwork version. Today approvals happen over WhatsApp and versions get mixed up. This change gives operations a queue with an audit trail, so any artwork on a print run can be traced to the version that was approved.",
+      gherkin: `Feature: Artwork approvals
+  Scenario: Approve an artwork version
+    Given an artwork is submitted for approval
+    When operations approve the version
+    Then the version is locked and recorded in the audit trail
+    And the linked print run can proceed`,
+      acceptanceCriteria: JSON.stringify([
+        "Operations see a queue of artworks waiting for approval.",
+        "Approving a version locks it and records who approved it and when.",
+        "Rejecting a version requires a reason and returns it to the submitter.",
+        "Every print run links to the exact artwork version that was approved.",
+      ]),
+      devOpsNotes: JSON.stringify([
+        "Artwork files move to object storage with a lifecycle rule; no other infrastructure change.",
+      ]),
+      model: "deepseek-flash",
+    },
+  });
+  await db.uxCheck.create({
+    data: {
+      requestId: artwork.id,
+      classifiedType: "FEATURE",
+      reproduced: false,
+      summary: "Feature. No approval queue exists in the current code snapshot.",
+      steps: JSON.stringify(["Checked admin routes: orders exist, artwork approvals do not."]),
+      screenshots: "[]",
+    },
+  });
+  await db.plan.create({
+    data: {
+      requestId: artwork.id,
+      summary: "Add an approvals queue, lock approved versions and link them to print runs.",
+      steps: JSON.stringify([
+        "Add artwork version states and transitions with an audit row per change.",
+        "Build the operations queue and detail screen using existing table and status components.",
+        "Lock approved versions and expose the approved version on the print run record.",
+      ]),
+      files: JSON.stringify([
+        "src/app/admin/artworks/**",
+        "src/lib/artwork/states.ts",
+        "tests/artwork-approval.spec.ts",
+      ]),
+    },
+  });
+  await db.requirementImpact.create({
+    data: {
+      requestId: artwork.id,
+      summary: "Adds one new requirements group for artwork approvals; no existing requirement changes.",
+      related: JSON.stringify([]),
+      drafts: JSON.stringify([
+        {
+          op: "new",
+          category: "backend",
+          title: "Artwork versions are locked once approved",
+          filePath: "requirements/backend/REQ-a7c31e02.feature",
+          body: "Feature: Lock approved artwork\n  Scenario: Approval locks the version\n    Given an artwork version is submitted\n    When operations approve it\n    Then the version cannot be edited",
+          codeAreas: ["src/lib/artwork/states.ts"],
+        },
+      ]),
+    },
+  });
+  await db.productDecision.create({
+    data: {
+      requestId: artwork.id,
+      decision: "NOW",
+      rationale:
+        "Print-run delays caused by lost approvals are costing operations time every week. The change reuses existing components and has no dependency on other work.",
+      value: 4,
+      risk: 2,
+      confidence: 4,
+      dependencies: JSON.stringify(["Object storage lifecycle rule for artwork files"]),
+      model: "deepseek-flash",
+      portfolioRank: 1,
+      validatedById: user.id,
+      validatedAt: new Date(NOW - 1000 * 60 * 60 * 8),
+    },
+  });
+  await db.approval.create({
+    data: {
+      requestId: artwork.id,
+      userId: user.id,
+      decision: "ACCEPTED",
+      note: "Approved after checking the state rules with operations.",
+      createdAt: new Date(NOW - 1000 * 60 * 60 * 9),
+    },
+  });
+
+  const artworkCriteria = [
+    "Operations see a queue of artworks waiting for approval.",
+    "Approving a version locks it and records who approved it and when.",
+    "Rejecting a version requires a reason and returns it to the submitter.",
+    "Every print run links to the exact artwork version that was approved.",
+  ];
+  const artworkStorySpecs = [
+    ["ART-1", "Approval queue for operations", "operations user", "see every artwork waiting for approval", "nothing gets lost in chat", artworkCriteria[0]],
+    ["ART-2", "Approve and lock a version", "operations lead", "approve a version and lock it", "the approved file cannot change afterwards", artworkCriteria[1]],
+    ["ART-3", "Reject with a reason", "operations lead", "reject a version with a reason", "the submitter knows what to fix", artworkCriteria[2]],
+    ["ART-4", "Link the approved version to the print run", "production planner", "see the approved version on the print run", "we print the right file", artworkCriteria[3]],
+  ] as const;
+  const artworkStories = [];
+  for (const [key, title, asA, iWant, soThat, criterion] of artworkStorySpecs) {
+    const order = artworkStorySpecs.findIndex((s) => s[0] === key);
+    artworkStories.push(
+      await db.story.create({
+        data: {
+          companyId: company.id,
+          requestId: artwork.id,
+          key,
+          title,
+          asA,
+          iWant,
+          soThat,
+          size: order === 0 ? "S" : "M",
+          points: order === 0 ? 3 : 5,
+          confidence: "high",
+          acceptance: JSON.stringify([criterion]),
+          qaRules: JSON.stringify([
+            {
+              criterion,
+              given: "the user is signed in with the right role",
+              when: "they complete the action",
+              then: "the expected result is visible and recorded",
+            },
+          ]),
+          playwright: `test("${title}", async ({ page }) => {\n  await page.goto("/admin/artworks");\n  await expect(page.getByText("${key}")).toBeVisible();\n});`,
+          status: "approved",
+          sortOrder: order,
+        },
+      })
+    );
+  }
+
+  for (const [kind, title, source] of [
+    [
+      "process",
+      "Artwork approval process",
+      `flowchart LR
+  A[Submitter uploads artwork] --> B[Submitted]
+  B --> C{Operations review}
+  C -- Approve --> D[Locked version]
+  C -- Reject --> E[Returned with reason]
+  D --> F[Print run links to version]`,
+    ],
+    [
+      "state",
+      "Artwork states",
+      `stateDiagram-v2
+  [*] --> Draft
+  Draft --> Submitted: submit
+  Submitted --> Approved: approve
+  Submitted --> Rejected: reject with reason
+  Rejected --> Draft: resubmit
+  Approved --> [*]`,
+    ],
+  ] as const) {
+    await db.diagram.create({
+      data: {
+        companyId: company.id,
+        requestId: artwork.id,
+        kind,
+        title,
+        source,
+        model: "deepseek-flash",
+      },
+    });
+  }
+
+  const beforeRun = await db.validationRun.create({
+    data: {
+      companyId: company.id,
+      requestId: artwork.id,
+      storyId: artworkStories[1].id,
+      phase: "before",
+      url: "https://storefront.example.com/admin/artworks",
+      scenario: "Approve and lock a version",
+      status: "failed",
+      detail: "No approvals route exists in the baseline build.",
+      steps: JSON.stringify(["Open /admin/artworks", "Expected the approvals queue", "Not found"]),
+      startedAt: new Date(NOW - 1000 * 60 * 90),
+      finishedAt: new Date(NOW - 1000 * 60 * 89),
+    },
+  });
+  const afterRun = await db.validationRun.create({
+    data: {
+      companyId: company.id,
+      requestId: artwork.id,
+      storyId: artworkStories[1].id,
+      phase: "after",
+      url: "https://preview-approvals.example.com/admin/artworks",
+      scenario: "Approve and lock a version",
+      status: "passed",
+      detail: "Queue loaded; approving ART-2 locked the version and recorded the approver.",
+      steps: JSON.stringify([
+        "Open /admin/artworks",
+        "Queue shows ART-1 to ART-4",
+        "Approve ART-2; status becomes Approved and locked",
+      ]),
+      startedAt: new Date(NOW - 1000 * 60 * 60),
+      finishedAt: new Date(NOW - 1000 * 60 * 59),
+    },
+  });
+  await db.validationEvidence.create({
+    data: {
+      companyId: company.id,
+      requestId: artwork.id,
+      storyId: artworkStories[1].id,
+      beforeRunId: beforeRun.id,
+      afterRunId: afterRun.id,
+      verdict: "PASS",
+      note: "Approval locks the version and records the approver.",
+      approvedById: user.id,
+      approvedAt: new Date(NOW - 1000 * 60 * 55),
+      createdAt: new Date(NOW - 1000 * 60 * 58),
+    },
+  });
+
+  const ticketSpecs = [
+    ["product", "SHOP-401", "Artwork approvals for print runs"],
+    ["design", "SHOP-402", "Approval queue and detail design"],
+    ["backend", "SHOP-403", "Artwork state machine and audit rows"],
+    ["frontend", "SHOP-404", "Build the approval queue"],
+  ] as const;
+  for (const [kind, issueKey, title] of ticketSpecs) {
+    await db.deliveryTicket.create({
+      data: {
+        requestId: artwork.id,
+        kind,
+        parentKey: kind === "product" ? null : "SHOP-401",
+        issueKey,
+        url: `https://northwind.atlassian.net/browse/${issueKey}`,
+        title,
+        body: `Delivery ticket for ${title}.`,
+        status: "created",
+      },
+    });
+  }
+
+  const artworkUat = {
+    intro: "Business acceptance for artwork approvals. All four scenarios passed.",
+    scenarios: artworkCriteria.map((criterion, index) => ({
+      id: `ac-${index + 1}`,
+      criterion,
+      title: [
+        "Operations approval queue",
+        "Approving locks the version",
+        "Rejecting requires a reason",
+        "Print run links to approved version",
+      ][index],
+      steps: [
+        "Sign in with operations access.",
+        "Open Admin → Artwork approvals.",
+        "Perform the action the criterion describes and record the result.",
+      ],
+      expected: criterion,
+      data: "Operations test account and sample artwork.",
+      status: "passed",
+      notes: "Verified against the preview build.",
+      testedBy: "Alex Meyer",
+      testedAt: new Date(NOW - 1000 * 60 * 60 * 4).toISOString(),
+    })),
+  };
+  const artworkBusinessCase = {
+    ...reorderBusinessCase,
+    problem:
+      "Artwork sign-off happens over WhatsApp. Versions get mixed up and operations cannot prove which artwork was approved for a print run.",
+    recommendation:
+      "Proceed with the in-product approval queue. It reuses existing tables and status components, and locks approved versions so the print run always points at the approved file.",
+    successMeasures: [
+      "Every print run links to an approved artwork version.",
+      "Approval records who approved, and when.",
+      "All four UAT scenarios pass.",
+    ],
+  };
+  const artworkChangePack = {
+    ...reorderChangePack,
+    audience: "Operations, production planners and the studio team who submit artwork.",
+    userGuide: [
+      "# Approving artwork in the portal",
+      "",
+      "## What changed",
+      "Artwork approvals now happen in the portal instead of WhatsApp. Approved versions are locked and print runs link to the exact approved file.",
+      "",
+      "## How to use it",
+      "1. Open Admin → Artwork approvals to see everything waiting.",
+      "2. Open a version to review the file and its history.",
+      "3. Approve to lock the version, or reject with a reason so the studio can fix it.",
+      "4. Production planners see the approved version on the print run.",
+    ].join("\n"),
+  };
+  for (const [kind, payload] of [
+    ["business-case", artworkBusinessCase],
+    ["uat-pack", artworkUat],
+    ["change-pack", artworkChangePack],
+  ] as const) {
+    await db.requestArtefact.create({
+      data: {
+        requestId: artwork.id,
+        kind,
+        payload: JSON.stringify(payload),
+        model: "deepseek-flash",
+        status: "ready",
+      },
+    });
+  }
+
+  /* ---- Releases, knowledge, requirements, activity ------------------------ */
+
+  const release = await db.release.create({
+    data: {
+      companyId: company.id,
+      projectId: project.id,
+      version: "2026.12.1",
+      summary:
+        "Wholesale reorder and artwork approvals, with a new validation and UAT trail.",
+      publishedAt: new Date(NOW - 1000 * 60 * 60 * 20),
+      ticketLinks: JSON.stringify([
+        {
+          requestId: artwork.id,
+          prUrl: null,
+          title: "Artwork approvals for print runs",
+        },
+      ]),
+    },
+  });
+  for (const [audience, body] of [
+    [
+      "user",
+      "## Wholesale reorder\n\nYou can now repeat a past wholesale order from the portal. Current tier pricing and MOQ are shown before you confirm, and discontinued lines are explained instead of blocking the order.\n\n## Artwork approvals\n\nPrint runs now link to the exact artwork version that was approved.",
+    ],
+    [
+      "technical",
+      "### Added\n- Wholesale reorder review step with re-pricing against the pricing service.\n- Artwork approval queue and version lock with audit rows.\n- Validation and UAT artefacts on the request page.\n\n### Changed\n- Print run records now reference the approved artwork version.",
+    ],
+    [
+      "internal",
+      "Scope: reorder flow and artwork approvals. QA evidence sealed for artwork approvals; reorder has one open high defect on the MOQ display. Risks: stockist adoption depends on the walkthrough.",
+    ],
+  ] as const) {
+    await db.releaseNote.create({ data: { releaseId: release.id, audience, body } });
+  }
+
+  const knowledgeItems = [
+    [
+      "note",
+      "Pricing rules",
+      "Wholesale tiers move with the harvest. A stockist's tier is set by the total volume on the order, and MOQ is checked per line after the tier is applied.",
+    ],
+    [
+      "note",
+      "Artwork approval policy",
+      "Only operations leads can approve artwork. A rejected version must carry a reason so the studio can resubmit without guessing.",
+    ],
+    [
+      "document",
+      "Brand voice notes",
+      "Warm and practical. Talk about lots, harvests and roast profiles. Never claim a price is fixed for the season.",
+    ],
+  ] as const;
+  for (const [kind, title, content] of knowledgeItems) {
+    await db.knowledgeItem.create({
+      data: { companyId: company.id, kind, title, content, createdById: user.id },
+    });
+  }
+  for (const [kind, title, content] of [
+    [
+      "design-rule",
+      "Reorder review uses plain tables",
+      "Keep price-change summaries in the existing table style; no new card component.",
+    ],
+    [
+      "copy-rule",
+      "Errors explain what changed",
+      "When a line is removed or re-priced, say what changed and why in the same sentence.",
+    ],
+  ] as const) {
+    await db.companyAsset.create({
+      data: { companyId: company.id, kind, title, content, createdById: user.id },
+    });
+  }
+
+  const requirementDocs = [
+    [
+      "ux",
+      "REQ-3fa9c2b1",
+      "Checkout keeps the basket visible on every step",
+      "Feature: Checkout keeps the basket visible\n\n  Scenario: Basket summary on the payment step\n    Given I am at any checkout step\n    Then the basket summary is visible without scrolling\n    And the total matches the server-calculated total",
+      "requirements/ux/REQ-3fa9c2b1.feature",
+    ],
+    [
+      "backend",
+      "REQ-9b2e4d70",
+      "Wholesale tier pricing is applied at checkout",
+      "Feature: Wholesale tier pricing\n\n  Scenario: Stockist tier applied\n    Given a stockist with tier 2 pricing\n    When they check out\n    Then each line uses the tier 2 price",
+      "requirements/backend/REQ-9b2e4d70.feature",
+    ],
+    [
+      "ux",
+      "REQ-5c81d0aa",
+      "Order detail shows delivery address and artwork",
+      "Feature: Order detail\n\n  Scenario: Stockist opens a past order\n    Given the stockist has a past order\n    Then the delivery address and artwork are visible",
+      "requirements/ux/REQ-5c81d0aa.feature",
+    ],
+  ] as const;
+  for (const [category, reqId, title, body, filePath] of requirementDocs) {
+    await db.requirementDoc.create({
+      data: {
+        companyId: company.id,
+        repo: "northwind/storefront",
+        reqId,
+        category,
+        title,
+        body,
+        filePath,
+      },
+    });
+  }
+
+  await db.promptRun.create({
+    data: {
+      companyId: company.id,
+      requestId: reorder.id,
+      role: "ba",
+      prompt: "Outline the business rules for reordering a past order at current tier pricing.",
+      output:
+        "1. A reorder reads the past order lines and re-prices each line at the stockist's current tier.\n2. MOQ is checked per line after the tier is applied.\n3. Discontinued lines are removed with a reason and do not block the order.\n4. The new order copies delivery address and artwork from the original.",
+      status: "done",
+      model: "deepseek-flash",
+      createdById: user.id,
+      finishedAt: new Date(NOW - 1000 * 60 * 30),
+    },
+  });
+
+  const runSpecs = [
+    [reorder.id, "ba", "done", "Drafting the BRD", "deepseek-flash", 50],
+    [reorder.id, "ux", "done", "UX check", "deepseek-flash", 48],
+    [reorder.id, "product", "done", "Decomposing into stories", "deepseek-flash", 40],
+    [artwork.id, "ba", "done", "Validating the artwork states", "deepseek-flash", 26],
+    [artwork.id, "frontend", "done", "Building the approval queue", "deepseek-flash", 20],
+    [artwork.id, "qa", "done", "Acceptance regression", "deepseek-flash", 12],
+  ] as const;
+  for (const [requestId, role, status, step, model, minutesAgo] of runSpecs) {
+    await db.agentRun.create({
+      data: {
+        requestId,
+        role,
+        status,
+        step,
+        model,
+        startedAt: new Date(NOW - minutesAgo * 60 * 1000),
+        finishedAt: new Date(NOW - minutesAgo * 60 * 1000 + 45000),
+      },
+    });
+  }
+  for (const [requestId, stage, message] of [
+    [reorder.id, "ux_check", "Classified as FEATURE; scoped against the order detail screen."],
+    [reorder.id, "brd", "BRD drafted with 5 acceptance criteria."],
+    [reorder.id, "impact", "2 related requirements reviewed; 1 draft prepared."],
+    [artwork.id, "approval", "BRD accepted by Alex Meyer."],
+    [artwork.id, "team", "8 specialist handoffs validated."],
+    [artwork.id, "delivery", "Marked ready for development."],
+  ] as const) {
+    await db.pipelineEvent.create({
+      data: { requestId, stage, message },
+    });
+  }
+
+  const teammate = await db.user.create({
+    data: {
+      email: "sam@northwind.test",
+      name: "Sam Dlamini",
+      passwordHash,
+    },
+  });
+  await db.membership.create({
+    data: { userId: teammate.id, companyId: company.id, role: "COLLABORATOR" },
+  });
 
   console.log("Seeded video demo:");
   console.log(`  company ${company.name} (${company.slug})`);

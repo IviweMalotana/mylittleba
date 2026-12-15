@@ -72,12 +72,6 @@ const SUBPROCESSORS: { name: string; purpose: string; data: string; where: strin
     where: "Your Jira site's region",
   },
   {
-    name: "Paystack",
-    purpose: "Checkout and subscription billing",
-    data: "Email, plan and payment metadata (card data stays with Paystack)",
-    where: "Nigeria / regional",
-  },
-  {
     name: "Deepgram",
     purpose: "Live stakeholder transcription (optional)",
     data: "Audio during a discovery call, only when you enable it",
@@ -99,7 +93,7 @@ const RIGHTS: Fact[] = [
   {
     term: "Erasure",
     detail:
-      "Ask for a workspace to be deleted. We freeze it first, give the owner a short grace period, then delete the workspace and its records. Billing records are kept only where tax law requires, with identifiers removed.",
+      "Ask for a workspace to be deleted. We freeze it first, give the owner a short grace period, then delete the workspace and its records.",
   },
   {
     term: "Restriction and objection",
@@ -109,7 +103,7 @@ const RIGHTS: Fact[] = [
   {
     term: "GDPR and POPIA",
     detail:
-      "The same route covers GDPR (EU/UK) and POPIA (South Africa): access, correction, deletion, objection and portability, answered within 30 days. MyLittleBA is a processor for your business content and a controller for your account and billing data.",
+      "The same route covers GDPR (EU/UK) and POPIA (South Africa): access, correction, deletion, objection and portability, answered within 30 days. MyLittleBA is a processor for your business content and a controller for your account data.",
   },
   {
     term: "International transfers",
@@ -201,7 +195,6 @@ export default function SecurityPage() {
             {APP_NAME}
           </Link>
           <nav className="site-links" aria-label="Primary">
-            <Link href="/pricing">Pricing</Link>
             <Link href="/security">Security</Link>
             <Link href="/login">Sign in</Link>
             <Link href="/register" className="btn small">
@@ -291,7 +284,7 @@ export default function SecurityPage() {
             {
               term: "Deleting a workspace",
               detail:
-                "The owner schedules deletion in Settings. The workspace is frozen immediately, waits seven days so a mistake can be undone, then the workspace and its records are hard-deleted by the worker — even if nobody opens the app again. Backups age out of the rolling window. Statutory billing records are kept with identifiers removed.",
+                "The owner schedules deletion in Settings. The workspace is frozen immediately, waits seven days so a mistake can be undone, then the workspace and its records are hard-deleted by the worker — even if nobody opens the app again. Backups age out of the rolling window.",
             },
             {
               term: "Evidence",
@@ -318,7 +311,6 @@ export default function SecurityPage() {
           <a href={`mailto:${SECURITY_EMAIL}`}>{SECURITY_EMAIL}</a>
         </span>
         <nav aria-label="Footer">
-          <Link href="/pricing">Pricing</Link>
           <Link href="/login">Sign in</Link>
           <Link href="/register">Create account</Link>
         </nav>

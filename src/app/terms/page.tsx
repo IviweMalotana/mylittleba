@@ -17,8 +17,8 @@ const SECTIONS: { title: string; body: string }[] = [
     body: "You are responsible for your sign-in details and for activity under your account. One person owns a workspace. Do not share your session or use another person's account.",
   },
   {
-    title: "Billing",
-    body: "Paid plans are billed through Paystack in the currency shown at checkout, monthly in advance, and renew until cancelled. You can cancel at any time; access continues to the end of the paid period. Failed payments may suspend paid features.",
+    title: "Free to use",
+    body: "MyLittleBA is free. There are no plans, subscriptions, checkout or payment details, and no feature is held back behind a paywall. Hosting and AI costs are ours, not yours.",
   },
   {
     title: "Your content",
@@ -34,7 +34,7 @@ const SECTIONS: { title: string; body: string }[] = [
   },
   {
     title: "Availability",
-    body: "We aim to keep the service running, but it is provided as-is without an uptime guarantee. Integrations depend on third parties such as GitHub, Jira and Paystack.",
+    body: "We aim to keep the service running, but it is provided as-is without an uptime guarantee. Integrations depend on third parties such as GitHub and Jira.",
   },
   {
     title: "Ending the agreement",
@@ -59,7 +59,6 @@ export default function TermsPage() {
             {APP_NAME}
           </Link>
           <nav className="site-links" aria-label="Primary">
-            <Link href="/pricing">Pricing</Link>
             <Link href="/security">Security</Link>
             <Link href="/login">Sign in</Link>
           </nav>
@@ -90,7 +89,6 @@ export default function TermsPage() {
         </span>
         <nav aria-label="Footer">
           <Link href="/security">Security</Link>
-          <Link href="/pricing">Pricing</Link>
           <Link href="/login">Sign in</Link>
         </nav>
       </footer>

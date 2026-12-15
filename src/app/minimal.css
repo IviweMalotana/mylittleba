@@ -459,6 +459,35 @@ td {
   min-width: 260px;
 }
 
+/* Traceability matrix: long requirement text sits in the widest column. */
+.trace-table td:nth-child(1),
+.trace-table th:nth-child(1) {
+  width: 64px;
+  white-space: nowrap;
+}
+.trace-table td:nth-child(2),
+.trace-table th:nth-child(2) {
+  width: 34%;
+  min-width: 260px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.trace-table td:nth-child(3),
+.trace-table th:nth-child(3) {
+  width: 86px;
+  white-space: nowrap;
+}
+.trace-table td:nth-child(4),
+.trace-table th:nth-child(4) {
+  width: 72px;
+  white-space: nowrap;
+}
+.trace-table td:nth-child(n + 5),
+.trace-table th:nth-child(n + 5) {
+  min-width: 86px;
+  white-space: nowrap;
+}
+
 /* Lists, details, notices ------------------------------------------------ */
 
 .knowledge-list li {

@@ -3,6 +3,55 @@
 A repeatable, genuine screen recording of the app — with narration. No generated
 footage.
 
+## Full feature tour (current)
+
+`docs/assets/videos/` holds the current, narrated tour of every surface:
+
+| Clip | Length | Covers |
+| --- | --- | --- |
+| `mylittleba-full-tour.mp4` | ~4:50 | Everything below, in one file |
+| `01-overview.mp4` | 17s | Agent room, agent chips, Ask-an-agent prompt runs |
+| `02-requests-discovery.mp4` | 22s | Requests list, filing a request, discovery interview |
+| `03-brd-business-case.mp4` | 27s | BRD, approve/alter/reject, business case |
+| `04-stories-impact-traceability.mp4` | 28s | Stories, corpus impact, traceability matrix + CSV |
+| `05-design-prototype.mp4` | 32s | Diagrams, clickable prototype, design truth and proposals |
+| `06-delivery-team.mp4` | 28s | Product decision, delivery handoffs, Jira tickets |
+| `07-validation-uat.mp4` | 28s | Browser validation, UAT scenarios and defects, change pack |
+| `08-share-inbox.mp4` | 21s | Stakeholder link, public share view, inbox |
+| `09-knowledge-projects.mp4` | 24s | Knowledge, projects, requirements corpus, connections |
+| `10-releases-delivery-activity.mp4` | 19s | Releases, delivery portfolio, activity |
+| `11-team-settings-audit.mp4` | 23s | Members, settings, security, audit log |
+| `12-admin-closing.mp4` | 19s | Platform admin (no billing), free terms, close |
+
+Recorded against the local production build and the seeded `video-demo`
+workspace. Audio is Microsoft Edge neural TTS, mixed per chapter at the exact
+chapter start time.
+
+### Re-record the tour
+
+```bash
+npm install --no-save msedge-tts ffmpeg-static ffprobe-static
+npm run build
+COOKIE_INSECURE=1 APP_URL=https://mylittleba.bedifferentpackaging.com \
+  DEEPSEEK_API_KEY=dummy-local-demo-key npx next start -H 127.0.0.1 -p 3100
+
+npx tsx scripts/seed-video-demo.ts
+
+# narration (per chapter)
+DEMO_SCRIPT=scripts/demo-tour.json DEMO_OUT=tmp/demo-tour/vo npx tsx scripts/demo-voiceover.ts
+
+# clips + full tour into docs/assets/videos/
+APP_URL=http://127.0.0.1:3100 CHROMIUM_PATH="<chrome path>" npx tsx scripts/demo-tour.ts
+```
+
+`scripts/demo-tour.json` is the single source of truth for clip order, captions
+and narration. `scripts/demo-tour.ts` maps chapter ids to Playwright actions.
+
+## Original 60-second cut
+
+`docs/assets/mylittleba-demo.mp4` is the original 60-second walkthrough
+(superseded by the tour above; kept for the old README link).
+
 ## What it is
 
 - `scripts/seed-video-demo.ts` — idempotent demo workspace: company
