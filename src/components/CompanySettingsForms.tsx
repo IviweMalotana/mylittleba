@@ -5,6 +5,7 @@ import { useFormState, useFormStatus } from "react-dom";
 import { AGENT_ROLES, type AgentRole } from "@/lib/domain";
 import {
   addRepo,
+  addRepoQuick,
   loadGithubRepoSuggestions,
   removeRepo,
   saveCompanyRuntimeSettings,
@@ -258,25 +259,13 @@ export function RepoManager({
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [loadingSuggestions, setLoadingSuggestions] = useState(false);
   const [suggestionError, setSuggestionError] = useState<string | null>(null);
+  const [filter, setFilter] = useState("");
   const [removingId, setRemovingId] = useState<string | null>(null);
   const [removeError, setRemoveError] = useState<string | null>(null);
 
   useEffect(() => {
     if (state?.ok) formRef.current?.reset();
   }, [state]);
-
-  async function handleRemove(repo: RepoRow) {
-    if (!window.confirm(`Remove ${repo.fullName} from this workspace?`)) return;
-    setRemoveError(null);
-    setRemovingId(repo.id);
-    try {
-      await removeRepo(repo.id);
-    } catch (err) {
-      setRemoveError((err as Error).message);
-    } finally {
-      setRemovingId(null);
-    }
-  }
 
   async function loadSuggestions() {
     setLoadingSuggestions(true);
@@ -292,27 +281,54 @@ export function RepoManager({
     }
   }
 
+  useEffect(() => {
+    if (githubConnected && canManage) {
+      void loadSuggestions();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [githubConnected, canManage]);
+
+  async function handleRemove(repo: RepoRow) {
+    if (!window.confirm(`Remove ${repo.fullName} from this workspace?`)) return;
+    setRemoveError(null);
+    setRemovingId(repo.id);
+    try {
+      await removeRepo(repo.id);
+    } catch (err) {
+      setRemoveError((err as Error).message);
+    } finally {
+      setRemovingId(null);
+    }
+  }
+
+  const connected = new Set(repos.map((repo) => repo.fullName.toLowerCase()));
+  const query = filter.trim().toLowerCase();
+  const available = suggestions.filter(
+    (fullName) =>
+      !connected.has(fullName.toLowerCase()) &&
+      (!query || fullName.toLowerCase().includes(query))
+  );
+
   return (
     <section className="panel" id="repos">
       <div className="panel-head">
         <div>
           <h2>Repositories</h2>
           <p className="muted small">
-            Repos the pipeline may read for context. One is the default
-            when a request doesn&apos;t pick its own.
+            Repos the pipeline may read for context. One is the default when a
+            request does not pick its own.
           </p>
         </div>
         {repos.length > 0 && (
           <span className="badge">
-            {repos.length} repo{repos.length === 1 ? "" : "s"}
+            {repos.length} connected
           </span>
         )}
       </div>
       <div className="panel-body stack">
         {!githubConnected && (
           <p className="muted small">
-            GitHub isn&apos;t connected, so MyLittleBA can&apos;t read or push to these
-            repos. The list is kept for when you reconnect.
+            Connect GitHub first to browse your repositories.
           </p>
         )}
 
@@ -364,45 +380,114 @@ export function RepoManager({
           </p>
         )}
 
-        {canManage && (
-          <form ref={formRef} action={action} className="stack" style={{ gap: 10 }}>
-            <label className="field">
-              <span>Add a repository</span>
-              <input
-                name="repoFullName"
-                list="github-repo-suggestions"
-                placeholder="acme/webapp"
-                required
-              />
-              <span className="muted small">
-                owner/name, or paste the GitHub URL.
-              </span>
-            </label>
-            <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-              <SubmitButton label="Add repository" pendingLabel="Adding…" />
+        {canManage && githubConnected && (
+          <div className="stack" style={{ gap: 8 }}>
+            <div
+              className="row"
+              style={{ justifyContent: "space-between", alignItems: "baseline" }}
+            >
+              <div>
+                <strong style={{ fontSize: 14 }}>Add from GitHub</strong>{" "}
+                <span className="small muted">
+                  {loadingSuggestions
+                    ? "loading…"
+                    : `${available.length} available`}
+                </span>
+              </div>
               <button
                 type="button"
                 className="btn secondary small"
                 onClick={loadSuggestions}
-                disabled={loadingSuggestions || !githubConnected}
-                title={
-                  githubConnected
-                    ? "List repositories the connected account can push to"
-                    : "Connect GitHub first"
-                }
+                disabled={loadingSuggestions}
               >
-                {loadingSuggestions ? "Loading…" : "Load my GitHub repos"}
+                {loadingSuggestions ? "Refreshing…" : "Refresh"}
               </button>
             </div>
-            <datalist id="github-repo-suggestions">
-              {suggestions.map((fullName) => (
-                <option key={fullName} value={fullName} />
-              ))}
-            </datalist>
-            {suggestionError && <p className="error-text">{suggestionError}</p>}
-            {state?.error && <p className="error-text">{state.error}</p>}
-            {state?.ok && <p className="ok-text">{state.ok}</p>}
-          </form>
+
+            <input
+              className="form-input"
+              placeholder="Filter repositories…"
+              value={filter}
+              onChange={(event) => setFilter(event.target.value)}
+              aria-label="Filter repositories"
+            />
+
+            {suggestionError && (
+              <p className="error-text">{suggestionError}</p>
+            )}
+
+            {loadingSuggestions && suggestions.length === 0 ? (
+              <p className="muted small" style={{ margin: 0 }}>
+                Loading your GitHub repositories…
+              </p>
+            ) : available.length === 0 ? (
+              <p className="muted small" style={{ margin: 0 }}>
+                {suggestions.length === 0
+                  ? "No repositories returned by GitHub."
+                  : "Every matching repository is already connected."}
+              </p>
+            ) : (
+              <div
+                style={{
+                  maxHeight: 300,
+                  overflowY: "auto",
+                  border: "1px solid #e6e6e6",
+                  background: "#fff",
+                }}
+              >
+                {available.map((fullName) => (
+                  <div
+                    key={fullName}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 12,
+                      padding: "8px 12px",
+                      borderBottom: "1px solid #f0f0f0",
+                    }}
+                  >
+                    <span className="mono small">{fullName}</span>
+                    <form action={addRepoQuick}>
+                      <input type="hidden" name="repoFullName" value={fullName} />
+                      <SubmitButton
+                        label="Add"
+                        pendingLabel="Adding…"
+                        className="btn small"
+                      />
+                    </form>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {canManage && (
+          <details>
+            <summary className="small muted" style={{ cursor: "pointer" }}>
+              Add by owner/name instead
+            </summary>
+            <form
+              ref={formRef}
+              action={action}
+              className="stack"
+              style={{ gap: 8, marginTop: 8 }}
+            >
+              <input
+                name="repoFullName"
+                placeholder="acme/webapp"
+                required
+                className="form-input"
+                aria-label="Repository owner and name"
+              />
+              <div className="row" style={{ gap: 8 }}>
+                <SubmitButton label="Add repository" pendingLabel="Adding…" />
+              </div>
+              {state?.error && <p className="error-text">{state.error}</p>}
+              {state?.ok && <p className="ok-text">{state.ok}</p>}
+            </form>
+          </details>
         )}
 
         {!canManage && (

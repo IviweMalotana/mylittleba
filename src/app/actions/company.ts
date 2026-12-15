@@ -404,6 +404,14 @@ export async function setDefaultRepo(formData: FormData): Promise<void> {
 }
 
 /** Remove a repo; the UI confirms first, then calls this with the repo id. */
+/** One-click add from the GitHub repository list. */
+export async function addRepoQuick(formData: FormData): Promise<void> {
+  const fullName = String(formData.get("repoFullName") ?? "");
+  const forwarded = new FormData();
+  forwarded.set("repoFullName", fullName);
+  await addRepo(undefined, forwarded);
+}
+
 export async function removeRepo(repoId: string): Promise<void> {
   const user = await requireUser();
   if (!can.manageCompany(user.role)) return;
