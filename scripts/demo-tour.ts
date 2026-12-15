@@ -24,7 +24,7 @@ const PASSWORD = process.env.DEMO_PASSWORD ?? "demo-northwind-2026";
 const TOUR = path.join(process.cwd(), "scripts", "demo-tour.json");
 const OUT_DIR = path.join(process.cwd(), "tmp", "demo-tour");
 const VO_DIR = path.join(OUT_DIR, "vo");
-const FINAL_DIR = path.join(process.cwd(), "docs", "assets", "videos");
+const FINAL_DIR = path.join(process.cwd(), "public", "videos");
 
 interface TourChapter {
   clip: string;

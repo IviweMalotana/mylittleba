@@ -19,6 +19,7 @@ export default async function Home() {
           <nav className="site-links" aria-label="Primary">
             <a href="#how">How it works</a>
             <a href="#solo">One BA</a>
+            <Link href="/demo">Demo</Link>
             <Link href="/security">Security</Link>
             <Link href="/login">Sign in</Link>
             <Link href="/register" className="btn small">

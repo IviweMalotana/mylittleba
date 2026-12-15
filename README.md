@@ -4,13 +4,14 @@
 MyLittleBA investigates it, writes the brief, turns it into stories, diagrams,
 UX and a delivery plan, and stops for human approval at every gate.
 
-[![Watch the full feature tour](docs/assets/social-preview.png)](docs/assets/videos/mylittleba-full-tour.mp4)
+[![Watch the full feature tour](docs/assets/social-preview.png)](https://mylittleba.bedifferentpackaging.com/demo)
 
 ![MyLittleBA walkthrough](docs/assets/mylittleba-tour.gif)
 
 > The full feature tour (about five minutes, narrated) is recorded from the
-> running app. Prefer short clips? [`docs/assets/videos/`](docs/assets/videos)
-> splits the same recording into twelve feature videos. No mockups.
+> running app and plays at
+> [mylittleba.bedifferentpackaging.com/demo](https://mylittleba.bedifferentpackaging.com/demo).
+> The same page lists twelve short feature clips. No mockups.
 
 ---
 

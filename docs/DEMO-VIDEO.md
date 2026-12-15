@@ -5,7 +5,7 @@ footage.
 
 ## Full feature tour (current)
 
-`docs/assets/videos/` holds the current, narrated tour of every surface:
+`public/videos/` (served at `/demo`) holds the current, narrated tour of every surface:
 
 | Clip | Length | Covers |
 | --- | --- | --- |
@@ -40,7 +40,7 @@ npx tsx scripts/seed-video-demo.ts
 # narration (per chapter)
 DEMO_SCRIPT=scripts/demo-tour.json DEMO_OUT=tmp/demo-tour/vo npx tsx scripts/demo-voiceover.ts
 
-# clips + full tour into docs/assets/videos/
+# clips + full tour into public/videos/ (served at /demo)
 APP_URL=http://127.0.0.1:3100 CHROMIUM_PATH="<chrome path>" npx tsx scripts/demo-tour.ts
 ```
 
