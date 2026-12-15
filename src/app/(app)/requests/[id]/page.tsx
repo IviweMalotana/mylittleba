@@ -27,6 +27,7 @@ import { retryRequest } from "@/app/actions/requests";
 import { createDesignProposal, decideDesignProposal } from "@/app/actions/design";
 import { sealValidationEvidence, validateChange } from "@/app/actions/validation";
 import { generateMissingDiagrams, promptEditDiagram, restoreDiagramVersion, updateDiagram } from "@/app/actions/diagrams";
+import { regeneratePrototype } from "@/app/actions/prototype";
 import { promptEditStory, restoreStoryVersion, updateStory } from "@/app/actions/stories";
 import { validationVerdict } from "@/lib/agents/validation";
 import {
@@ -1767,6 +1768,14 @@ export default async function RequestDetail(
           <div className="row">
             <h3 style={{ marginTop: 0, marginBottom: 0 }}>Prototype</h3>
             <div className="spacer" />
+            {canValidateDelivery && (
+              <form action={regeneratePrototype}>
+                <input type="hidden" name="requestId" value={request.id} />
+                <button className="btn secondary small" type="submit">
+                  Regenerate prototype
+                </button>
+              </form>
+            )}
             <a
               href={`/api/prototypes/${request.prototype.id}`}
               target="_blank"

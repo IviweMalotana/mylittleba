@@ -173,15 +173,14 @@ export function sanitizePrototypeHtml(raw: unknown): string | null {
 }
 
 const PROTOTYPE_SYSTEM = `You are a product designer prototyping a business application from an approved brief.
-Return ONE self-contained HTML file. Rules:
+Return ONE compact, self-contained HTML file under 8,000 characters. Rules:
 - Inline CSS and vanilla JS only. No external fonts, images, scripts, stylesheets or network calls.
-- Implement every screen in the brief with working navigation between them.
-- Include loading, empty, error and success states where they make sense.
+- Implement at most 2-3 screens: the primary screen plus its key states (default, empty, error, success where relevant), with working navigation between them.
 - Use a calm, monochrome, high-contrast interface; system fonts; accessible labels.
 - Reuse the named design-system components and follow the recorded design rules.
 - Do not include comments about being a prototype inside the UI.
 - Do not access window.top, cookies, localStorage or storage APIs.
-Keep it under 40,000 characters. Return the HTML document only.`;
+Output the HTML document only. Do not explain or reason first.`;
 
 export interface PrototypeDraft {
   html: string;
@@ -251,8 +250,8 @@ async function generatePrototype(
           "Acceptance criteria:",
           ...input.acceptanceCriteria.map((c, i) => `${i + 1}. ${c}`),
           "",
-          "Screens:",
-          ...(input.screens.length ? input.screens.map((s) => `- ${s}`) : ["- (not recorded; infer from the brief)"]),
+          "Screens (pick the 2-3 most relevant):",
+          ...(input.screens.length ? input.screens.slice(0, 8).map((s) => `- ${s}`) : ["- (not recorded; infer from the brief)"]),
           "",
           "Design-system components and assets:",
           ...(input.components.length ? input.components.map((c) => `- ${c}`) : ["- (none recorded)"]),
@@ -262,9 +261,9 @@ async function generatePrototype(
             ? input.assets.map((a) => `- [${a.kind}] ${a.title}${a.url ? ` — ${a.url}` : ""}`)
             : ["- (none)"]),
           "",
-          "Build the clickable prototype now.",
+          "Build the compact clickable prototype now (under 8,000 characters, HTML only).",
         ].join("\n"),
-        maxTokens: 8000,
+        maxTokens: 3500,
       },
     });
 

@@ -139,7 +139,9 @@ export async function answerDiscovery(
   });
   await logEvent(requestId, "discovery", "Stakeholder answered a clarifying question.");
 
-  await advance(requestId, user.companyId, request);
+  // Reload so the next question sees the answer just recorded.
+  const refreshed = await loadDiscovery(requestId, user.companyId);
+  await advance(requestId, user.companyId, refreshed);
   revalidatePath(`/requests/${requestId}`);
   return { saved: true };
 }
