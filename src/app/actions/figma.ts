@@ -30,7 +30,7 @@ export async function connectFigma(formData: FormData): Promise<void> {
   const tokenInput = String(formData.get("token") ?? "").trim();
 
   if (!fileKey) {
-    redirect("/connections?figma=file-required");
+    redirect("/settings?figma=file-required");
   }
 
   const existing = await db.figmaConnection.findUnique({
@@ -41,11 +41,11 @@ export async function connectFigma(formData: FormData): Promise<void> {
     // Existing token with a new file: verify against the existing token.
     const { decryptSecret } = await import("@/lib/crypto");
     const stored = existing ? decryptSecret(existing.tokenCipher) : null;
-    if (!stored) redirect("/connections?figma=token-required");
+    if (!stored) redirect("/settings?figma=token-required");
     const response = await fetch(`https://api.figma.com/v1/files/${encodeURIComponent(fileKey)}`, {
       headers: { "X-Figma-Token": stored },
     });
-    if (!response.ok) redirect("/connections?figma=invalid");
+    if (!response.ok) redirect("/settings?figma=invalid");
     await db.figmaConnection.update({
       where: { companyId: user.companyId },
       data: { defaultFileKey: fileKey, defaultPrototypeUrl: prototypeUrl },
@@ -54,7 +54,7 @@ export async function connectFigma(formData: FormData): Promise<void> {
     const response = await fetch(`https://api.figma.com/v1/files/${encodeURIComponent(fileKey)}`, {
       headers: { "X-Figma-Token": token },
     });
-    if (!response.ok) redirect("/connections?figma=invalid");
+    if (!response.ok) redirect("/settings?figma=invalid");
     await db.figmaConnection.upsert({
       where: { companyId: user.companyId },
       create: {
@@ -89,7 +89,7 @@ export async function connectFigma(formData: FormData): Promise<void> {
   }
 
   revalidatePath("/connections");
-  redirect("/connections?figma=connected");
+  redirect("/settings?figma=connected");
 }
 
 export async function disconnectFigma(): Promise<void> {
@@ -99,5 +99,5 @@ export async function disconnectFigma(): Promise<void> {
     .delete({ where: { companyId: user.companyId } })
     .catch(() => null);
   revalidatePath("/connections");
-  redirect("/connections?figma=disconnected");
+  redirect("/settings?figma=disconnected");
 }

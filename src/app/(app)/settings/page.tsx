@@ -3,23 +3,10 @@ import { requireUser } from "@/lib/guards";
 import { db } from "@/lib/db";
 import { can } from "@/lib/auth";
 import { features } from "@/lib/env";
-import { AGENT_ROLES, type AgentRole } from "@/lib/domain";
 import { ensureReposBackfilled, listCompanyRepos } from "@/lib/repos";
-import { logout } from "@/app/actions/auth";
 import { disconnectGithub } from "@/app/actions/company";
-import {
-  cancelCompanyDeletion,
-  requestCompanyDeletion,
-} from "@/app/actions/company-deletion";
-import { DELETION_GRACE_DAYS } from "@/lib/company-deletion";
-import {
-  CompanyRuntimeForm,
-  RepoManager,
-} from "@/components/CompanySettingsForms";
-import { MethodologyForm } from "@/components/MethodologyForm";
-import { WritingStyleForm } from "@/components/WritingStyleForm";
-import { parseMethodologySelection } from "@/lib/methodology/catalog";
-import { parseWritingStyle } from "@/lib/writing-style";
+import { connectFigma, disconnectFigma } from "@/app/actions/figma";
+import { RepoManager } from "@/components/CompanySettingsForms";
 
 export const dynamic = "force-dynamic";
 
@@ -34,22 +21,13 @@ const GITHUB_ERRORS: Record<string, string> = {
   forbidden: "Only owners and admins can connect GitHub.",
 };
 
-function parseRouting(json: string | null): Partial<Record<AgentRole, string>> {
-  if (!json) return {};
-  try {
-    const parsed: unknown = JSON.parse(json);
-    if (!parsed || typeof parsed !== "object") return {};
-    const record = parsed as Record<string, unknown>;
-    const result: Partial<Record<AgentRole, string>> = {};
-    for (const role of AGENT_ROLES) {
-      const value = record[role];
-      if (typeof value === "string" && value) result[role] = value;
-    }
-    return result;
-  } catch {
-    return {};
-  }
-}
+const FIGMA_MESSAGES: Record<string, string> = {
+  connected: "Figma connected. The next baseline will read it.",
+  disconnected: "Figma disconnected.",
+  invalid: "That token could not read the file. Check the token and file.",
+  "file-required": "Add the Figma file URL or key.",
+  "token-required": "Add a Figma token the first time.",
+};
 
 export default async function SettingsPage(
   props: {
@@ -64,8 +42,6 @@ export default async function SettingsPage(
     where: { id: user.companyId },
   });
 
-  // Older workspaces may only carry `Company.githubDefaultRepo`; mirror it into
-  // the Repo table so the manager below isn't empty.
   if (company?.githubConnected) {
     await ensureReposBackfilled({
       id: company.id,
@@ -73,19 +49,13 @@ export default async function SettingsPage(
     });
   }
 
-  const [jira, members, knowledge, repos] = await Promise.all([
+  const [jira, figma, repos] = await Promise.all([
     db.jiraConnection.findUnique({ where: { companyId: user.companyId } }),
-    db.membership.count({ where: { companyId: user.companyId } }),
-    db.knowledgeItem.count({ where: { companyId: user.companyId } }),
+    db.figmaConnection.findUnique({ where: { companyId: user.companyId } }),
     listCompanyRepos(user.companyId),
   ]);
 
-  const deletionScheduledFor = company?.deletionScheduledFor ?? null;
-
   const connected = Boolean(company?.githubConnected);
-  const routing = parseRouting(company?.modelRouting ?? null);
-  const methodologySelection = parseMethodologySelection(company?.methodologyConfig ?? null);
-  const writingStyle = parseWritingStyle(company?.writingStyleConfig ?? null);
   const connectedParam =
     typeof searchParams?.connected === "string" ? searchParams.connected : null;
   const errorKey =
@@ -93,23 +63,22 @@ export default async function SettingsPage(
   const errorMessage = errorKey
     ? GITHUB_ERRORS[errorKey] ?? `GitHub connection failed (${errorKey}).`
     : null;
+  const figmaKey = typeof searchParams?.figma === "string" ? searchParams.figma : null;
+  const figmaMessage = figmaKey ? FIGMA_MESSAGES[figmaKey] ?? null : null;
 
   return (
     <div className="page settings-page">
       <header className="page-head">
         <div>
           <p className="eyebrow">Settings</p>
-          <h1>{company?.name ?? "Workspace"}</h1>
-          <p className="lede">
-            Your account, the tools MyLittleBA uses, and the people who can see the work.
-          </p>
+          <h1>Connect</h1>
+          <p className="lede">GitHub, Jira and Figma for this workspace.</p>
         </div>
       </header>
 
       {connectedParam && (
         <div className="notice" style={{ marginBottom: 14 }}>
           GitHub connected{company?.githubLogin ? ` as @${company.githubLogin}` : ""}.
-          Add a repository below so MyLittleBA knows which code to change.
         </div>
       )}
       {errorMessage && (
@@ -120,14 +89,7 @@ export default async function SettingsPage(
 
       <section className="panel" id="github">
         <div className="panel-head">
-          <div>
-            <h2>GitHub</h2>
-            <p className="muted small">
-              MyLittleBA reads the repo for context — code, components and
-              requirements. Access is read-only; nothing is written to your
-              repository.
-            </p>
-          </div>
+          <h2>GitHub</h2>
           <span className={`badge ${connected ? "ok" : ""}`}>
             {connected ? "Connected" : "Not connected"}
           </span>
@@ -149,7 +111,6 @@ export default async function SettingsPage(
                 ) : null}
                 <div>
                   <div>
-                    Connected as{" "}
                     <span className="mono">@{company?.githubLogin ?? "unknown"}</span>
                   </div>
                   <div className="muted small">
@@ -161,9 +122,6 @@ export default async function SettingsPage(
                 </div>
               </div>
               <div className="row" style={{ gap: 10, flexWrap: "wrap" }}>
-                <a href="#repos" className="btn secondary small">
-                  Manage repositories
-                </a>
                 {company?.githubDefaultRepo ? (
                   <a
                     href={`https://github.com/${company.githubDefaultRepo}`}
@@ -172,15 +130,6 @@ export default async function SettingsPage(
                     rel="noreferrer"
                   >
                     Open default repo ↗
-                  </a>
-                ) : company?.githubLogin ? (
-                  <a
-                    href={`https://github.com/${company.githubLogin}`}
-                    className="btn secondary small"
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    Open on GitHub ↗
                   </a>
                 ) : null}
                 {manage && (
@@ -191,54 +140,27 @@ export default async function SettingsPage(
                   </form>
                 )}
               </div>
-              <p className="muted small">
-                Disconnecting clears the stored token and default repo. Attached
-                repositories stay listed so you can re-add them after reconnecting.
-              </p>
             </>
           ) : (
-            <>
-              <p className="muted small">
-                Connect the GitHub account that owns your app repo. MyLittleBA asks
-                for read access only; it indexes code for briefs, stories and design
-                truth and never writes to the repository.
-              </p>
-              <div className="row" style={{ gap: 10, flexWrap: "wrap" }}>
-                {manage ? (
-                  <a href="/api/oauth/github/start" className="btn">
-                    Connect GitHub
-                  </a>
-                ) : (
-                  <span className="muted small">
-                    Ask an owner or admin to connect GitHub.
-                  </span>
-                )}
-                {!features.github && (
-                  <span className="muted small">
-                    This deployment has no GitHub OAuth app configured yet
-                    (GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET).
-                  </span>
-                )}
-              </div>
-            </>
+            <div className="row" style={{ gap: 10, flexWrap: "wrap" }}>
+              {manage ? (
+                <a href="/api/oauth/github/start" className="btn">
+                  Connect GitHub
+                </a>
+              ) : (
+                <span className="muted small">
+                  Ask an owner or admin to connect GitHub.
+                </span>
+              )}
+              {!features.github && (
+                <span className="muted small">
+                  GitHub OAuth is not configured on this deployment.
+                </span>
+              )}
+            </div>
           )}
         </div>
       </section>
-
-      <CompanyRuntimeForm
-        appBaseUrl={company?.appBaseUrl ?? ""}
-        previewUrlTemplate={company?.previewUrlTemplate ?? ""}
-        appLoginPath={company?.appLoginPath ?? ""}
-        appTestEmail={company?.appTestEmail ?? ""}
-        hasTestPassword={Boolean(company?.appTestPasswordCipher)}
-        requireBrowserVerification={Boolean(company?.requireBrowserVerification)}
-        routing={routing}
-        canManage={manage}
-      />
-
-      <MethodologyForm selection={methodologySelection} canManage={manage} />
-
-      <WritingStyleForm style={writingStyle} canManage={manage} />
 
       <RepoManager
         repos={repos.map((repo) => ({
@@ -250,215 +172,99 @@ export default async function SettingsPage(
         canManage={manage}
       />
 
-      <div className="grid cols-2" style={{ marginTop: 14 }}>
-        <section className="panel">
-          <div className="panel-head">
-            <h2>Jira</h2>
-            <span className={`badge ${jira ? "ok" : ""}`}>
-              {jira ? "Connected" : "Not connected"}
-            </span>
-          </div>
-          <div className="panel-body stack">
-            <p className="muted small">
-              Jira is where MyLittleBA files delivery tickets. Connect a site URL and
-              API token so each request links to its issues.
-            </p>
-            {jira && (
-              <p className="muted small">
+      <section className="panel" id="jira">
+        <div className="panel-head">
+          <h2>Jira</h2>
+          <span className={`badge ${jira ? "ok" : ""}`}>
+            {jira ? "Connected" : "Not connected"}
+          </span>
+        </div>
+        <div className="panel-body stack">
+          <p className="muted small" style={{ margin: 0 }}>
+            {jira ? (
+              <>
                 <span className="mono">{jira.baseUrl}</span>
                 {" · "}
                 <span className="mono">{jira.email}</span>
-              </p>
+              </>
+            ) : (
+              "Connect a Jira site to file delivery tickets."
             )}
-            <div className="row" style={{ gap: 10, flexWrap: "wrap" }}>
-              <Link href="/integrations/jira" className="btn secondary small">
-                {jira ? "Reconnect Jira" : "Connect Jira"}
-              </Link>
-              <Link href="/integrations" className="btn secondary small">
-                Integrations
-              </Link>
-            </div>
+          </p>
+          <div>
+            <Link href="/integrations/jira" className="btn secondary small">
+              {jira ? "Manage Jira" : "Connect Jira"}
+            </Link>
           </div>
-        </section>
+        </div>
+      </section>
 
-        <section className="panel">
-          <div className="panel-head">
-            <h2>Company voice</h2>
-            <span className="badge">{knowledge} item{knowledge === 1 ? "" : "s"}</span>
-          </div>
-          <div className="panel-body stack">
-            <p className="muted small">
-              What MyLittleBA reads before it interviews anyone: the profile, the voice,
-              documents and call recordings.
-            </p>
-            <div>
-              <Link href="/knowledge" className="btn secondary small">
-                Open knowledge
-              </Link>
-            </div>
-          </div>
-        </section>
-
-        {members > 1 && (
-          <section className="panel">
-            <div className="panel-head">
-              <h2>Team</h2>
-              <span className="badge">{members} member{members === 1 ? "" : "s"}</span>
-            </div>
-            <div className="panel-body stack">
-              <p className="muted small">
-                Invite BAs, product and QA. Roles decide who can run the pipeline and
-                who can only read.
-              </p>
-              <div>
-                <Link href="/members" className="btn secondary small">
-                  Manage team
-                </Link>
-              </div>
-            </div>
-          </section>
-        )}
-
-        <section className="panel">
-          <div className="panel-head">
-            <h2>Security</h2>
-            <span className="badge">{features.ai ? "AI on" : "Fallback"}</span>
-          </div>
-          <div className="panel-body stack">
-            <p className="muted small">
-              Passwords are hashed with bcrypt. Sessions are signed, http-only
-              cookies. Jira, GitHub and app test credentials are encrypted at rest.
-              Sign-in is rate-limited and locks after repeated failures.
-            </p>
-            <div className="row" style={{ gap: 12 }}>
-              <Link href="/settings/profile" className="btn secondary small">
-                Profile
-              </Link>
-              <Link href="/settings/security" className="btn secondary small">
-                Sessions
-              </Link>
-              {manage && (
-                <Link href="/settings/audit" className="btn secondary small">
-                  Audit log
-                </Link>
-              )}
-            </div>
-          </div>
-        </section>
-      </div>
-
-      <section className="panel" style={{ marginTop: 14 }}>
+      <section className="panel" id="figma">
         <div className="panel-head">
-          <h2>Data and privacy</h2>
-          <span className="badge">Export · delete</span>
+          <h2>Figma</h2>
+          <span className={`badge ${figma ? "ok" : ""}`}>
+            {figma ? "Connected" : "Not connected"}
+          </span>
         </div>
         <div className="panel-body stack">
-          <p className="muted small">
-            Download everything this workspace holds, or schedule its permanent
-            deletion. Deletion waits {DELETION_GRACE_DAYS} days and can be cancelled
-            until then.
-          </p>
-
-          {manage && (
-            <div className="row" style={{ gap: 12, flexWrap: "wrap" }}>
-              <a href="/api/company/export" className="btn secondary small">
-                Download workspace (.json)
-              </a>
-            </div>
-          )}
-
-          {deletionScheduledFor ? (
-            <div className="notice">
-              <p className="small" style={{ marginTop: 0 }}>
-                Scheduled for permanent deletion on{" "}
-                {deletionScheduledFor.toLocaleDateString("en-GB", {
-                  day: "numeric",
-                  month: "long",
-                  year: "numeric",
-                })}
-                . New pipeline work is blocked.
-              </p>
-              {user.role === "OWNER" ? (
-                <form action={cancelCompanyDeletion}>
-                  <button className="btn secondary small" type="submit">
-                    Cancel deletion
-                  </button>
-                </form>
-              ) : (
-                <p className="small muted" style={{ marginBottom: 0 }}>
-                  Only the owner can cancel this.
-                </p>
-              )}
-            </div>
-          ) : (
-            user.role === "OWNER" && (
-              <form action={requestCompanyDeletion} className="stack">
-                <label htmlFor="delete-confirm" className="small">
-                  Type <span className="mono">{user.companySlug}</span> to confirm
-                </label>
-                <input
-                  id="delete-confirm"
-                  name="confirm"
-                  className="form-input"
-                  placeholder={user.companySlug}
-                  autoComplete="off"
-                  required
-                />
-                <div>
-                  <button className="btn danger small" type="submit">
-                    Schedule workspace deletion
-                  </button>
-                </div>
-              </form>
-            )
-          )}
-
-          {typeof searchParams?.danger === "string" && (
-            <p className="small" style={{ marginBottom: 0 }}>
-              {searchParams.danger === "scheduled"
-                ? `Deletion scheduled. The workspace and its records will be removed in ${DELETION_GRACE_DAYS} days unless cancelled.`
-                : searchParams.danger === "cancelled"
-                  ? "Deletion cancelled. The workspace is active again."
-                  : searchParams.danger === "confirm"
-                    ? "That did not match the workspace slug. Nothing was scheduled."
-                    : searchParams.danger === "owner-only"
-                      ? "Only the workspace owner can schedule or cancel deletion."
-                      : searchParams.danger === "already-scheduled"
-                        ? "Deletion is already scheduled."
-                        : searchParams.danger === "not-scheduled"
-                          ? "No deletion is scheduled."
-                          : ""}
+          {figma?.defaultFileKey && (
+            <p className="small" style={{ margin: 0 }}>
+              Default file: <span className="mono">{figma.defaultFileKey}</span>
             </p>
           )}
+          {figmaMessage && <p className="small" style={{ margin: 0 }}>{figmaMessage}</p>}
+          {manage && (
+            <form action={connectFigma} className="stack" style={{ gap: 8 }}>
+              <input
+                className="form-input"
+                name="token"
+                type="password"
+                autoComplete="off"
+                aria-label="Figma personal access token"
+                placeholder={
+                  figma ? "Figma token (leave blank to keep)" : "Figma personal access token (figd_...)"
+                }
+              />
+              <input
+                className="form-input"
+                name="file"
+                required
+                defaultValue={figma?.defaultFileKey ?? ""}
+                aria-label="Figma file URL or key"
+                placeholder="Figma file URL or key"
+              />
+              <input
+                className="form-input"
+                name="prototype"
+                defaultValue={figma?.defaultPrototypeUrl ?? ""}
+                aria-label="Existing prototype URL"
+                placeholder="Existing prototype URL (optional)"
+              />
+              <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                <button className="btn secondary small" type="submit">
+                  {figma ? "Save Figma connection" : "Connect Figma"}
+                </button>
+              </div>
+            </form>
+          )}
+          {figma && manage && (
+            <form action={disconnectFigma}>
+              <button className="btn danger small" type="submit">
+                Disconnect Figma
+              </button>
+            </form>
+          )}
         </div>
       </section>
 
-      <section className="panel" style={{ marginTop: 14 }}>
-        <div className="panel-head">
-          <div>
-            <h2>{user.name ?? user.email}</h2>
-            <p className="muted small">{user.email} · {user.role}</p>
-          </div>
-          <form action={logout}>
-            <button className="btn secondary small" type="submit">
-              Sign out
-            </button>
-          </form>
-        </div>
-        <div className="panel-body">
-          <div className="row" style={{ gap: 12, flexWrap: "wrap" }}>
-            <Link href="/connections" className="btn secondary small">
-              Connections
-            </Link>
-            <Link href="/terms" className="btn secondary small">
-              Terms
-            </Link>
-            <Link href="/security" className="btn secondary small">
-              Security page
-            </Link>
-          </div>
-        </div>
-      </section>
+      <div className="row small muted" style={{ gap: 14, flexWrap: "wrap", marginTop: 18 }}>
+        <Link href="/members">Team</Link>
+        <Link href="/knowledge">Knowledge</Link>
+        <Link href="/settings/security">Security</Link>
+        {manage && <Link href="/settings/audit">Audit log</Link>}
+        <Link href="/settings/profile">Profile</Link>
+        <Link href="/terms">Terms</Link>
+      </div>
     </div>
   );
 }
