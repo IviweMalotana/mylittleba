@@ -30,6 +30,13 @@ export const env = {
   // Shared secret configured on the repo webhook; verifies X-Hub-Signature-256.
   GITHUB_WEBHOOK_SECRET: process.env.GITHUB_WEBHOOK_SECRET ?? "",
 
+  // One-click OAuth apps for Jira (Atlassian 3LO) and Figma. When present the
+  // Connect buttons use OAuth; otherwise the guided token form is shown.
+  JIRA_CLIENT_ID: process.env.JIRA_CLIENT_ID ?? "",
+  JIRA_CLIENT_SECRET: process.env.JIRA_CLIENT_SECRET ?? "",
+  FIGMA_CLIENT_ID: process.env.FIGMA_CLIENT_ID ?? "",
+  FIGMA_CLIENT_SECRET: process.env.FIGMA_CLIENT_SECRET ?? "",
+
   // Text generation. DeepSeek is the only configured provider for now and
   // powers every agent, including the builder and code reviewer.
   DEEPSEEK_API_KEY: process.env.DEEPSEEK_API_KEY ?? "",
@@ -102,6 +109,10 @@ export const features = {
   github: Boolean(env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET),
   /** Inbound GitHub webhooks are only accepted when the shared secret is set. */
   githubWebhook: Boolean(env.GITHUB_WEBHOOK_SECRET),
+  /** One-click Jira OAuth (Atlassian 3LO) when the app credentials are set. */
+  jiraOAuth: Boolean(env.JIRA_CLIENT_ID && env.JIRA_CLIENT_SECRET),
+  /** One-click Figma OAuth when the app credentials are set. */
+  figmaOAuth: Boolean(env.FIGMA_CLIENT_ID && env.FIGMA_CLIENT_SECRET),
   deepseek: Boolean(env.DEEPSEEK_API_KEY),
   /** Any text provider. Agents use this gate, not a specific vendor. */
   ai: Boolean(env.DEEPSEEK_API_KEY),

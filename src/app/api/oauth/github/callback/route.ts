@@ -65,6 +65,12 @@ export async function GET(req: NextRequest) {
       },
     });
 
+    await db.notification
+      .updateMany({
+        where: { companyId: user.companyId, kind: "integration", title: "Connect GitHub", readAt: null },
+        data: { readAt: new Date() },
+      })
+      .catch(() => null);
     const nextCookie = (await cookies()).get("gh_oauth_next")?.value ?? "";
     (await cookies()).delete("gh_oauth_next");
     const nextPath = /^\/(?!\/)/.test(nextCookie) ? nextCookie : "/settings";

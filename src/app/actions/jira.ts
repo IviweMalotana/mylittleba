@@ -19,16 +19,28 @@ export async function connectJira(formData: FormData): Promise<void> {
   const user = await requireUser();
   if (!can.manageCompany(user.role)) return;
 
-  const baseUrl = String(formData.get("baseUrl") ?? "").trim();
+  const nextRaw = String(formData.get("next") ?? "");
+  const next = /^\/(?!\/)/.test(nextRaw) ? nextRaw : "/integrations";
+  const back = (state: string) =>
+    `${next}${next.includes("?") ? "&" : "?"}jira=${state}`;
+
+  let baseUrl = String(formData.get("baseUrl") ?? "").trim();
+  if (!/^https?:\/\//i.test(baseUrl)) baseUrl = `https://${baseUrl}`;
+  baseUrl = baseUrl.replace(/\/$/, "");
   const email = String(formData.get("email") ?? "").trim();
   const apiToken = String(formData.get("apiToken") ?? "").trim();
   if (!baseUrl || !email || !apiToken) {
-    throw new Error("Site URL, email, and API token are all required.");
+    redirect(back("missing_fields"));
   }
 
   // Prove the creds work before persisting anything.
-  const me = await verifyConnection({ baseUrl, email, apiToken });
-  if (!me?.accountId) throw new Error("Jira verification returned no account.");
+  let me;
+  try {
+    me = await verifyConnection({ baseUrl, email, apiToken });
+  } catch {
+    redirect(back("invalid"));
+  }
+  if (!me?.accountId) redirect(back("invalid"));
 
   const cipher = env.AUTH_SECRET ? encryptSecret(apiToken) : apiToken;
   await db.jiraConnection.upsert({
@@ -38,8 +50,17 @@ export async function connectJira(formData: FormData): Promise<void> {
       baseUrl,
       email,
       apiTokenCipher: cipher,
+      authType: "token",
     },
-    update: { baseUrl, email, apiTokenCipher: cipher },
+    update: {
+      baseUrl,
+      email,
+      apiTokenCipher: cipher,
+      authType: "token",
+      cloudId: null,
+      refreshTokenCipher: null,
+      tokenExpiresAt: null,
+    },
   });
 
   // If the repo is already connected, refresh the baseline so the new Jira
@@ -68,8 +89,12 @@ export async function connectJira(formData: FormData): Promise<void> {
   }
 
   revalidatePath("/integrations");
-  const nextRaw = String(formData.get("next") ?? "");
-  const next = /^\/(?!\/)/.test(nextRaw) ? nextRaw : "/integrations";
+  await db.notification
+    .updateMany({
+      where: { companyId: user.companyId, kind: "integration", title: "Connect Jira", readAt: null },
+      data: { readAt: new Date() },
+    })
+    .catch(() => null);
   redirect(next);
 }
 

@@ -4,6 +4,7 @@ import { requireUser } from "@/lib/guards";
 import { db } from "@/lib/db";
 import { decryptSecret } from "@/lib/crypto";
 import { listUserRepos } from "@/lib/github";
+import { features } from "@/lib/env";
 import { connectFigma } from "@/app/actions/figma";
 import { chooseWorkspaceRepo } from "@/app/actions/workspace";
 import { finishOnboarding } from "@/app/actions/notifications";
@@ -50,7 +51,7 @@ export default async function OnboardingPage(props: {
     }),
     db.figmaConnection.findUnique({
       where: { companyId: user.companyId },
-      select: { defaultFileKey: true },
+      select: { defaultFileKey: true, authType: true },
     }),
   ]);
 
@@ -75,13 +76,17 @@ export default async function OnboardingPage(props: {
   const figmaMessage =
     searchParams?.figma === "connected"
       ? "Figma connected."
-      : searchParams?.figma === "invalid"
-        ? "That Figma token could not read the file."
-        : searchParams?.figma === "file-required"
-          ? "Add the Figma file URL or key."
-          : searchParams?.figma === "token-required"
-            ? "Add a Figma token."
-            : null;
+      : searchParams?.figma === "oauth_connected"
+        ? "Figma connected — paste your file link to finish."
+        : searchParams?.figma === "invalid"
+          ? "That token could not read the file."
+          : searchParams?.figma === "file-required"
+            ? "Add the Figma file URL or key."
+            : searchParams?.figma === "token-required"
+              ? "Add a Figma token."
+              : searchParams?.figma === "token_failed" || searchParams?.figma === "state_mismatch"
+                ? "Figma did not complete the connection. Try again."
+                : null;
 
   const allConnected = githubConnected && Boolean(githubRepo) && Boolean(jira) && Boolean(figma);
   const firstName = user.name?.split(" ")[0] || "there";
@@ -180,13 +185,16 @@ export default async function OnboardingPage(props: {
               : "File delivery tickets under your Jira project."}
           </p>
         </div>
-        <div>
-          <Link
-            href={jira ? "/integrations/jira?next=/onboarding" : "/integrations/jira?next=/onboarding"}
-            className="btn secondary small"
-          >
-            {jira ? "Manage Jira" : "Connect Jira"}
-          </Link>
+        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+          {features.jiraOAuth ? (
+            <a href="/api/oauth/jira/start?next=/onboarding" className="btn secondary small">
+              {jira ? "Reconnect Jira" : "Connect Jira"}
+            </a>
+          ) : (
+            <Link href="/integrations/jira?next=/onboarding" className="btn secondary small">
+              {jira ? "Manage Jira" : "Connect Jira"}
+            </Link>
+          )}
         </div>
       </section>
 
@@ -209,31 +217,51 @@ export default async function OnboardingPage(props: {
               {figmaMessage}
             </p>
           )}
-          {!figma && (
+          {!figma && features.figmaOAuth && (
+            <div style={{ marginTop: 10 }}>
+              <a href="/api/oauth/figma/start?next=/onboarding" className="btn small">
+                Connect Figma
+              </a>
+            </div>
+          )}
+          {(!figma && !features.figmaOAuth) || (figma && !figma.defaultFileKey) ? (
             <form action={connectFigma} className="stack" style={{ gap: 6, marginTop: 10 }}>
               <input type="hidden" name="next" value="/onboarding" />
-              <input
-                style={INPUT}
-                name="token"
-                type="password"
-                autoComplete="off"
-                placeholder="Figma personal access token (figd_...)"
-                aria-label="Figma personal access token"
-              />
+              {!(figma && figma.authType === "oauth") && (
+                <input
+                  style={INPUT}
+                  name="token"
+                  type="password"
+                  autoComplete="off"
+                  placeholder="Figma personal access token (figd_...)"
+                  aria-label="Figma personal access token"
+                />
+              )}
+              {!figma && (
+                <p className="muted small" style={{ margin: 0 }}>
+                  <a
+                    href="https://www.figma.com/developers/api#access-tokens"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Create a Figma token ↗
+                  </a>
+                </p>
+              )}
               <input
                 style={INPUT}
                 name="file"
                 required
-                placeholder="Figma file URL or key"
+                placeholder="Paste your Figma file link"
                 aria-label="Figma file URL or key"
               />
               <div>
                 <button className="btn small" type="submit">
-                  Connect Figma
+                  {figma ? "Save Figma file" : "Connect Figma"}
                 </button>
               </div>
             </form>
-          )}
+          ) : null}
         </div>
         <div />
       </section>

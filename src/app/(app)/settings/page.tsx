@@ -28,6 +28,10 @@ const FIGMA_MESSAGES: Record<string, string> = {
   invalid: "That token could not read the file. Check the token and file.",
   "file-required": "Add the Figma file URL or key.",
   "token-required": "Add a Figma token the first time.",
+  oauth_connected: "Figma connected. Paste your file link to finish.",
+  token_failed: "Figma did not complete the connection. Try again.",
+  state_mismatch: "The Figma sign-in expired. Try connecting again.",
+  oauth_not_configured: "Figma one-click is not configured on this deployment.",
 };
 
 export default async function SettingsPage(
@@ -220,10 +224,22 @@ export default async function SettingsPage(
               "Connect a Jira site to file delivery tickets."
             )}
           </p>
-          <div>
-            <Link href="/integrations/jira" className="btn secondary small">
-              {jira ? "Manage Jira" : "Connect Jira"}
-            </Link>
+          <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+            {features.jiraOAuth ? (
+              <a
+                href={`/api/oauth/jira/start?next=/settings`}
+                className="btn secondary small"
+              >
+                {jira ? "Reconnect Jira" : "Connect Jira"}
+              </a>
+            ) : (
+              <Link href="/integrations/jira?next=/settings" className="btn secondary small">
+                {jira ? "Manage Jira" : "Connect Jira"}
+              </Link>
+            )}
+            {jira && manage && !features.jiraOAuth && (
+              <span className="muted small">API token connection</span>
+            )}
           </div>
         </div>
       </section>
@@ -242,25 +258,53 @@ export default async function SettingsPage(
             </p>
           )}
           {figmaMessage && <p className="small" style={{ margin: 0 }}>{figmaMessage}</p>}
-          {manage && (
+          {manage && !figma && features.figmaOAuth && (
+            <div>
+              <a
+                href="/api/oauth/figma/start?next=/settings"
+                className="btn secondary small"
+              >
+                Connect Figma
+              </a>
+              <p className="muted small" style={{ margin: "6px 0 0" }}>
+                One click — sign in to Figma, then paste the file link below if asked.
+              </p>
+            </div>
+          )}
+          {manage && (figma || !features.figmaOAuth) && (
             <form action={connectFigma} className="stack" style={{ gap: 8 }}>
-              <input
-                className="form-input"
-                name="token"
-                type="password"
-                autoComplete="off"
-                aria-label="Figma personal access token"
-                placeholder={
-                  figma ? "Figma token (leave blank to keep)" : "Figma personal access token (figd_...)"
-                }
-              />
+              <input type="hidden" name="next" value="/settings" />
+              {!(figma && figma.authType === "oauth") && (
+                <input
+                  className="form-input"
+                  name="token"
+                  type="password"
+                  autoComplete="off"
+                  aria-label="Figma personal access token"
+                  placeholder={
+                    figma ? "Figma token (leave blank to keep)" : "Figma personal access token (figd_...)"
+                  }
+                />
+              )}
+              {!figma && (
+                <p className="muted small" style={{ margin: 0 }}>
+                  Get a token from{" "}
+                  <a
+                    href="https://www.figma.com/developers/api#access-tokens"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Figma → Settings → Personal access tokens ↗
+                  </a>
+                </p>
+              )}
               <input
                 className="form-input"
                 name="file"
                 required
                 defaultValue={figma?.defaultFileKey ?? ""}
                 aria-label="Figma file URL or key"
-                placeholder="Figma file URL or key"
+                placeholder="Paste your Figma file link"
               />
               <input
                 className="form-input"
@@ -271,7 +315,7 @@ export default async function SettingsPage(
               />
               <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
                 <button className="btn secondary small" type="submit">
-                  {figma ? "Save Figma connection" : "Connect Figma"}
+                  {figma ? "Save Figma file" : "Connect Figma"}
                 </button>
               </div>
             </form>

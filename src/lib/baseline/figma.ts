@@ -51,8 +51,9 @@ export async function learnFigma(
     return { connected: true, note: "No Figma file is configured for this company or project." };
   }
 
+  const { figmaHeaders } = await import("../figma-auth");
   const response = await fetch(`https://api.figma.com/v1/files/${encodeURIComponent(fileKey)}`, {
-    headers: { "X-Figma-Token": token },
+    headers: await figmaHeaders({ ...row, companyId }),
   });
   if (!response.ok) {
     throw new Error(`Figma file read failed: ${response.status}`);

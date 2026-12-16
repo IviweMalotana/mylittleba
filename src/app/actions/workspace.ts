@@ -67,6 +67,17 @@ export async function chooseWorkspaceRepo(formData: FormData): Promise<void> {
       },
     });
   }
+  await db.notification
+    .updateMany({
+      where: {
+        companyId: user.companyId,
+        kind: "integration",
+        title: { in: ["Connect GitHub", "Choose a GitHub repository"] },
+        readAt: null,
+      },
+      data: { readAt: new Date() },
+    })
+    .catch(() => null);
   revalidatePath("/settings");
   revalidatePath("/onboarding");
   revalidatePath("/dashboard");

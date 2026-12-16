@@ -42,12 +42,11 @@ export async function connectFigma(formData: FormData): Promise<void> {
   });
   const token = tokenInput || (existing ? null : "");
   if (!token) {
-    // Existing token with a new file: verify against the existing token.
-    const { decryptSecret } = await import("@/lib/crypto");
-    const stored = existing ? decryptSecret(existing.tokenCipher) : null;
-    if (!stored) redirect(back("token-required"));
+    // Existing token (personal or OAuth) with a new file: verify against it.
+    if (!existing) redirect(back("token-required"));
+    const { figmaHeaders } = await import("@/lib/figma-auth");
     const response = await fetch(`https://api.figma.com/v1/files/${encodeURIComponent(fileKey)}`, {
-      headers: { "X-Figma-Token": stored },
+      headers: await figmaHeaders({ ...existing, companyId: user.companyId }),
     });
     if (!response.ok) redirect(back("invalid"));
     await db.figmaConnection.update({
@@ -64,11 +63,15 @@ export async function connectFigma(formData: FormData): Promise<void> {
       create: {
         companyId: user.companyId,
         tokenCipher: encryptSecret(token),
+        authType: "token",
         defaultFileKey: fileKey,
         defaultPrototypeUrl: prototypeUrl,
       },
       update: {
         tokenCipher: encryptSecret(token),
+        authType: "token",
+        refreshTokenCipher: null,
+        tokenExpiresAt: null,
         defaultFileKey: fileKey,
         defaultPrototypeUrl: prototypeUrl,
       },
@@ -92,6 +95,12 @@ export async function connectFigma(formData: FormData): Promise<void> {
     // The connection is saved; the user can run the baseline manually.
   }
 
+  await db.notification
+    .updateMany({
+      where: { companyId: user.companyId, kind: "integration", title: "Connect Figma", readAt: null },
+      data: { readAt: new Date() },
+    })
+    .catch(() => null);
   revalidatePath("/connections");
   revalidatePath("/settings");
   redirect(back("connected"));

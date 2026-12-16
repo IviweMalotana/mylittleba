@@ -128,6 +128,9 @@ model JiraConnection {
   email          String // Jira account email for API token auth
   apiTokenCipher String // encrypted at rest when AUTH_SECRET is set
   cloudId        String? // Atlassian cloud id, resolved after connect
+  authType       String     @default("token") // token | oauth
+  refreshTokenCipher String?
+  tokenExpiresAt DateTime?
   createdAt      DateTime    @default(now())
   updatedAt      DateTime    @updatedAt
   issues         JiraIssue[]
@@ -1214,6 +1217,9 @@ model FigmaConnection {
   companyId           String   @unique
   company             Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
   tokenCipher         String
+  authType            String   @default("token") // token | oauth
+  refreshTokenCipher  String?
+  tokenExpiresAt      DateTime?
   defaultFileKey      String?
   defaultPrototypeUrl String?
   createdAt           DateTime @default(now())

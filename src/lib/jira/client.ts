@@ -10,13 +10,18 @@
  * integration before standing up an Atlassian OAuth app.
  */
 
-import { env } from "../env";
-import { decryptSecret } from "../crypto";
+import { env, features } from "../env";
+import { decryptSecret, encryptSecret } from "../crypto";
 
 export interface JiraConnectionConfig {
   baseUrl: string; // https://acme.atlassian.net
   email: string;
   apiToken: string; // plain text, decrypted at the call site
+  authType?: string; // token (default) | oauth
+  cloudId?: string | null;
+  refreshToken?: string | null;
+  tokenExpiresAt?: Date | null;
+  companyId?: string | null;
 }
 
 export interface JiraProjectSummary {
@@ -52,31 +57,118 @@ export function openConnection(row: {
   baseUrl: string;
   email: string;
   apiTokenCipher: string;
+  authType?: string;
+  cloudId?: string | null;
+  refreshTokenCipher?: string | null;
+  tokenExpiresAt?: Date | null;
+  companyId?: string;
 }): JiraConnectionConfig {
-  const apiToken = env.AUTH_SECRET
+  const apiToken = row.apiTokenCipher.startsWith("enc:")
     ? decryptSecret(row.apiTokenCipher) ?? row.apiTokenCipher
     : row.apiTokenCipher;
-  return { baseUrl: row.baseUrl.replace(/\/$/, ""), email: row.email, apiToken };
+  const refreshToken = row.refreshTokenCipher
+    ? decryptSecret(row.refreshTokenCipher) ?? row.refreshTokenCipher
+    : null;
+  return {
+    baseUrl: row.baseUrl.replace(/\/$/, ""),
+    email: row.email,
+    apiToken,
+    authType: row.authType ?? "token",
+    cloudId: row.cloudId ?? null,
+    refreshToken,
+    tokenExpiresAt: row.tokenExpiresAt ?? null,
+    companyId: row.companyId ?? null,
+  };
+}
+
+function apiBase(cfg: JiraConnectionConfig): string {
+  if (cfg.authType === "oauth" && cfg.cloudId) {
+    return `https://api.atlassian.com/ex/jira/${cfg.cloudId}`;
+  }
+  return cfg.baseUrl;
 }
 
 function headers(cfg: JiraConnectionConfig) {
-  const basic = Buffer.from(`${cfg.email}:${cfg.apiToken}`).toString("base64");
+  const authorization =
+    cfg.authType === "oauth"
+      ? `Bearer ${cfg.apiToken}`
+      : `Basic ${Buffer.from(`${cfg.email}:${cfg.apiToken}`).toString("base64")}`;
   return {
-    Authorization: `Basic ${basic}`,
+    Authorization: authorization,
     Accept: "application/json",
     "Content-Type": "application/json",
   };
 }
 
-async function get<T>(cfg: JiraConnectionConfig, path: string): Promise<T> {
-  const res = await fetch(`${cfg.baseUrl}${path}`, {
-    method: "GET",
-    headers: headers(cfg),
+/**
+ * OAuth access tokens last an hour. Refresh just before expiry and persist the
+ * new pair back onto the company's Jira connection.
+ */
+async function freshConnection(cfg: JiraConnectionConfig): Promise<JiraConnectionConfig> {
+  if (cfg.authType !== "oauth" || !cfg.refreshToken) return cfg;
+  const expires = cfg.tokenExpiresAt ? cfg.tokenExpiresAt.getTime() : 0;
+  if (expires - Date.now() > 60_000) return cfg;
+  if (!features.jiraOAuth) return cfg;
+
+  const res = await fetch("https://auth.atlassian.com/oauth/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({
+      grant_type: "refresh_token",
+      client_id: env.JIRA_CLIENT_ID,
+      client_secret: env.JIRA_CLIENT_SECRET,
+      refresh_token: cfg.refreshToken,
+    }),
   });
   if (!res.ok) {
-    throw new Error(`Jira GET ${path} failed: ${res.status} ${await res.text()}`);
+    throw new Error(`Jira token refresh failed: ${res.status}`);
+  }
+  const tokens = (await res.json()) as {
+    access_token: string;
+    refresh_token?: string;
+    expires_in?: number;
+  };
+  const next = {
+    apiToken: tokens.access_token,
+    refreshToken: tokens.refresh_token || cfg.refreshToken,
+    tokenExpiresAt: new Date(Date.now() + (tokens.expires_in ?? 3600) * 1000),
+  };
+  if (cfg.companyId) {
+    const { db } = await import("../db");
+    await db.jiraConnection
+      .update({
+        where: { companyId: cfg.companyId },
+        data: {
+          apiTokenCipher: encryptSecret(next.apiToken),
+          refreshTokenCipher: next.refreshToken ? encryptSecret(next.refreshToken) : null,
+          tokenExpiresAt: next.tokenExpiresAt,
+        },
+      })
+      .catch(() => null);
+  }
+  return { ...cfg, ...next };
+}
+
+async function request<T>(
+  cfgIn: JiraConnectionConfig,
+  method: "GET" | "POST" | "PUT",
+  path: string,
+  body?: unknown
+): Promise<T> {
+  const cfg = await freshConnection(cfgIn);
+  const res = await fetch(`${apiBase(cfg)}${path}`, {
+    method,
+    headers: headers(cfg),
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!res.ok) {
+    throw new Error(`Jira ${method} ${path} failed: ${res.status} ${await res.text()}`);
   }
   return res.json() as Promise<T>;
+}
+
+async function get<T>(cfg: JiraConnectionConfig, path: string): Promise<T> {
+  return request<T>(cfg, "GET", path);
 }
 
 async function post<T>(
@@ -84,15 +176,7 @@ async function post<T>(
   path: string,
   body: unknown
 ): Promise<T> {
-  const res = await fetch(`${cfg.baseUrl}${path}`, {
-    method: "POST",
-    headers: headers(cfg),
-    body: JSON.stringify(body),
-  });
-  if (!res.ok) {
-    throw new Error(`Jira POST ${path} failed: ${res.status} ${await res.text()}`);
-  }
-  return res.json() as Promise<T>;
+  return request<T>(cfg, "POST", path, body);
 }
 
 /**
