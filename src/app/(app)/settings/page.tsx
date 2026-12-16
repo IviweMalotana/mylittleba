@@ -162,15 +162,17 @@ export default async function SettingsPage(
         </div>
       </section>
 
-      <RepoManager
-        repos={repos.map((repo) => ({
-          id: repo.id,
-          fullName: repo.fullName,
-          isDefault: repo.isDefault,
-        }))}
-        githubConnected={connected}
-        canManage={manage}
-      />
+      {connected && (
+        <RepoManager
+          repos={repos.map((repo) => ({
+            id: repo.id,
+            fullName: repo.fullName,
+            isDefault: repo.isDefault,
+          }))}
+          githubConnected={connected}
+          canManage={manage}
+        />
+      )}
 
       <section className="panel" id="jira">
         <div className="panel-head">
