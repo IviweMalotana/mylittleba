@@ -17,6 +17,7 @@ export function AppShell({
   user,
   companyName,
   attentionCount = 0,
+  notificationCount = 0,
   isAdmin = false,
   deletionScheduledFor = null,
   children,
@@ -24,6 +25,7 @@ export function AppShell({
   user: { name: string | null; email: string; initials: string };
   companyName: string;
   attentionCount?: number;
+  notificationCount?: number;
   isAdmin?: boolean;
   deletionScheduledFor?: Date | null;
   children: ReactNode;
@@ -82,6 +84,57 @@ export function AppShell({
           </nav>
 
           <div className="appv2-user">
+            <Link
+              href="/notifications"
+              aria-label={
+                notificationCount > 0
+                  ? `Notifications, ${notificationCount} unread`
+                  : "Notifications"
+              }
+              style={{
+                position: "relative",
+                display: "inline-flex",
+                alignItems: "center",
+                color: "#111",
+                marginRight: 4,
+              }}
+            >
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden
+              >
+                <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
+                <path d="M13.7 21a2 2 0 0 1-3.4 0" />
+              </svg>
+              {notificationCount > 0 && (
+                <span
+                  style={{
+                    position: "absolute",
+                    top: -7,
+                    right: -10,
+                    minWidth: 15,
+                    height: 15,
+                    padding: "0 4px",
+                    borderRadius: 8,
+                    background: "#111",
+                    color: "#fff",
+                    fontSize: 9,
+                    lineHeight: "15px",
+                    textAlign: "center",
+                    fontVariantNumeric: "tabular-nums",
+                  }}
+                >
+                  {notificationCount > 99 ? "99+" : notificationCount}
+                </span>
+              )}
+            </Link>
             <span className="avatar" aria-hidden>
               {user.initials}
             </span>

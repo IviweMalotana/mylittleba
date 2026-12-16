@@ -65,7 +65,11 @@ export async function GET(req: NextRequest) {
       },
     });
 
-    return NextResponse.redirect(new URL("/settings?connected=1", env.APP_URL));
+    const nextCookie = (await cookies()).get("gh_oauth_next")?.value ?? "";
+    (await cookies()).delete("gh_oauth_next");
+    const nextPath = /^\/(?!\/)/.test(nextCookie) ? nextCookie : "/settings";
+    const destination = `${nextPath}${nextPath.includes("?") ? "&" : "?"}connected=1`;
+    return NextResponse.redirect(new URL(destination, env.APP_URL));
   } catch {
     return NextResponse.redirect(new URL("/settings?error=oauth_failed", env.APP_URL));
   }

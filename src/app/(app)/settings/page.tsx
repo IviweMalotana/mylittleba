@@ -3,10 +3,11 @@ import { requireUser } from "@/lib/guards";
 import { db } from "@/lib/db";
 import { can } from "@/lib/auth";
 import { features } from "@/lib/env";
-import { ensureReposBackfilled, listCompanyRepos } from "@/lib/repos";
 import { disconnectGithub } from "@/app/actions/company";
 import { connectFigma, disconnectFigma } from "@/app/actions/figma";
-import { RepoManager } from "@/components/CompanySettingsForms";
+import { chooseWorkspaceRepo } from "@/app/actions/workspace";
+import { decryptSecret } from "@/lib/crypto";
+import { listUserRepos } from "@/lib/github";
 
 export const dynamic = "force-dynamic";
 
@@ -42,20 +43,26 @@ export default async function SettingsPage(
     where: { id: user.companyId },
   });
 
-  if (company?.githubConnected) {
-    await ensureReposBackfilled({
-      id: company.id,
-      githubDefaultRepo: company.githubDefaultRepo,
-    });
-  }
-
-  const [jira, figma, repos] = await Promise.all([
+  const [jira, figma] = await Promise.all([
     db.jiraConnection.findUnique({ where: { companyId: user.companyId } }),
     db.figmaConnection.findUnique({ where: { companyId: user.companyId } }),
-    listCompanyRepos(user.companyId),
   ]);
 
   const connected = Boolean(company?.githubConnected);
+  let repoSuggestions: string[] = [];
+  if (connected && !company?.githubDefaultRepo) {
+    try {
+      const token = decryptSecret(company?.githubAccessToken);
+      if (token) {
+        const repos = await listUserRepos(token);
+        repoSuggestions = repos
+          .map((repo) => repo.fullName)
+          .sort((a, b) => a.localeCompare(b));
+      }
+    } catch {
+      repoSuggestions = [];
+    }
+  }
   const connectedParam =
     typeof searchParams?.connected === "string" ? searchParams.connected : null;
   const errorKey =
@@ -114,10 +121,14 @@ export default async function SettingsPage(
                     <span className="mono">@{company?.githubLogin ?? "unknown"}</span>
                   </div>
                   <div className="muted small">
-                    Default repo:{" "}
-                    <span className="mono">
-                      {company?.githubDefaultRepo ?? "none selected"}
-                    </span>
+                    {company?.githubDefaultRepo ? (
+                      <>
+                        Repository:{" "}
+                        <span className="mono">{company.githubDefaultRepo}</span>
+                      </>
+                    ) : (
+                      "No repository selected"
+                    )}
                   </div>
                 </div>
               </div>
@@ -129,7 +140,7 @@ export default async function SettingsPage(
                     target="_blank"
                     rel="noreferrer"
                   >
-                    Open default repo ↗
+                    Open repository ↗
                   </a>
                 ) : null}
                 {manage && (
@@ -140,6 +151,34 @@ export default async function SettingsPage(
                   </form>
                 )}
               </div>
+              {!company?.githubDefaultRepo && repoSuggestions.length > 0 && (
+                <form
+                  action={chooseWorkspaceRepo}
+                  className="row"
+                  style={{ gap: 8, flexWrap: "wrap" }}
+                >
+                  <select
+                    name="repoFullName"
+                    required
+                    defaultValue=""
+                    aria-label="Repository"
+                    className="form-input"
+                    style={{ maxWidth: 340 }}
+                  >
+                    <option value="" disabled>
+                      Choose a repository…
+                    </option>
+                    {repoSuggestions.map((fullName) => (
+                      <option key={fullName} value={fullName}>
+                        {fullName}
+                      </option>
+                    ))}
+                  </select>
+                  <button className="btn small" type="submit">
+                    Use repository
+                  </button>
+                </form>
+              )}
             </>
           ) : (
             <div className="row" style={{ gap: 10, flexWrap: "wrap" }}>
@@ -161,18 +200,6 @@ export default async function SettingsPage(
           )}
         </div>
       </section>
-
-      {connected && (
-        <RepoManager
-          repos={repos.map((repo) => ({
-            id: repo.id,
-            fullName: repo.fullName,
-            isDefault: repo.isDefault,
-          }))}
-          githubConnected={connected}
-          canManage={manage}
-        />
-      )}
 
       <section className="panel" id="jira">
         <div className="panel-head">

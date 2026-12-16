@@ -5,6 +5,14 @@ import { statusLabel } from "@/lib/pipeline-view";
 import { can } from "@/lib/auth";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { runAgentPrompt } from "@/app/actions/prompts";
+import { startSyncStep } from "@/app/actions/workspace";
+import {
+  listWorkspaceOutputs,
+  overallProgress,
+  syncComplete,
+  SYNC_STEPS,
+  type SyncOutputView,
+} from "@/lib/sync";
 
 export const dynamic = "force-dynamic";
 
@@ -22,15 +30,14 @@ const AGENTS: {
   key: AgentKey;
   label: string;
   blurb: string;
-
   roles: string[];
   outputs: string[];
   prompt: string;
 }[] = [
   {
     key: "requirements",
-    label: "Requirements",
-    blurb: "Turns a brief or transcript into a BRD with business rules, assumptions and open questions.",
+    label: "Requirements & BRD",
+    blurb: "Turn a brief into a reviewable BRD, business rules and open questions.",
     roles: ["ba"],
     outputs: ["BRD", "business rules", "assumptions", "open questions"],
     prompt:
@@ -39,7 +46,7 @@ const AGENTS: {
   {
     key: "stories",
     label: "User stories",
-    blurb: "Breaks requirements into epics, user stories and acceptance criteria.",
+    blurb: "Break requirements into epics, user stories and acceptance criteria.",
     roles: ["product", "copy"],
     outputs: ["epics", "user stories", "acceptance criteria", "DoD"],
     prompt:
@@ -47,8 +54,8 @@ const AGENTS: {
   },
   {
     key: "uml",
-    label: "UML",
-    blurb: "Draws state, sequence, component and entity diagrams.",
+    label: "UML & diagrams",
+    blurb: "Draw state, sequence, component and entity diagrams.",
     roles: ["ba"],
     outputs: ["state machine", "sequence", "ERD", "class model", "org chart"],
     prompt:
@@ -56,8 +63,8 @@ const AGENTS: {
   },
   {
     key: "ux",
-    label: "UX design",
-    blurb: "Maps the flow, then produces wireframes and a clickable prototype.",
+    label: "UX & prototype",
+    blurb: "Map the flow, then produce wireframes and a clickable prototype.",
     roles: ["ux", "copy"],
     outputs: ["journey", "wireframe", "prototype", "copy"],
     prompt:
@@ -65,8 +72,8 @@ const AGENTS: {
   },
   {
     key: "process",
-    label: "Process map",
-    blurb: "Draws AS-IS and TO-BE processes, BPMN lanes and cross-team impact.",
+    label: "Process maps",
+    blurb: "Draw AS-IS and TO-BE processes, BPMN lanes and cross-team impact.",
     roles: ["ba", "devops"],
     outputs: ["process flow", "BPMN", "journey", "capability map", "cross-org impact"],
     prompt:
@@ -74,8 +81,8 @@ const AGENTS: {
   },
   {
     key: "technical",
-    label: "Tech spec",
-    blurb: "Turns requirements into an implementation plan with ordered steps and likely files.",
+    label: "Technical plan",
+    blurb: "Turn requirements into an implementation plan with steps and likely files.",
     roles: ["backend", "frontend", "devops"],
     outputs: ["implementation plan", "ordered steps", "likely files", "open questions"],
     prompt:
@@ -83,8 +90,8 @@ const AGENTS: {
   },
   {
     key: "testing",
-    label: "Testing",
-    blurb: "Writes the test plan; validated browser runs capture the evidence.",
+    label: "Test plan",
+    blurb: "Write the test plan; validated browser runs capture the evidence.",
     roles: ["qa"],
     outputs: ["test plan", "negative cases", "QA rules"],
     prompt:
@@ -93,7 +100,7 @@ const AGENTS: {
   {
     key: "release",
     label: "Release notes",
-    blurb: "Drafts customer, technical and internal release notes.",
+    blurb: "Draft customer, technical and internal release notes.",
     roles: ["release", "docs"],
     outputs: ["customer notes", "technical changelog", "internal notes"],
     prompt:
@@ -111,21 +118,208 @@ function timeAgo(date: Date): string {
   return `${Math.floor(hours / 24)}d ago`;
 }
 
+function formatCommit(date: string | null): string {
+  if (!date) return "";
+  return new Date(date).toLocaleString("en-GB", {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function ProgressBar({ value }: { value: number }) {
+  const pct = Math.max(0, Math.min(100, value));
+  return (
+    <div
+      role="progressbar"
+      aria-valuenow={pct}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      style={{
+        height: 5,
+        width: "100%",
+        background: "#ececec",
+        overflow: "hidden",
+      }}
+    >
+      <div
+        style={{
+          height: "100%",
+          width: `${pct}%`,
+          background: pct >= 100 ? "#111" : "#555",
+          transition: "width .4s ease",
+        }}
+      />
+    </div>
+  );
+}
+
+function SyncTask({
+  outputs,
+  canRun,
+  githubConnected,
+  githubRepo,
+}: {
+  outputs: SyncOutputView[];
+  canRun: boolean;
+  githubConnected: boolean;
+  githubRepo: string | null;
+}) {
+  if (!githubConnected) return null;
+  if (!githubRepo) {
+    return (
+      <section className="panel" style={{ marginTop: 22 }} id="sync">
+        <div className="panel-head">
+          <h2>Sync</h2>
+          <span className="badge">Step 1</span>
+        </div>
+        <div className="panel-body">
+          <p className="small muted" style={{ margin: 0 }}>
+            Choose the single repository this workspace reads from in{" "}
+            <Link href="/settings#github">Settings</Link> to start Sync.
+          </p>
+        </div>
+      </section>
+    );
+  }
+
+  const overall = overallProgress(outputs);
+  const doneCount = outputs.filter((output) => output.isDone).length;
+  const anyRunning = outputs.some((output) => output.isRunning);
+
+  return (
+    <section className="panel" style={{ marginTop: 22 }} id="sync">
+      <div className="panel-head">
+        <div>
+          <h2>Sync</h2>
+          <p className="muted small" style={{ margin: 0 }}>
+            Read <span className="mono">{githubRepo}</span> and create the starting
+            workspace outputs. Complete Sync to unlock requests and agents.
+          </p>
+        </div>
+        <span className={`badge ${syncComplete(outputs) ? "ok" : "role"}`}>
+          {doneCount}/{outputs.length} done
+        </span>
+      </div>
+      <div className="panel-body stack">
+        <div>
+          <div className="row" style={{ justifyContent: "space-between", marginBottom: 6 }}>
+            <span className="small">Overall progress</span>
+            <span className="small mono">{overall}%</span>
+          </div>
+          <ProgressBar value={overall} />
+        </div>
+
+        <ul className="knowledge-list" style={{ margin: 0 }}>
+          {outputs.map((output, index) => {
+            const previous = index > 0 ? outputs[index - 1] : null;
+            const blocked = previous ? !previous.isDone : false;
+            const canStart =
+              canRun && !output.isDone && !output.isRunning && !blocked && !anyRunning;
+            return (
+              <li key={output.kind}>
+                <div
+                  style={{
+                    display: "flex",
+                    gap: 14,
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <div style={{ flex: 1, minWidth: 220 }}>
+                    <div className="row" style={{ gap: 8, alignItems: "baseline" }}>
+                      <strong style={{ fontWeight: 500 }}>{output.label}</strong>
+                      {output.isDone && (
+                        <span className="badge ok">{output.changeLabel || "synced"}</span>
+                      )}
+                      {output.isRunning && (
+                        <span className="badge role">{output.status}</span>
+                      )}
+                      {output.status === "error" && (
+                        <span className="badge bug">error</span>
+                      )}
+                    </div>
+                    <p className="small muted" style={{ margin: "4px 0 6px" }}>
+                      {output.blurb}
+                    </p>
+                    <ProgressBar value={output.isDone ? 100 : output.progress} />
+                    {output.error && (
+                      <p className="small error-text" style={{ margin: "4px 0 0" }}>
+                        {output.error}
+                      </p>
+                    )}
+                  </div>
+                  <div style={{ flex: "0 0 auto" }}>
+                    {output.isDone ? (
+                      <Link
+                        href={`/workspace/outputs/${output.kind}`}
+                        className="btn secondary small"
+                      >
+                        View
+                      </Link>
+                    ) : output.isRunning ? (
+                      <button className="btn secondary small" type="button" disabled>
+                        Running…
+                      </button>
+                    ) : (
+                      <form action={startSyncStep}>
+                        <input type="hidden" name="kind" value={output.kind} />
+                        <button
+                          className="btn small"
+                          type="submit"
+                          disabled={!canStart}
+                          title={
+                            blocked
+                              ? `Complete ${previous?.label} first`
+                              : !canRun
+                                ? "Your role cannot run sync"
+                                : undefined
+                          }
+                        >
+                          {output.status === "error" ? "Retry" : "Start"}
+                        </button>
+                      </form>
+                    )}
+                  </div>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    </section>
+  );
+}
+
 export default async function Workspace(
   props: {
-    searchParams?: Promise<{ agent?: string }>;
+    searchParams?: Promise<{ agent?: string; sync?: string }>;
   }
 ) {
   const searchParams = await props.searchParams;
   const user = await requireUser();
   const selected = AGENTS.find((agent) => agent.key === searchParams?.agent) ?? null;
 
-  const [company, jira, runs, requests, attention, projects, promptRuns] = await Promise.all([
+  const [company, jira, figma, runs, requests, promptRuns, outputs] = await Promise.all([
     db.company.findUnique({
       where: { id: user.companyId },
-      select: { name: true, githubConnected: true },
+      select: {
+        name: true,
+        githubConnected: true,
+        githubLogin: true,
+        githubDefaultRepo: true,
+      },
     }),
-    db.jiraConnection.findUnique({ where: { companyId: user.companyId }, select: { id: true } }),
+    db.jiraConnection.findUnique({
+      where: { companyId: user.companyId },
+      select: { id: true, baseUrl: true },
+    }),
+    db.figmaConnection.findUnique({
+      where: { companyId: user.companyId },
+      select: { id: true, defaultFileKey: true },
+    }),
     db.agentRun.findMany({
       where: { request: { companyId: user.companyId } },
       orderBy: { startedAt: "desc" },
@@ -144,24 +338,8 @@ export default async function Workspace(
       where: { companyId: user.companyId },
       orderBy: { updatedAt: "desc" },
       take: 6,
-      select: {
-        id: true,
-        title: true,
-        status: true,
-        brd: { select: { id: true } },
-        prototype: { select: { id: true } },
-        diagrams: { select: { id: true } },
-        pullReq: { select: { url: true } },
-        deliveryTasks: { select: { status: true } },
-      },
+      select: { id: true, title: true, status: true, updatedAt: true },
     }),
-    db.pipelineEvent.count({
-      where: {
-        request: { companyId: user.companyId },
-        level: { in: ["warn", "error"] },
-      },
-    }),
-    db.project.count({ where: { companyId: user.companyId } }),
     db.promptRun.findMany({
       where: { companyId: user.companyId },
       orderBy: { createdAt: "desc" },
@@ -177,27 +355,33 @@ export default async function Workspace(
         request: { select: { id: true, title: true } },
       },
     }),
+    listWorkspaceOutputs(user.companyId),
   ]);
 
+  const githubConnected = Boolean(company?.githubConnected);
+  const githubRepo = company?.githubDefaultRepo ?? null;
+  const syncRequired = githubConnected && Boolean(githubRepo);
+  const syncDone = syncComplete(outputs);
+  const locked = syncRequired && !syncDone;
+  const anyRunning = outputs.some((output) => output.isRunning);
+  const prompting = promptRuns.some(
+    (run) => run.status === "queued" || run.status === "running"
+  );
   const running = runs.find((run) => run.status === "running") ?? null;
   const agentRuns = selected
-    ? runs.filter((run) => selected.roles.includes(run.role)).slice(0, 8)
-    : runs.slice(0, 6);
-  const lastRun = runs[0] ?? null;
+    ? runs.filter((run) => selected.roles.includes(run.role)).slice(0, 5)
+    : [];
   const selectedPrompts = selected
     ? promptRuns.filter((run) => selected.roles.includes(run.role))
-    : promptRuns.slice(0, 5);
-  const prompting = promptRuns.some((run) => run.status === "queued" || run.status === "running");
-
+    : [];
+  const canRun = can.runPipeline(user.role);
 
   return (
     <div className="page">
-      {prompting && <AutoRefresh />}
+      {(prompting || anyRunning) && <AutoRefresh />}
       <header className="page-head">
         <div>
-          <p className="eyebrow">
-            {company?.name ?? "Workspace"} · {projects} project{projects === 1 ? "" : "s"}
-          </p>
+          <p className="eyebrow">{company?.name ?? "Workspace"}</p>
           <h1>Workspace</h1>
         </div>
         <div className="row" style={{ gap: 8 }}>
@@ -207,222 +391,347 @@ export default async function Workspace(
         </div>
       </header>
 
-      <section className="agent-room" aria-label="Agents">
-        <div className="agent-grid">
-          <Link href="/requests/new" className="agent-launch" aria-label="Start a new request">
-            <strong>New request</strong>
-            <span className="small muted">Start from a brief or a session</span>
+      {/* Connections */}
+      <section
+        aria-label="Connected tools"
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+          gap: 12,
+          marginBottom: 26,
+        }}
+      >
+        {[
+          {
+            name: "GitHub",
+            ok: githubConnected && Boolean(githubRepo),
+            detail: githubConnected
+              ? githubRepo
+                ? `@${company?.githubLogin ?? "GitHub"} · ${githubRepo}`
+                : `@${company?.githubLogin ?? "GitHub"} · no repository chosen`
+              : "Not connected",
+            href: "/settings#github",
+          },
+          {
+            name: "Jira",
+            ok: Boolean(jira),
+            detail: jira ? jira.baseUrl.replace(/^https?:\/\//, "") : "Not connected",
+            href: "/settings#jira",
+          },
+          {
+            name: "Figma",
+            ok: Boolean(figma),
+            detail: figma ? figma.defaultFileKey : "Not connected",
+            href: "/settings#figma",
+          },
+        ].map((item) => (
+          <Link
+            key={item.name}
+            href={item.href}
+            className="panel"
+            style={{ padding: 14, textDecoration: "none", color: "inherit", borderRadius: 0 }}
+          >
+            <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
+              <strong style={{ fontWeight: 500 }}>{item.name}</strong>
+              <span className={`badge ${item.ok ? "ok" : ""}`}>
+                {item.ok ? "Connected" : "Not connected"}
+              </span>
+            </div>
+            <p className="small muted" style={{ margin: "6px 0 0", overflowWrap: "anywhere" }}>
+              {item.detail}
+            </p>
           </Link>
-          {AGENTS.map((agent) => {
-            const active = selected?.key === agent.key;
-            const busy = running ? agent.roles.includes(running.role) : false;
-            return (
-              <Link
-                key={agent.key}
-                href={active ? "/dashboard" : `/dashboard?agent=${agent.key}`}
-                className={`agent-chip${active ? " active" : ""}${busy ? " busy" : ""}`}
-                aria-label={`${agent.label}: ${agent.blurb}`}
-              >
-                <span className="agent-chip-label">{agent.label}</span>
-                <span className="agent-chip-blurb small muted">{agent.blurb}</span>
-              </Link>
-            );
-          })}
-        </div>
+        ))}
       </section>
 
-      <p className="agent-blurb small muted">
-        {selected
-          ? `${selected.label} — ${selected.blurb} Produces: ${selected.outputs.join(", ")}.`
-          : running
-            ? `${running.step || running.role} · ${timeAgo(running.startedAt)}`
-            : lastRun
-              ? `Quiet. Last run ${timeAgo(lastRun.startedAt)}.`
-              : "Start a request, or pick the specialist you need."}
-      </p>
-
-      {attention > 0 && (
-        <p className="small" style={{ textAlign: "center", marginBottom: 32 }}>
-          {attention} item{attention === 1 ? "" : "s"} need your attention ·{" "}
-          <Link href="/inbox">review</Link>
+      {searchParams?.sync && (
+        <p className="error" style={{ marginBottom: 16 }}>
+          {searchParams.sync === "required"
+            ? "Complete Sync before running agents."
+            : searchParams.sync}
         </p>
       )}
 
       <div className="agent-columns">
+        {/* Left: actions + sync */}
         <section>
           <div className="panel-head">
-            <h2>{selected ? `${selected.label} work` : "Recent runs"}</h2>
-            <span className="badge">{agentRuns.length}</span>
+            <h2>Start something</h2>
           </div>
-          {agentRuns.length === 0 ? (
-            <p className="small muted">Nothing yet for this agent.</p>
-          ) : (
-            <ul className="agent-log">
-              {agentRuns.map((run) => (
-                <li key={run.id}>
-                  <span className={`dot ${run.status}`} aria-hidden />
-                  <div>
-                    <div className="small">
-                      <Link href={`/requests/${run.request.id}`}>{run.request.title}</Link>
-                    </div>
-                    <div className="small muted">
-                      {run.step || run.role} · {timeAgo(run.startedAt)} · {run.model ?? "—"}
-                    </div>
-                  </div>
-                </li>
-              ))}
-            </ul>
+
+          {locked && (
+            <div className="notice" style={{ marginBottom: 12 }}>
+              <strong>Complete Sync first.</strong> The workspace needs its starting
+              code, design, UMLs, stories, tests and release notes from your
+              repository before requests and agents unlock.
+            </div>
           )}
 
-          {selected && (
-            <>
-              <div className="panel-head" style={{ marginTop: 24 }}>
-                <h2>Ask {selected.label}</h2>
-              </div>
-              <p className="small muted" style={{ marginTop: -4 }}>
-                This is the task for the {selected.label} agent. Edit it, attach a
-                request if it needs context, then run.
-              </p>
-              {can.runPipeline(user.role) ? (
-                <form action={runAgentPrompt} className="stack">
-                  <input type="hidden" name="role" value={selected.roles[0]} />
-                  <select name="requestId" className="form-input" defaultValue="">
-                    <option value="">No request context</option>
-                    {requests.map((request) => (
-                      <option key={request.id} value={request.id}>
-                        {request.title.slice(0, 70)}
-                      </option>
-                    ))}
-                  </select>
-                  <textarea
-                    key={selected.key}
-                    name="prompt"
-                    required
-                    defaultValue={selected.prompt}
-                    placeholder={`What should ${selected.label} do?`}
-                    style={{ minHeight: 110 }}
-                  />
-                  <div>
-                    <button className="btn small" type="submit">
-                      Run prompt
-                    </button>
-                  </div>
-                </form>
-              ) : (
-                <p className="small muted">Your role cannot run agents.</p>
-              )}
+          <div className="agent-grid">
+            {locked ? (
+              <span
+                className="agent-launch"
+                aria-disabled="true"
+                style={{ opacity: 0.55, cursor: "not-allowed" }}
+              >
+                <strong>Start a new request</strong>
+                <span className="small muted">
+                  Describe a change or bug — MyLittleBA interviews you and drafts the brief.
+                </span>
+              </span>
+            ) : (
+              <Link
+                href="/requests/new"
+                className="agent-launch"
+                aria-label="Start a new request"
+              >
+                <strong>Start a new request</strong>
+                <span className="small muted">
+                  Describe a change or bug — MyLittleBA interviews you and drafts the brief.
+                </span>
+              </Link>
+            )}
+            {AGENTS.map((agent) => {
+              const active = selected?.key === agent.key;
+              const busy = running ? agent.roles.includes(running.role) : false;
+              const className = `agent-chip${active ? " active" : ""}${busy ? " busy" : ""}`;
+              const label = (
+                <>
+                  <span className="agent-chip-label">{agent.label}</span>
+                  <span className="agent-chip-blurb small muted">{agent.blurb}</span>
+                </>
+              );
+              if (locked) {
+                return (
+                  <span
+                    key={agent.key}
+                    className={className}
+                    aria-disabled="true"
+                    style={{ opacity: 0.55, cursor: "not-allowed" }}
+                  >
+                    {label}
+                  </span>
+                );
+              }
+              return (
+                <Link
+                  key={agent.key}
+                  href={active ? "/dashboard" : `/dashboard?agent=${agent.key}`}
+                  className={className}
+                  aria-label={`${agent.label}: ${agent.blurb}`}
+                >
+                  {label}
+                </Link>
+              );
+            })}
+          </div>
 
-              <div className="panel-head" style={{ marginTop: 24 }}>
-                <h2>Prompt runs</h2>
-                <span className="badge">{selectedPrompts.length}</span>
+          {selected && !locked && (
+            <div className="panel" style={{ marginTop: 18 }}>
+              <div className="panel-head">
+                <div>
+                  <h2 style={{ margin: 0, fontSize: 16 }}>Ask {selected.label}</h2>
+                  <p className="muted small" style={{ margin: "4px 0 0" }}>
+                    Edit the task, attach a request for context, then run.
+                  </p>
+                </div>
               </div>
-              {selectedPrompts.length === 0 ? (
-                <p className="small muted">No prompt runs yet.</p>
-              ) : (
-                <ul className="agent-log">
-                  {selectedPrompts.map((run) => (
-                    <li key={run.id}>
-                      <span
-                        className={`dot ${
-                          run.status === "done" ? "done" : run.status === "error" ? "error" : "running"
-                        }`}
-                        aria-hidden
-                      />
-                      <div style={{ width: "100%" }}>
-                        <div className="small">{run.prompt.slice(0, 160)}</div>
-                        <div className="small muted">
-                          {run.status} · {timeAgo(run.createdAt)}
-                          {run.request ? ` · ${run.request.title.slice(0, 40)}` : ""}
+              <div className="panel-body stack">
+                {canRun ? (
+                  <form action={runAgentPrompt} className="stack">
+                    <input type="hidden" name="role" value={selected.roles[0]} />
+                    <select name="requestId" className="form-input" defaultValue="">
+                      <option value="">No request context</option>
+                      {requests.map((request) => (
+                        <option key={request.id} value={request.id}>
+                          {request.title.slice(0, 70)}
+                        </option>
+                      ))}
+                    </select>
+                    <textarea
+                      key={selected.key}
+                      name="prompt"
+                      required
+                      defaultValue={selected.prompt}
+                      placeholder={`What should ${selected.label} do?`}
+                      style={{ minHeight: 100 }}
+                    />
+                    <div>
+                      <button className="btn small" type="submit">
+                        Run prompt
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <p className="small muted">Your role cannot run agents.</p>
+                )}
+
+                {selectedPrompts.length > 0 && (
+                  <ul className="agent-log">
+                    {selectedPrompts.map((run) => (
+                      <li key={run.id}>
+                        <span
+                          className={`dot ${
+                            run.status === "done"
+                              ? "done"
+                              : run.status === "error"
+                                ? "error"
+                                : "running"
+                          }`}
+                          aria-hidden
+                        />
+                        <div style={{ width: "100%" }}>
+                          <div className="small">{run.prompt.slice(0, 160)}</div>
+                          <div className="small muted">
+                            {run.status} · {timeAgo(run.createdAt)}
+                          </div>
+                          {run.output && (
+                            <details>
+                              <summary className="small" style={{ cursor: "pointer" }}>
+                                Output
+                              </summary>
+                              <pre style={{ whiteSpace: "pre-wrap" }}>{run.output}</pre>
+                            </details>
+                          )}
+                          {run.error && (
+                            <p className="small" style={{ color: "var(--danger)" }}>
+                              {run.error}
+                            </p>
+                          )}
                         </div>
-                        {run.output && (
-                          <details>
-                            <summary className="small" style={{ cursor: "pointer" }}>
-                              Output
-                            </summary>
-                            <pre style={{ whiteSpace: "pre-wrap" }}>{run.output}</pre>
-                          </details>
-                        )}
-                        {run.error && <p className="small" style={{ color: "var(--danger)" }}>{run.error}</p>}
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
 
-              <div className="panel-head" style={{ marginTop: 24 }}>
-                <h2>Produces</h2>
+                {agentRuns.length > 0 && (
+                  <p className="small muted" style={{ margin: 0 }}>
+                    Recent runs:{" "}
+                    {agentRuns.map((run, index) => (
+                      <span key={run.id}>
+                        {index > 0 ? " · " : ""}
+                        <Link href={`/requests/${run.request.id}`}>
+                          {run.request.title}
+                        </Link>{" "}
+                        ({timeAgo(run.startedAt)})
+                      </span>
+                    ))}
+                  </p>
+                )}
               </div>
-              <p className="small muted">{selected.outputs.join(" · ")}</p>
-            </>
+            </div>
+          )}
+
+          <SyncTask
+            outputs={outputs}
+            canRun={canRun || can.manageCompany(user.role)}
+            githubConnected={githubConnected}
+            githubRepo={githubRepo}
+          />
+
+          {requests.length > 0 && (
+            <section style={{ marginTop: 26 }}>
+              <div className="panel-head">
+                <h2>Requests</h2>
+                <span className="badge">{requests.length}</span>
+              </div>
+              <ul className="agent-log">
+                {requests.map((request) => (
+                  <li key={request.id}>
+                    <span
+                      className={`dot ${
+                        request.status === "DONE"
+                          ? "done"
+                          : request.status === "FAILED"
+                            ? "error"
+                            : "running"
+                      }`}
+                      aria-hidden
+                    />
+                    <div>
+                      <div className="small">
+                        <Link href={`/requests/${request.id}`}>{request.title}</Link>
+                      </div>
+                      <div className="small muted">
+                        {statusLabel(request.status)} · {timeAgo(request.updatedAt)}
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
           )}
         </section>
 
+        {/* Right: persistent outputs */}
         <section>
           <div className="panel-head">
-            <h2>Deliverables</h2>
-            <span className="badge">{requests.length}</span>
+            <h2>Outputs</h2>
+            <span className="badge">{outputs.filter((output) => output.isDone).length}/6</span>
           </div>
-          <ul className="agent-log">
-            {requests.map((request) => {
-              const validated = request.deliveryTasks.filter((t) => t.status === "validated").length;
-              const marks = [
-                request.brd ? "BRD" : null,
-                request.diagrams.length > 0 ? `${request.diagrams.length} diagrams` : null,
-                request.prototype ? "prototype" : null,
-                request.deliveryTasks.length > 0 ? `${validated}/${request.deliveryTasks.length} handoffs` : null,
-                request.pullReq ? "PR" : null,
-              ].filter(Boolean);
-              return (
-                <li key={request.id}>
-                  <span
-                    className={`dot ${
-                      request.status === "DONE" ? "done" : request.status === "FAILED" ? "error" : "running"
-                    }`}
-                    aria-hidden
-                  />
-                  <div>
-                    <div className="small">
-                      <Link href={`/requests/${request.id}`}>{request.title}</Link>
-                    </div>
-                    <div className="small muted">
-                      {statusLabel(request.status)} · {marks.join(" · ") || "in intake"}
-                    </div>
+          <p className="small muted" style={{ marginTop: -4 }}>
+            Synced from your repository. Last commit and change are kept here.
+          </p>
+          <ul className="knowledge-list" style={{ margin: 0 }}>
+            {SYNC_STEPS.map((step) => {
+              const output = outputs.find((item) => item.kind === step.kind);
+              if (!output) return null;
+              const done = output.isDone;
+              const body = (
+                <div className="knowledge-main">
+                  <div className="knowledge-title">
+                    <span style={{ fontWeight: 500 }}>{step.label.replace(/^Sync /, "")}</span>
+                    {done ? (
+                      <span className="badge ok">View</span>
+                    ) : output.isRunning ? (
+                      <span className="badge role">{output.progress}%</span>
+                    ) : (
+                      <span className="badge">Not synced</span>
+                    )}
                   </div>
+                  <p className="small muted" style={{ margin: "4px 0 0" }}>
+                    {done
+                      ? `Last commit ${formatCommit(output.updatedAt)} · ${output.changeLabel || "synced"}`
+                      : output.isRunning
+                        ? `${step.label} is running…`
+                        : "Waiting for Sync"}
+                  </p>
+                </div>
+              );
+              return (
+                <li key={step.kind}>
+                  {done ? (
+                    <Link
+                      href={`/workspace/outputs/${step.kind}`}
+                      style={{ color: "inherit", textDecoration: "none", display: "block" }}
+                    >
+                      {body}
+                    </Link>
+                  ) : (
+                    body
+                  )}
                 </li>
               );
             })}
           </ul>
 
-          <div className="panel-head" style={{ marginTop: 24 }}>
+          <div className="panel-head" style={{ marginTop: 26 }}>
             <h2>Connections</h2>
+            <Link href="/settings" className="small muted">
+              manage
+            </Link>
           </div>
-          <ul className="agent-log">
-            <li>
-              <span className={`dot ${company?.githubConnected ? "on" : "off"}`} aria-hidden />
-              <div className="small">
-                GitHub · {company?.githubConnected ? "connected" : "not connected"} ·{" "}
-                <Link href="/connections">manage</Link>
-              </div>
-            </li>
-            <li>
-              <span className={`dot ${jira ? "on" : "off"}`} aria-hidden />
-              <div className="small">
-                Jira · {jira ? "connected" : "not connected"} ·{" "}
-                <Link href="/connections">manage</Link>
-              </div>
-            </li>
-            <li>
-              <span className="dot on" aria-hidden />
-              <div className="small">Free · no plan needed</div>
-            </li>
-          </ul>
+          <p className="small muted" style={{ margin: 0 }}>
+            Free · no plan needed.
+          </p>
         </section>
       </div>
 
       <footer className="agent-foot small muted">
         <Link href="/activity">Activity</Link>
         <Link href="/requests">Requests</Link>
-        <Link href="/settings">Account</Link>
+        <Link href="/notifications">Notifications</Link>
+        <Link href="/settings">Settings</Link>
         <Link href="/terms">Terms</Link>
         <Link href="/security">Security</Link>
       </footer>

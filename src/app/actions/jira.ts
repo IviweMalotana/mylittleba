@@ -68,7 +68,9 @@ export async function connectJira(formData: FormData): Promise<void> {
   }
 
   revalidatePath("/integrations");
-  redirect("/integrations");
+  const nextRaw = String(formData.get("next") ?? "");
+  const next = /^\/(?!\/)/.test(nextRaw) ? nextRaw : "/integrations";
+  redirect(next);
 }
 
 export async function disconnectJira(): Promise<void> {

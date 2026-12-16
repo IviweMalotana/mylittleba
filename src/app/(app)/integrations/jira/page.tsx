@@ -3,7 +3,11 @@ import { requireUser } from "@/lib/guards";
 import { db } from "@/lib/db";
 import { connectJira, disconnectJira } from "@/app/actions/jira";
 
-export default async function JiraConnectPage() {
+export default async function JiraConnectPage(props: {
+  searchParams?: Promise<{ next?: string }>;
+}) {
+  const searchParams = await props.searchParams;
+  const next = /^\/(?!\/)/.test(searchParams?.next ?? "") ? searchParams?.next : "";
   const user = await requireUser();
   const existing = await db.jiraConnection.findUnique({
     where: { companyId: user.companyId },
@@ -34,6 +38,7 @@ export default async function JiraConnectPage() {
       )}
 
       <form action={connectJira} className="card stack">
+        {next && <input type="hidden" name="next" value={next} />}
         <label>
           Site URL
           <input name="baseUrl" placeholder="https://acme.atlassian.net" required defaultValue={existing?.baseUrl} />

@@ -74,10 +74,23 @@ runs the agent pipeline.
   `startDeliveryBuild` mark the spec `READY_FOR_DEV` (no build, no push).
   `AgentRun` powers live activity; `CompanyAsset` is the strict UX/copy/brand
   input library.
-- The dashboard is the agent room: a radial launcher over `AgentRun` and
-  `DeliveryTask`, with deliverables and connection status underneath. The shell
-  is Home, Activity, Settings (plus Admin for platform admins). Keep it bare;
-  other surfaces stay reachable from request and settings links.
+- The dashboard is the Workspace: GitHub/Figma/Jira connection cards, the
+  "Start something" launcher, a manual six-step Sync task (`src/lib/sync.ts`,
+  jobs `sync_code`/`sync_design`/`sync_uml`/`sync_stories`/`sync_tests`/
+  `sync_release`, sequential, progress in `WorkspaceOutput`) and a right-hand
+  Outputs panel with `updatedAt` + `changeLabel`. Requests and agent prompts
+  are blocked (`syncBlockMessage`) until Sync is complete when a repo is
+  connected. Outputs open at `/workspace/outputs/[kind]`.
+- Alerts use `Notification` rows + `src/lib/notifications.ts`: the bell in
+  `AppShell` shows unread count and links to `/notifications`. Onboarding
+  (`src/app/onboarding/page.tsx`) offers optional GitHub/Jira/Figma
+  connections; skipping creates unread reminders. Sync completion and queue
+  job completion also raise notifications. A workspace has one GitHub repo,
+  one Jira site and one Figma file — Settings is the connections hub and has
+  no separate Repositories panel.
+- The shell is Home, Design, Activity, Settings (plus Admin for platform
+  admins). Keep it bare; other surfaces stay reachable from workspace,
+  request and settings links.
 - `/admin` is the platform back office (users, sign-ups, core-loop counts, system
   checks, security events and AI cost). It is gated on
   `User.isPlatformAdmin` or an email in `PLATFORM_ADMIN_EMAILS`; company roles

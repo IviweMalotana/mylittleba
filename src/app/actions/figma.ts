@@ -28,9 +28,13 @@ export async function connectFigma(formData: FormData): Promise<void> {
   const fileKey = fileKeyFrom(String(formData.get("file") ?? ""));
   const prototypeUrl = String(formData.get("prototype") ?? "").trim() || null;
   const tokenInput = String(formData.get("token") ?? "").trim();
+  const nextRaw = String(formData.get("next") ?? "");
+  const base = /^\/(?!\/)/.test(nextRaw) ? nextRaw : "/settings";
+  const back = (state: string) =>
+    `${base}${base.includes("?") ? "&" : "?"}figma=${state}`;
 
   if (!fileKey) {
-    redirect("/settings?figma=file-required");
+    redirect(back("file-required"));
   }
 
   const existing = await db.figmaConnection.findUnique({
@@ -41,11 +45,11 @@ export async function connectFigma(formData: FormData): Promise<void> {
     // Existing token with a new file: verify against the existing token.
     const { decryptSecret } = await import("@/lib/crypto");
     const stored = existing ? decryptSecret(existing.tokenCipher) : null;
-    if (!stored) redirect("/settings?figma=token-required");
+    if (!stored) redirect(back("token-required"));
     const response = await fetch(`https://api.figma.com/v1/files/${encodeURIComponent(fileKey)}`, {
       headers: { "X-Figma-Token": stored },
     });
-    if (!response.ok) redirect("/settings?figma=invalid");
+    if (!response.ok) redirect(back("invalid"));
     await db.figmaConnection.update({
       where: { companyId: user.companyId },
       data: { defaultFileKey: fileKey, defaultPrototypeUrl: prototypeUrl },
@@ -54,7 +58,7 @@ export async function connectFigma(formData: FormData): Promise<void> {
     const response = await fetch(`https://api.figma.com/v1/files/${encodeURIComponent(fileKey)}`, {
       headers: { "X-Figma-Token": token },
     });
-    if (!response.ok) redirect("/settings?figma=invalid");
+    if (!response.ok) redirect(back("invalid"));
     await db.figmaConnection.upsert({
       where: { companyId: user.companyId },
       create: {
@@ -89,7 +93,8 @@ export async function connectFigma(formData: FormData): Promise<void> {
   }
 
   revalidatePath("/connections");
-  redirect("/settings?figma=connected");
+  revalidatePath("/settings");
+  redirect(back("connected"));
 }
 
 export async function disconnectFigma(): Promise<void> {

@@ -23,6 +23,8 @@ function agentKeyForRole(role: string): string {
 export async function runAgentPrompt(formData: FormData): Promise<void> {
   const user = await requireUser();
   if (!can.runPipeline(user.role)) redirect("/dashboard");
+  const { syncBlockMessage } = await import("@/lib/sync");
+  if (await syncBlockMessage(user.companyId)) redirect("/dashboard?sync=required");
 
   const rawRole = String(formData.get("role") ?? "");
   const role = AGENT_ROLES.find((candidate) => candidate === rawRole) as

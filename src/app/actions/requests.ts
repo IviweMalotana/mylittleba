@@ -37,6 +37,9 @@ export async function createRequest(
   const user = await requireUser();
   const deletionBlock = await deletionBlockMessage(user.companyId);
   if (deletionBlock) return { error: deletionBlock };
+  const { syncBlockMessage } = await import("@/lib/sync");
+  const syncBlock = await syncBlockMessage(user.companyId);
+  if (syncBlock) return { error: syncBlock };
   const parsed = createSchema.safeParse({
     title: formData.get("title"),
     description: formData.get("description"),

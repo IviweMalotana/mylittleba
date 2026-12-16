@@ -96,6 +96,8 @@ model Company {
   baselineProfiles   BaselineProfile[]
   designVersions     DesignVersion[]
   designProposals    DesignProposal[]
+  workspaceOutputs   WorkspaceOutput[]
+  notifications      Notification[]
 }
 
 // ---------------------------------------------------------------------------
@@ -511,6 +513,46 @@ model RequestArtefact {
 
   @@unique([requestId, kind])
   @@index([requestId])
+}
+
+// Workspace-level baseline outputs produced by the Sync task on /dashboard:
+// code, design, UMLs, user stories, tests and release notes read from the repo.
+model WorkspaceOutput {
+  id          String   @id @default(cuid())
+  companyId   String
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  kind        String // code | design | uml | stories | tests | release
+  status      String   @default("idle") // idle | queued | running | done | error
+  progress    Int      @default(0)
+  summary     String   @default("")
+  content     String   @default("") // markdown
+  changeLabel String   @default("")
+  error       String?
+  model       String?
+  startedAt   DateTime?
+  finishedAt  DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([companyId, kind])
+  @@index([companyId])
+}
+
+// Bell notifications: onboarding reminders, completed sync steps, completed runs.
+model Notification {
+  id        String    @id @default(cuid())
+  companyId String
+  company   Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  userId    String?
+  kind      String    @default("info") // integration | sync | run | pipeline
+  title     String
+  body      String    @default("")
+  href      String?
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([companyId, readAt])
+  @@index([companyId, createdAt])
 }
 
 // One UAT defect. Kept separate from the UAT pack so triage has a lifecycle

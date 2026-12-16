@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { requireUser } from "@/lib/guards";
 import { db } from "@/lib/db";
 import { countAttention } from "@/lib/attention";
+import { unreadNotificationCount } from "@/lib/notifications";
 import { AppShell } from "@/components/AppShell";
 
 function initials(name: string | null, email: string): string {
@@ -13,12 +14,13 @@ function initials(name: string | null, email: string): string {
 
 export default async function AppLayout({ children }: { children: ReactNode }) {
   const user = await requireUser();
-  const [company, attentionCount] = await Promise.all([
+  const [company, attentionCount, notificationCount] = await Promise.all([
     db.company.findUnique({
       where: { id: user.companyId },
       select: { name: true, deletionScheduledFor: true, deletionRequestedAt: true },
     }),
     countAttention(user.companyId),
+    unreadNotificationCount(user.companyId),
   ]);
 
   return (
@@ -30,6 +32,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       }}
       companyName={company?.name ?? "Workspace"}
       attentionCount={attentionCount}
+      notificationCount={notificationCount}
       isAdmin={user.isPlatformAdmin}
       deletionScheduledFor={company?.deletionScheduledFor ?? null}
     >

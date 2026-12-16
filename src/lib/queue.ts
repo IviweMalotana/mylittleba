@@ -34,7 +34,13 @@ export type JobKind =
   | "design_proposal"
   | "design_refresh"
   | "validate"
-  | "prompt";
+  | "prompt"
+  | "sync_code"
+  | "sync_design"
+  | "sync_uml"
+  | "sync_stories"
+  | "sync_tests"
+  | "sync_release";
 
 const g = globalThis as unknown as { MyLittleBAWorkerStarted?: boolean };
 
@@ -193,6 +199,12 @@ async function loop(): Promise<void> {
           }
           else if (job.kind === "validate") result = await runValidationRun(job.payload ?? "");
           else if (job.kind === "prompt") result = await runPromptRun(job.payload ?? "");
+          else if (job.kind.startsWith("sync_")) {
+            const { isSyncKind, runSyncJob } = await import("./sync");
+            const kind = job.kind.slice(5);
+            if (!job.companyId) throw new Error(`${job.kind} job has no companyId`);
+            if (isSyncKind(kind)) result = await runSyncJob(job.companyId, kind);
+          }
           }
         )
       );
@@ -205,6 +217,32 @@ async function loop(): Promise<void> {
           nextAttemptAt: null, // success clears any backoff schedule
         },
       });
+      // Alert the workspace when a background run completes (sync steps raise
+      // their own notifications inside runSyncJob).
+      if (companyId && !job.kind.startsWith("sync_")) {
+        const { notifyCompany } = await import("./notifications");
+        const labels: Record<string, string> = {
+          to_approval: "BRD ready for review",
+          after_approval: "Delivery team ready for validation",
+          validate: "Validation run finished",
+          prompt: "Agent prompt completed",
+        };
+        const title = labels[job.kind];
+        if (title) {
+          const request = job.requestId
+            ? await db.request
+                .findUnique({ where: { id: job.requestId }, select: { title: true } })
+                .catch(() => null)
+            : null;
+          await notifyCompany({
+            companyId,
+            kind: job.kind === "prompt" ? "run" : "pipeline",
+            title,
+            body: request ? `${request.title} — open the request to review.` : "",
+            href: job.requestId ? `/requests/${job.requestId}` : "/dashboard",
+          });
+        }
+      }
     } catch (err) {
       const message = String(err).slice(0, 500);
       // claimNext() incremented attempts, so the persisted count is job.attempts + 1.
