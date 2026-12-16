@@ -260,6 +260,8 @@ export function RepoManager({
   const [loadingSuggestions, setLoadingSuggestions] = useState(false);
   const [suggestionError, setSuggestionError] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
+  const [showBrowser, setShowBrowser] = useState(false);
+  const [browserLoaded, setBrowserLoaded] = useState(false);
   const [removingId, setRemovingId] = useState<string | null>(null);
   const [removeError, setRemoveError] = useState<string | null>(null);
 
@@ -281,12 +283,14 @@ export function RepoManager({
     }
   }
 
-  useEffect(() => {
-    if (githubConnected && canManage) {
+  function toggleBrowser() {
+    const next = !showBrowser;
+    setShowBrowser(next);
+    if (next && !browserLoaded) {
+      setBrowserLoaded(true);
       void loadSuggestions();
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [githubConnected, canManage]);
+  }
 
   async function handleRemove(repo: RepoRow) {
     if (!window.confirm(`Remove ${repo.fullName} from this workspace?`)) return;
@@ -382,82 +386,101 @@ export function RepoManager({
 
         {canManage && githubConnected && (
           <div className="stack" style={{ gap: 8 }}>
-            <div
-              className="row"
-              style={{ justifyContent: "space-between", alignItems: "baseline" }}
-            >
-              <div>
-                <strong style={{ fontSize: 14 }}>Add from GitHub</strong>{" "}
-                <span className="small muted">
-                  {loadingSuggestions
-                    ? "loading…"
-                    : `${available.length} available`}
-                </span>
-              </div>
+            <div>
               <button
                 type="button"
                 className="btn secondary small"
-                onClick={loadSuggestions}
-                disabled={loadingSuggestions}
+                onClick={toggleBrowser}
               >
-                {loadingSuggestions ? "Refreshing…" : "Refresh"}
+                {showBrowser ? "Close GitHub repositories" : "Add from GitHub"}
               </button>
             </div>
 
-            <input
-              className="form-input"
-              placeholder="Filter repositories…"
-              value={filter}
-              onChange={(event) => setFilter(event.target.value)}
-              aria-label="Filter repositories"
-            />
-
-            {suggestionError && (
-              <p className="error-text">{suggestionError}</p>
-            )}
-
-            {loadingSuggestions && suggestions.length === 0 ? (
-              <p className="muted small" style={{ margin: 0 }}>
-                Loading your GitHub repositories…
-              </p>
-            ) : available.length === 0 ? (
-              <p className="muted small" style={{ margin: 0 }}>
-                {suggestions.length === 0
-                  ? "No repositories returned by GitHub."
-                  : "Every matching repository is already connected."}
-              </p>
-            ) : (
+            {showBrowser && (
               <div
+                className="stack"
                 style={{
-                  maxHeight: 300,
-                  overflowY: "auto",
+                  gap: 8,
+                  padding: 12,
                   border: "1px solid #e6e6e6",
-                  background: "#fff",
+                  background: "#fafafa",
                 }}
               >
-                {available.map((fullName) => (
+                <div
+                  className="row"
+                  style={{ justifyContent: "space-between", alignItems: "baseline" }}
+                >
+                  <span className="small muted">
+                    {loadingSuggestions
+                      ? "Loading…"
+                      : `${available.length} available`}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn secondary small"
+                    onClick={loadSuggestions}
+                    disabled={loadingSuggestions}
+                  >
+                    {loadingSuggestions ? "Refreshing…" : "Refresh"}
+                  </button>
+                </div>
+
+                <input
+                  className="form-input"
+                  placeholder="Filter repositories…"
+                  value={filter}
+                  onChange={(event) => setFilter(event.target.value)}
+                  aria-label="Filter repositories"
+                />
+
+                {suggestionError && (
+                  <p className="error-text">{suggestionError}</p>
+                )}
+
+                {loadingSuggestions && suggestions.length === 0 ? (
+                  <p className="muted small" style={{ margin: 0 }}>
+                    Loading your GitHub repositories…
+                  </p>
+                ) : available.length === 0 ? (
+                  <p className="muted small" style={{ margin: 0 }}>
+                    {suggestions.length === 0
+                      ? "No repositories returned by GitHub."
+                      : "Every matching repository is already connected."}
+                  </p>
+                ) : (
                   <div
-                    key={fullName}
                     style={{
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: 12,
-                      padding: "8px 12px",
-                      borderBottom: "1px solid #f0f0f0",
+                      maxHeight: 280,
+                      overflowY: "auto",
+                      border: "1px solid #e6e6e6",
+                      background: "#fff",
                     }}
                   >
-                    <span className="mono small">{fullName}</span>
-                    <form action={addRepoQuick}>
-                      <input type="hidden" name="repoFullName" value={fullName} />
-                      <SubmitButton
-                        label="Add"
-                        pendingLabel="Adding…"
-                        className="btn small"
-                      />
-                    </form>
+                    {available.map((fullName) => (
+                      <div
+                        key={fullName}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: 12,
+                          padding: "8px 12px",
+                          borderBottom: "1px solid #f0f0f0",
+                        }}
+                      >
+                        <span className="mono small">{fullName}</span>
+                        <form action={addRepoQuick}>
+                          <input type="hidden" name="repoFullName" value={fullName} />
+                          <SubmitButton
+                            label="Add"
+                            pendingLabel="Adding…"
+                            className="btn small"
+                          />
+                        </form>
+                      </div>
+                    ))}
                   </div>
-                ))}
+                )}
               </div>
             )}
           </div>
