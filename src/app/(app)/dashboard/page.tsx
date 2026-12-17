@@ -252,7 +252,15 @@ function SyncTask({
                       </p>
                     )}
                   </div>
-                  <div style={{ flex: "0 0 auto" }}>
+                  <div className="row" style={{ flex: "0 0 auto", gap: 6, alignItems: "center" }}>
+                    {output.kind !== "code" && synced && (
+                      <Link
+                        href={`/workspace/outputs/${output.kind}`}
+                        className="btn secondary small"
+                      >
+                        View
+                      </Link>
+                    )}
                     {output.isRunning ? (
                       <button className="btn secondary small" type="button" disabled>
                         Syncing...
