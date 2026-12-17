@@ -28,6 +28,7 @@
     "@prisma/client": "^5.22.0",
     "bcryptjs": "^2.4.3",
     "jose": "^5.9.6",
+    "mermaid": "^11.17.2",
     "next": "^16.5.1",
     "playwright-core": "^1.48.2",
     "react": "^19.2.0",

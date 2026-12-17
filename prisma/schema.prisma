@@ -528,7 +528,9 @@ model WorkspaceOutput {
   status      String   @default("idle") // idle | queued | running | done | error
   progress    Int      @default(0)
   summary     String   @default("")
-  content     String   @default("") // markdown
+  content     String   @default("") // markdown (or fallback text)
+  dataJson    String   @default("") // structured output: design screens/prototype, UML diagrams
+  sourceSha   String   @default("") // repo commit the output was synced from
   changeLabel String   @default("")
   error       String?
   model       String?

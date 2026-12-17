@@ -10,6 +10,7 @@ import {
   listWorkspaceOutputs,
   overallProgress,
   syncComplete,
+  currentRepoHeadSha,
   SYNC_STEPS,
   type SyncOutputView,
 } from "@/lib/sync";
@@ -160,11 +161,13 @@ function SyncTask({
   canRun,
   githubConnected,
   githubRepo,
+  headSha,
 }: {
   outputs: SyncOutputView[];
   canRun: boolean;
   githubConnected: boolean;
   githubRepo: string | null;
+  headSha: string | null;
 }) {
   if (!githubConnected) return null;
   if (!githubRepo) {
@@ -185,8 +188,14 @@ function SyncTask({
   }
 
   const overall = overallProgress(outputs);
-  const doneCount = outputs.filter((output) => output.isDone).length;
+  const doneCount = outputs.filter((output) => output.isDone || output.everDone).length;
   const anyRunning = outputs.some((output) => output.isRunning);
+  const codeOutput = outputs.find((output) => output.kind === "code");
+  const codeUpdated = Boolean(
+    codeOutput?.isDone &&
+      (!codeOutput.sourceSha ||
+        (headSha && codeOutput.sourceSha !== headSha))
+  );
 
   return (
     <section className="panel" style={{ marginTop: 22 }} id="sync">
@@ -214,9 +223,12 @@ function SyncTask({
         <ul className="knowledge-list" style={{ margin: 0 }}>
           {outputs.map((output, index) => {
             const previous = index > 0 ? outputs[index - 1] : null;
-            const blocked = previous ? !previous.isDone : false;
+            const blocked = previous ? !previous.isDone && !previous.everDone : false;
+            const isCode = output.kind === "code";
+            const staleCode = isCode && output.isDone && codeUpdated;
             const canStart =
-              canRun && !output.isDone && !output.isRunning && !blocked && !anyRunning;
+              canRun && !output.isRunning && !blocked && !anyRunning;
+            const resyncBlocked = !canRun || anyRunning || Boolean(blocked);
             return (
               <li key={output.kind}>
                 <div
@@ -231,9 +243,12 @@ function SyncTask({
                   <div style={{ flex: 1, minWidth: 220 }}>
                     <div className="row" style={{ gap: 8, alignItems: "baseline" }}>
                       <strong style={{ fontWeight: 500 }}>{output.label}</strong>
-                      {output.isDone && (
-                        <span className="badge ok">{output.changeLabel || "synced"}</span>
+                      {output.isDone && !staleCode && !isCode && (
+                        <span className="badge ok">
+                          {output.changeLabel || "synced"}
+                        </span>
                       )}
+                      {staleCode && <span className="badge role">Code updated</span>}
                       {output.isRunning && (
                         <span className="badge role">{output.status}</span>
                       )}
@@ -251,34 +266,68 @@ function SyncTask({
                       </p>
                     )}
                   </div>
-                  <div style={{ flex: "0 0 auto" }}>
-                    {output.isDone ? (
+                  <div
+                    className="row"
+                    style={{ flex: "0 0 auto", gap: 6, alignItems: "center" }}
+                  >
+                    {output.isDone && !isCode && (
                       <Link
                         href={`/workspace/outputs/${output.kind}`}
                         className="btn secondary small"
                       >
                         View
                       </Link>
-                    ) : output.isRunning ? (
+                    )}
+                    {output.isRunning ? (
                       <button className="btn secondary small" type="button" disabled>
                         Running…
                       </button>
+                    ) : output.isDone && !staleCode ? (
+                      isCode ? (
+                        <span className="badge ok">Done</span>
+                      ) : (
+                        <form action={startSyncStep}>
+                          <input type="hidden" name="kind" value={output.kind} />
+                          <button
+                            className="btn secondary small"
+                            type="submit"
+                            disabled={resyncBlocked}
+                            title={
+                              resyncBlocked
+                                ? !canRun
+                                  ? "Your role cannot run sync"
+                                  : anyRunning
+                                    ? "Wait for the running step"
+                                    : `Complete ${previous?.label} first`
+                                : `Update ${output.label.replace(/^Sync /, "")}`
+                            }
+                          >
+                            Resync
+                          </button>
+                        </form>
+                      )
                     ) : (
                       <form action={startSyncStep}>
                         <input type="hidden" name="kind" value={output.kind} />
                         <button
                           className="btn small"
                           type="submit"
-                          disabled={!canStart}
+                          disabled={staleCode ? resyncBlocked : !canStart}
                           title={
                             blocked
                               ? `Complete ${previous?.label} first`
                               : !canRun
                                 ? "Your role cannot run sync"
-                                : undefined
+                                : staleCode
+                                  ? "Code changed — re-read the repository"
+                                  : undefined
                           }
                         >
-                          {output.status === "error" ? "Retry" : "Start"}
+                          {staleCode
+                            ? "Resync"
+                            : output.status === "error"
+                              ? "Retry"
+                              : "Start"}
                         </button>
                       </form>
                     )}
@@ -360,6 +409,10 @@ export default async function Workspace(
 
   const githubConnected = Boolean(company?.githubConnected);
   const githubRepo = company?.githubDefaultRepo ?? null;
+  const headSha =
+    githubConnected && githubRepo
+      ? await currentRepoHeadSha(user.companyId).catch(() => null)
+      : null;
   const syncRequired = githubConnected && Boolean(githubRepo);
   const syncDone = syncComplete(outputs);
   const locked = syncRequired && !syncDone;
@@ -627,6 +680,7 @@ export default async function Workspace(
             canRun={canRun || can.manageCompany(user.role)}
             githubConnected={githubConnected}
             githubRepo={githubRepo}
+            headSha={headSha}
           />
 
           {requests.length > 0 && (
@@ -667,40 +721,46 @@ export default async function Workspace(
         <section>
           <div className="panel-head">
             <h2>Outputs</h2>
-            <span className="badge">{outputs.filter((output) => output.isDone).length}/6</span>
+            <span className="badge">
+              {outputs.filter((output) => output.kind !== "code" && (output.isDone || output.everDone)).length}/5
+            </span>
           </div>
           <p className="small muted" style={{ marginTop: -4 }}>
             Synced from your repository. Last commit and change are kept here.
           </p>
           <ul className="knowledge-list" style={{ margin: 0 }}>
-            {SYNC_STEPS.map((step) => {
+            {SYNC_STEPS.filter((step) => step.kind !== "code").map((step) => {
               const output = outputs.find((item) => item.kind === step.kind);
               if (!output) return null;
-              const done = output.isDone;
+              const done = output.isDone || output.everDone;
               const body = (
                 <div className="knowledge-main">
                   <div className="knowledge-title">
                     <span style={{ fontWeight: 500 }}>{step.label.replace(/^Sync /, "")}</span>
-                    {done ? (
-                      <span className="badge ok">View</span>
-                    ) : output.isRunning ? (
+                    {output.isRunning ? (
                       <span className="badge role">{output.progress}%</span>
+                    ) : output.isDone ? (
+                      <span className="badge ok">View</span>
+                    ) : done ? (
+                      <span className="badge ok">View</span>
                     ) : (
                       <span className="badge">Not synced</span>
                     )}
                   </div>
                   <p className="small muted" style={{ margin: "4px 0 0" }}>
-                    {done
-                      ? `Last commit ${formatCommit(output.updatedAt)} · ${output.changeLabel || "synced"}`
-                      : output.isRunning
-                        ? `${step.label} is running…`
-                        : "Waiting for Sync"}
+                    {output.isRunning
+                      ? `${step.label} is running…`
+                      : output.isDone
+                        ? `Last commit ${formatCommit(output.updatedAt)} · ${output.changeLabel || "synced"}`
+                        : done
+                          ? `Last commit ${formatCommit(output.updatedAt)} · ${output.changeLabel || "synced"}`
+                          : "Waiting for Sync"}
                   </p>
                 </div>
               );
               return (
                 <li key={step.kind}>
-                  {done ? (
+                  {output.isDone ? (
                     <Link
                       href={`/workspace/outputs/${step.kind}`}
                       style={{ color: "inherit", textDecoration: "none", display: "block" }}
