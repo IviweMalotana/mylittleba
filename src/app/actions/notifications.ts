@@ -17,6 +17,7 @@ export async function markNotificationRead(formData: FormData): Promise<void> {
   });
   revalidatePath("/notifications");
   revalidatePath("/dashboard");
+  revalidatePath("/", "layout");
 }
 
 /** Mark all notifications read for this workspace. */
@@ -28,6 +29,7 @@ export async function markAllNotificationsRead(): Promise<void> {
   });
   revalidatePath("/notifications");
   revalidatePath("/dashboard");
+  revalidatePath("/", "layout");
 }
 
 /**

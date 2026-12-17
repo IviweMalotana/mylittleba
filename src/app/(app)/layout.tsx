@@ -14,13 +14,29 @@ function initials(name: string | null, email: string): string {
 
 export default async function AppLayout({ children }: { children: ReactNode }) {
   const user = await requireUser();
-  const [company, attentionCount, notificationCount] = await Promise.all([
+  const [company, attentionCount, notificationCount, notifications] = await Promise.all([
     db.company.findUnique({
       where: { id: user.companyId },
       select: { name: true, deletionScheduledFor: true, deletionRequestedAt: true },
     }),
     countAttention(user.companyId),
     unreadNotificationCount(user.companyId),
+    db.notification
+      .findMany({
+        where: { companyId: user.companyId },
+        orderBy: { createdAt: "desc" },
+        take: 12,
+        select: {
+          id: true,
+          kind: true,
+          title: true,
+          body: true,
+          href: true,
+          readAt: true,
+          createdAt: true,
+        },
+      })
+      .catch(() => []),
   ]);
 
   return (
@@ -33,6 +49,15 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       companyName={company?.name ?? "Workspace"}
       attentionCount={attentionCount}
       notificationCount={notificationCount}
+      notifications={notifications.map((item) => ({
+        id: item.id,
+        kind: item.kind,
+        title: item.title,
+        body: item.body,
+        href: item.href,
+        read: Boolean(item.readAt),
+        createdAt: item.createdAt.toISOString(),
+      }))}
       isAdmin={user.isPlatformAdmin}
       deletionScheduledFor={company?.deletionScheduledFor ?? null}
     >
