@@ -486,15 +486,26 @@ export function buildWorkspacePrototype(
 <script>
   var tabs = document.querySelectorAll('.tab');
   var panels = document.querySelectorAll('.panel');
-  tabs.forEach(function (tab) {
-    tab.addEventListener('click', function () {
-      tabs.forEach(function (t) { t.classList.remove('active'); });
-      panels.forEach(function (p) { p.classList.remove('active'); });
-      tab.classList.add('active');
-      var panel = document.querySelector('[data-panel="' + tab.dataset.screen + '"]');
-      if (panel) panel.classList.add('active');
-      setState('ready');
-    });
+  function selectScreen(index) {
+    var tab = tabs[index];
+    if (!tab) return;
+    tabs.forEach(function (t) { t.classList.remove('active'); });
+    panels.forEach(function (p) { p.classList.remove('active'); });
+    tab.classList.add('active');
+    var panel = document.querySelector('[data-panel="' + tab.dataset.screen + '"]');
+    if (panel) panel.classList.add('active');
+    if (tab.scrollIntoView) tab.scrollIntoView({ block: 'nearest' });
+    var empty = document.querySelector('.panel.active #state');
+    if (empty) empty.textContent = 'Ready.';
+  }
+  tabs.forEach(function (tab, index) {
+    tab.addEventListener('click', function () { selectScreen(index); });
+  });
+  window.addEventListener('message', function (event) {
+    var data = event.data;
+    if (data && data.type === 'mlba-screen' && typeof data.index === 'number') {
+      selectScreen(data.index);
+    }
   });
   function setState(kind) {
     var el = document.querySelector('.panel.active #state');

@@ -4,6 +4,7 @@ import { requireUser } from "@/lib/guards";
 import { db } from "@/lib/db";
 import { isSyncKind, stepMeta, type WorkspaceScreen } from "@/lib/sync";
 import { UmlViewer, type UmlDiagramView } from "@/components/UmlViewer";
+import { DesignOutput } from "@/components/DesignOutput";
 import { startSyncStep } from "@/app/actions/workspace";
 
 export const dynamic = "force-dynamic";
@@ -97,118 +98,34 @@ export default async function WorkspaceOutputPage(props: {
         </div>
       ) : kind === "design" && design ? (
         <>
-          <section className="panel">
-            <div className="panel-head">
-              <div>
-                <h2 style={{ margin: 0, fontSize: 16 }}>Clickable prototype</h2>
-                <p className="muted small" style={{ margin: "4px 0 0" }}>
-                  {output.summary} · Last synced{" "}
-                  {output.updatedAt.toLocaleString("en-GB", {
-                    day: "numeric",
-                    month: "short",
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}
+          <div className="small muted" style={{ marginBottom: 12 }}>
+            {output.summary} · Last synced{" "}
+            {output.updatedAt.toLocaleString("en-GB", {
+              day: "numeric",
+              month: "short",
+              hour: "2-digit",
+              minute: "2-digit",
+            })}
+          </div>
+          {design.prototypeHtml ? (
+            <DesignOutput
+              key={output.updatedAt.toISOString()}
+              screens={design.screens}
+              components={design.components}
+              prototypeSrc={`/api/workspace/prototype?v=${encodeURIComponent(
+                output.updatedAt.toISOString()
+              )}`}
+            />
+          ) : (
+            <div className="panel">
+              <div className="panel-body">
+                <p className="small muted" style={{ margin: 0 }}>
+                  No visual prototype was stored for this design sync yet. Resync
+                  design to build the screens and clickable prototype.
                 </p>
               </div>
-              <span className="badge">{design.screens.length} screens</span>
             </div>
-            <div className="panel-body">
-              {design.prototypeHtml ? (
-                <iframe
-                  key={output.updatedAt.toISOString()}
-                  title="Clickable app prototype"
-                  src={`/api/workspace/prototype?v=${encodeURIComponent(
-                    output.updatedAt.toISOString()
-                  )}`}
-                  sandbox="allow-scripts"
-                  style={{
-                    width: "100%",
-                    height: "min(72vh, 680px)",
-                    border: "1px solid #e3e1da",
-                    borderRadius: 8,
-                    background: "#fff",
-                    display: "block",
-                  }}
-                />
-              ) : (
-                <p className="small muted" style={{ margin: 0 }}>
-                  No prototype was stored for this design sync yet. Resync design
-                  to build one.
-                </p>
-              )}
-            </div>
-          </section>
-
-          <section className="panel" style={{ marginTop: 14 }}>
-            <div className="panel-head">
-              <div>
-                <h2 style={{ margin: 0, fontSize: 16 }}>Screens</h2>
-                <p className="muted small" style={{ margin: "4px 0 0" }}>
-                  Every screen detected in the repository.
-                </p>
-              </div>
-              <span className="badge">{design.screens.length}</span>
-            </div>
-            <div className="panel-body">
-              {design.screens.length === 0 ? (
-                <p className="small muted" style={{ margin: 0 }}>
-                  No screens were detected in the repository file tree.
-                </p>
-              ) : (
-                <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "repeat(auto-fill, minmax(230px, 1fr))",
-                    gap: 10,
-                  }}
-                >
-                  {design.screens.map((screen) => (
-                    <Link
-                      key={screen.id}
-                      href={`/workspace/outputs/design#${encodeURIComponent(screen.id)}`}
-                      className="panel"
-                      style={{
-                        padding: 12,
-                        borderRadius: 8,
-                        textDecoration: "none",
-                        color: "inherit",
-                      }}
-                    >
-                      <div className="row" style={{ justifyContent: "space-between", gap: 8 }}>
-                        <strong style={{ fontWeight: 500, fontSize: 13.5 }}>
-                          {screen.name}
-                        </strong>
-                        <span className="badge">{screen.confidence}</span>
-                      </div>
-                      {screen.route && (
-                        <p className="mono small muted" style={{ margin: "5px 0 0" }}>
-                          {screen.route}
-                        </p>
-                      )}
-                      <p className="small muted" style={{ margin: "6px 0 0" }}>
-                        {screen.purpose}
-                      </p>
-                      {screen.states?.length > 0 && (
-                        <div className="row" style={{ gap: 4, flexWrap: "wrap", marginTop: 8 }}>
-                          {screen.states.map((state) => (
-                            <span key={state} className="badge">
-                              {state}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                    </Link>
-                  ))}
-                </div>
-              )}
-              {design.components.length > 0 && (
-                <p className="small muted" style={{ margin: "14px 0 0" }}>
-                  Components detected: {design.components.join(", ")}
-                </p>
-              )}
-            </div>
-          </section>
+          )}
         </>
       ) : kind === "uml" ? (
         <UmlViewer diagrams={uml} />
