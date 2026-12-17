@@ -28,6 +28,7 @@ export interface ScreenView {
   states: string[];
   confidence: string;
   content?: ScreenContent;
+  screenshot?: string;
 }
 
 function layoutFor(name: string, route: string | null): ScreenContent["layout"] {
@@ -227,6 +228,34 @@ function ScreenVisual({
   nav: string[];
   appTitle: string;
 }) {
+  if (screen.screenshot) {
+    return (
+      <div
+        style={{
+          borderRadius: large ? 10 : 7,
+          border: "1px solid #dfdcd3",
+          background: "#fff",
+          overflow: "hidden",
+          aspectRatio: "16 / 10",
+          width: "100%",
+          boxShadow: large ? "0 12px 32px rgba(0,0,0,.08)" : "0 1px 2px rgba(0,0,0,.04)",
+        }}
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={screen.screenshot}
+          alt={`${screen.name} screen`}
+          style={{
+            width: "100%",
+            height: "100%",
+            objectFit: "cover",
+            objectPosition: "top left",
+            display: "block",
+          }}
+        />
+      </div>
+    );
+  }
   const content = screen.content ?? fallbackContent(screen, appTitle);
   const layout = content.layout;
   const compact = !large;
@@ -843,7 +872,7 @@ export function DesignOutput({
                   <span style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "baseline" }}>
                     <strong style={{ fontWeight: 500, fontSize: 13 }}>{screen.name}</strong>
                     <span className="mono small muted" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                      {screen.route ?? ""}
+                      {screen.screenshot ? "live capture" : "derived preview"} · {screen.route ?? ""}
                     </span>
                   </span>
                 </button>

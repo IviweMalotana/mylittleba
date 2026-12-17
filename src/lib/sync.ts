@@ -372,6 +372,7 @@ export interface WorkspaceScreen {
   confidence: string;
   filePath?: string;
   content?: ScreenContent;
+  screenshot?: string;
 }
 
 function layoutForScreen(screen: { name: string; route: string | null }): ScreenContent["layout"] {
@@ -1412,6 +1413,27 @@ export async function runSyncJob(companyId: string, kind: SyncKind): Promise<str
         screens = enriched;
         await update({ progress: 55 });
       }
+      // If the workspace has a live app URL configured, capture real
+      // screenshots of the app's static screens for the visuals.
+      const { captureAppScreenshots } = await import("./workspace-screenshots");
+      const shots = await captureAppScreenshots(
+        companyId,
+        screens.map((screen) => screen.route ?? "").filter(Boolean)
+      ).catch(() => new Map<string, string>());
+      if (shots.size > 0) {
+        screens = screens.map((screen) =>
+          screen.route && shots.get(screen.route)
+            ? { ...screen, screenshot: shots.get(screen.route) }
+            : screen
+        );
+        await update({ progress: 70 });
+      }
+      // Put real captured screens first; dynamic routes without a live
+      // capture stay after them as derived previews.
+      screens = [
+        ...screens.filter((screen) => screen.screenshot),
+        ...screens.filter((screen) => !screen.screenshot),
+      ];
       const componentNames = fileList(snapshot.paths, /(components?|ui|widgets?)\//i, 24).map(
         (path) => titleCase(path.split("/").pop() ?? "Component")
       );
@@ -1435,7 +1457,10 @@ export async function runSyncJob(companyId: string, kind: SyncKind): Promise<str
         ...screens.slice(0, 40).map((screen) => `- **${screen.name}** ${screen.route ? `(\`${screen.route}\`)` : ""}`),
         "",
       ].join("\n");
-      summary = `${screens.length} screens · clickable prototype`;
+      summary =
+        shots.size > 0
+          ? `${screens.length} screens · ${shots.size} live captures · clickable prototype`
+          : `${screens.length} screens · clickable prototype`;
       model = "scan";
       await update({ progress: 75 });
     } else if (kind === "uml") {
