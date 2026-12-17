@@ -13,22 +13,29 @@ function parseDesign(dataJson: string): {
   screens: WorkspaceScreen[];
   prototypeHtml: string;
   components: string[];
+  appTitle: string;
 } {
   try {
     const data = JSON.parse(dataJson || "{}") as {
+      repo?: string;
       screens?: WorkspaceScreen[];
       prototypeHtml?: string;
       components?: string[];
     };
+    const repoName = (data.repo ?? "").split("/").pop() ?? "";
+    const appTitle = repoName
+      ? repoName.replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())
+      : "App";
     return {
       screens: Array.isArray(data.screens)
         ? data.screens.filter((screen) => screen && typeof screen.name === "string")
         : [],
       prototypeHtml: typeof data.prototypeHtml === "string" ? data.prototypeHtml : "",
       components: Array.isArray(data.components) ? data.components : [],
+      appTitle,
     };
   } catch {
-    return { screens: [], prototypeHtml: "", components: [] };
+    return { screens: [], prototypeHtml: "", components: [], appTitle: "App" };
   }
 }
 
@@ -112,6 +119,7 @@ export default async function WorkspaceOutputPage(props: {
               key={output.updatedAt.toISOString()}
               screens={design.screens}
               components={design.components}
+              appTitle={design.appTitle}
               prototypeSrc={`/api/workspace/prototype?v=${encodeURIComponent(
                 output.updatedAt.toISOString()
               )}`}

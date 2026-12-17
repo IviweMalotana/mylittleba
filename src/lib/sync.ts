@@ -295,6 +295,24 @@ function titleCase(raw: string): string {
     .trim();
 }
 
+export interface ScreenContent {
+  layout: "auth" | "conversation" | "settings" | "form" | "list" | "dashboard";
+  headline: string;
+  subheading: string;
+  primaryAction: string;
+  secondaryAction: string;
+  navLabel: string;
+  fields: { label: string; placeholder: string }[];
+  columns: string[];
+  rows: string[][];
+  metrics: { label: string; value: string; hint: string }[];
+  sections: { title: string; description: string; action: string }[];
+  messages: { from: "them" | "me"; text: string }[];
+  emptyText: string;
+  errorText: string;
+  successText: string;
+}
+
 export interface WorkspaceScreen {
   id: string;
   name: string;
@@ -302,10 +320,197 @@ export interface WorkspaceScreen {
   purpose: string;
   states: string[];
   confidence: string;
+  content?: ScreenContent;
+}
+
+function layoutForScreen(screen: { name: string; route: string | null }): ScreenContent["layout"] {
+  const key = `${screen.name} ${screen.route ?? ""}`.toLowerCase();
+  if (/(login|sign.?in|sign.?up|register|onboarding|auth|password)/.test(key)) return "auth";
+  if (/(conversation|chat|inbox|messages|thread)/.test(key)) return "conversation";
+  if (/(setting|account|profile|admin|preference|team|member)/.test(key)) return "settings";
+  if (/(new|create|edit|add|checkout|claim|bulk|upload|form|request)/.test(key)) return "form";
+  if (/(dashboard|home|overview|analytics|report|stats)/.test(key) || screen.route === "/") return "dashboard";
+  return "list";
+}
+
+/** Realistic words, labels and sample rows for a screen visual/prototype. */
+export function buildScreenContent(
+  screen: { name: string; route: string | null; purpose: string },
+  repo: string,
+  description?: string
+): ScreenContent {
+  const layout = layoutForScreen(screen);
+  const appTitle = titleCase(repo.split("/").pop() || repo || "App") || "App";
+  const name = screen.name || "Screen";
+  const singular = name.endsWith("s") ? name.slice(0, -1) : name;
+  const lower = name.toLowerCase();
+  const context =
+    description?.trim() ||
+    `${name} in ${appTitle} — review, update and act on the records shown here.`;
+  const genericFields = [
+    { label: `${singular} name`, placeholder: `e.g. ${singular} reference` },
+    { label: "Owner", placeholder: "Assign an owner" },
+    { label: "Status", placeholder: "Open" },
+    { label: "Notes", placeholder: `Add notes about this ${singular.toLowerCase()}…` },
+  ];
+
+  if (layout === "auth") {
+    return {
+      layout,
+      headline: name === "Login" || name === "Sign in" ? `Welcome back to ${appTitle}` : `Create your ${appTitle} account`,
+      subheading: "Enter your details to continue.",
+      primaryAction: name === "Register" || name === "Sign up" ? "Create account" : "Sign in",
+      secondaryAction: "Continue with email",
+      navLabel: name,
+      fields: [
+        { label: "Email address", placeholder: "you@example.com" },
+        { label: "Password", placeholder: "••••••••" },
+      ],
+      columns: [],
+      rows: [],
+      metrics: [],
+      sections: [],
+      messages: [],
+      emptyText: "No account found for that email address.",
+      errorText: "That email and password combination did not work. Try again.",
+      successText: "Signed in — opening your workspace.",
+    };
+  }
+
+  if (layout === "dashboard") {
+    return {
+      layout,
+      headline: name === "Home" ? `Welcome to ${appTitle}` : name,
+      subheading: context,
+      primaryAction: "New record",
+      secondaryAction: "Export report",
+      navLabel: name,
+      fields: [],
+      columns: ["Name", "Status", "Updated"],
+      rows: [
+        ["Northwind Ltd", "Active", "Today"],
+        ["Contoso Group", "In review", "Yesterday"],
+        ["Fabrikam Inc", "Pending", "3 days ago"],
+        ["Adventure Works", "Active", "5 days ago"],
+      ],
+      metrics: [
+        { label: "Total records", value: "128", hint: "+12 this week" },
+        { label: "In progress", value: "24", hint: "8 due today" },
+        { label: "Completed", value: "96", hint: "75% completion" },
+      ],
+      sections: [],
+      messages: [],
+      emptyText: "Nothing has been recorded yet. Create your first record to get started.",
+      errorText: `We could not load ${appTitle}. Check your connection and try again.`,
+      successText: "Dashboard refreshed.",
+    };
+  }
+
+  if (layout === "conversation") {
+    return {
+      layout,
+      headline: name,
+      subheading: `Recent conversations in ${appTitle}.`,
+      primaryAction: "New message",
+      secondaryAction: "Mark all read",
+      navLabel: name,
+      fields: [],
+      columns: ["Conversation", "Preview", "Updated"],
+      rows: [
+        ["Support thread", "Could you share the reference number?", "2m ago"],
+        ["Onboarding", "Thanks — that worked perfectly.", "1h ago"],
+        ["Billing question", "I need a copy of the latest invoice.", "Yesterday"],
+      ],
+      metrics: [],
+      sections: [],
+      messages: [
+        { from: "them", text: "Hi, I need help updating the details on my account." },
+        { from: "me", text: "Of course — could you share the reference number?" },
+        { from: "them", text: "It is #1042. Thanks for the quick reply." },
+      ],
+      emptyText: "No messages yet. Start a conversation to see replies here.",
+      errorText: "Messages could not be loaded. Try again in a moment.",
+      successText: "Message sent.",
+    };
+  }
+
+  if (layout === "settings") {
+    return {
+      layout,
+      headline: name,
+      subheading: `Manage ${lower} in ${appTitle}.`,
+      primaryAction: "Save changes",
+      secondaryAction: "Discard",
+      navLabel: name,
+      fields: [
+        { label: "Display name", placeholder: appTitle },
+        { label: "Email address", placeholder: "you@example.com" },
+      ],
+      columns: [],
+      rows: [],
+      metrics: [],
+      sections: [
+        { title: "Profile details", description: "How your name and contact details appear to your team.", action: "Edit" },
+        { title: "Notifications", description: "Email and in-app alerts for activity in this workspace.", action: "On" },
+        { title: "Security", description: "Password, two-factor sign-in and active sessions.", action: "Manage" },
+      ],
+      messages: [],
+      emptyText: "No settings have been configured yet.",
+      errorText: "We could not save those settings. Check the fields and try again.",
+      successText: "Settings saved.",
+    };
+  }
+
+  if (layout === "form") {
+    return {
+      layout,
+      headline: name.startsWith("New") || name.startsWith("Create") ? name : `${name} details`,
+      subheading: `Fill in the details below. Fields marked required must be completed before saving.`,
+      primaryAction: "Save",
+      secondaryAction: "Cancel",
+      navLabel: name,
+      fields: genericFields,
+      columns: [],
+      rows: [],
+      metrics: [],
+      sections: [],
+      messages: [],
+      emptyText: "Add the required details to continue.",
+      errorText: "Some required fields are missing or invalid. Review the highlighted fields.",
+      successText: `${singular} saved successfully.`,
+    };
+  }
+
+  // list
+  return {
+    layout,
+    headline: name,
+    subheading: `Browse and manage ${lower} in ${appTitle}.`,
+    primaryAction: `New ${singular.toLowerCase()}`,
+    secondaryAction: "Filter",
+    navLabel: name,
+    fields: [],
+    columns: ["Name", "Status", "Updated"],
+    rows: [
+      [`${singular} #1042`, "Active", "Today"],
+      [`${singular} #1041`, "In review", "Yesterday"],
+      [`${singular} #1040`, "Pending", "3 days ago"],
+      [`${singular} #1039`, "Completed", "Last week"],
+    ],
+    metrics: [],
+    sections: [],
+    messages: [],
+    emptyText: `No ${lower} yet. Create the first one to get started.`,
+    errorText: `We could not load ${lower}. Try again in a moment.`,
+    successText: `${singular} updated.`,
+  };
 }
 
 /** Derive a screen catalogue from the repository's route/page files. */
-export function deriveScreens(paths: string[]): WorkspaceScreen[] {
+export function deriveScreens(
+  paths: string[],
+  context?: { repo?: string; description?: string }
+): WorkspaceScreen[] {
   const excluded =
     /(^|\/)(api|components?|ui|hooks?|lib|utils?|tests?|__tests__|__mocks__|node_modules|public|styles?)\//i;
   const pageFiles = paths.filter((path) => {
@@ -377,7 +582,11 @@ export function deriveScreens(paths: string[]): WorkspaceScreen[] {
       });
     }
   }
-  return screens;
+  const repo = context?.repo ?? "App";
+  return screens.map((screen) => ({
+    ...screen,
+    content: buildScreenContent(screen, repo, context?.description),
+  }));
 }
 
 function escapeHtml(value: string): string {
@@ -389,25 +598,142 @@ function escapeHtml(value: string): string {
     .replace(/'/g, "&#39;");
 }
 
+function panelBodyFor(screen: WorkspaceScreen, content: ScreenContent): string {
+  const rows = content.rows ?? [];
+  const fields = content.fields ?? [];
+  const metrics = content.metrics ?? [];
+  const sections = content.sections ?? [];
+  const messages = content.messages ?? [];
+
+  const statusBadge = (value: string) =>
+    `<span class="pill ${/active|completed|resolved/i.test(value) ? "ok" : /review|pending|open/i.test(value) ? "warn" : ""}">${escapeHtml(value)}</span>`;
+
+  if (content.layout === "auth") {
+    return `
+      <div class="auth-wrap">
+        <div class="auth-card">
+          <p class="eyebrow">${escapeHtml(titleCase(screen.name))}</p>
+          <h2>${escapeHtml(content.headline)}</h2>
+          <p class="muted">${escapeHtml(content.subheading)}</p>
+          ${fields.map((field) => `<div class="field"><label>${escapeHtml(field.label)}</label><input placeholder="${escapeHtml(field.placeholder)}" /></div>`).join("")}
+          <div class="row">
+            <button class="primary" type="button" onclick="setState('success')">${escapeHtml(content.primaryAction)}</button>
+            <button class="ghost" type="button" onclick="setState('error')">Need help?</button>
+          </div>
+          <div class="state" id="state">${escapeHtml(content.subheading)}</div>
+        </div>
+      </div>`;
+  }
+
+  const metricsHtml = metrics.length
+    ? `<div class="metrics">${metrics.map((metric) => `<div class="card"><span class="muted small">${escapeHtml(metric.label)}</span><strong>${escapeHtml(metric.value)}</strong><span class="muted small">${escapeHtml(metric.hint)}</span></div>`).join("")}</div>`
+    : "";
+
+  const fieldsHtml = fields.length
+    ? `<div class="form-grid">${fields.map((field) => `<div class="field"><label>${escapeHtml(field.label)}</label><input placeholder="${escapeHtml(field.placeholder)}" /></div>`).join("")}</div>`
+    : "";
+
+  const sectionsHtml = sections.length
+    ? `<div class="settings-list">${sections.map((section) => `<div class="card setting-row"><div><strong>${escapeHtml(section.title)}</strong><p class="muted small">${escapeHtml(section.description)}</p></div><button class="ghost small" type="button" onclick="setState('success')">${escapeHtml(section.action)}</button></div>`).join("")}</div>`
+    : "";
+
+  const tableHtml =
+    content.layout === "list" || content.layout === "dashboard"
+      ? `<div class="table-card">
+          <div class="table-bar">
+            <input placeholder="Search ${escapeHtml(screen.name.toLowerCase())}…" />
+            <button class="ghost small" type="button" onclick="setState('loading')">Filter</button>
+          </div>
+          <div class="table-head">${content.columns.map((col) => `<span>${escapeHtml(col)}</span>`).join("")}</div>
+          ${rows
+            .map(
+              (row) =>
+                `<div class="table-row">${row
+                  .map((cell, cellIndex) =>
+                    cellIndex === 1
+                      ? `<span>${statusBadge(cell)}</span>`
+                      : `<span>${escapeHtml(cell)}</span>`
+                  )
+                  .join("")}<button class="link" type="button" onclick="setState('success')">Open</button></div>`
+            )
+            .join("")}
+        </div>`
+      : "";
+
+  const messagesHtml = messages.length
+    ? `<div class="chat">
+        ${messages
+          .map(
+            (message) =>
+              `<div class="bubble ${message.from === "me" ? "me" : ""}">${escapeHtml(message.text)}</div>`
+          )
+          .join("")}
+        <div class="table-bar"><input placeholder="Write a reply…" /><button class="primary small" type="button" onclick="setState('success')">Send</button></div>
+      </div>`
+    : "";
+
+  const genericCards =
+    !metricsHtml && !fieldsHtml && !sectionsHtml && !tableHtml && !messagesHtml
+      ? `<div class="grid"><div class="card"><h3>Main content</h3><p class="muted">${escapeHtml(screen.purpose)}</p></div></div>`
+      : "";
+
+  const showFields = fieldsHtml && content.layout === "form";
+  const hasOwnState = true;
+
+  return `
+    <div class="screen-head">
+      <div>
+        <p class="eyebrow">${escapeHtml(screen.route ?? "screen")}</p>
+        <h2>${escapeHtml(content.headline)}</h2>
+        <p class="muted">${escapeHtml(content.subheading)}</p>
+      </div>
+      <div class="row" style="margin:0">
+        <button class="primary" type="button" onclick="setState('success')">${escapeHtml(content.primaryAction)}</button>
+        <button class="ghost" type="button" onclick="setState('empty')">${escapeHtml(content.secondaryAction)}</button>
+      </div>
+    </div>
+    <div class="state" id="state">${escapeHtml(hasOwnState ? content.subheading : "")}</div>
+    ${metricsHtml}
+    ${showFields ? fieldsHtml : ""}
+    ${tableHtml}
+    ${messagesHtml}
+    ${sectionsHtml}
+    ${content.layout === "settings" && fields.length ? `<div class="card" style="margin-top:10px"><h3>Profile details</h3>${fieldsHtml}</div>` : ""}
+    ${genericCards}
+    <div class="state-controls">
+      <button class="link" type="button" onclick="setState('empty')">Preview empty state</button>
+      <span>·</span>
+      <button class="link" type="button" onclick="setState('error')">Preview error state</button>
+      <span>·</span>
+      <button class="link" type="button" onclick="setState('ready')">Reset</button>
+    </div>`;
+}
+
 /** Deterministic clickable prototype of the app with every detected screen. */
 export function buildWorkspacePrototype(
   title: string,
   description: string,
   screens: WorkspaceScreen[]
 ): string {
-  const list = screens.slice(0, 40);
-  const items = list.length
-    ? list
-    : [
-        {
-          id: "/",
-          name: "Home",
-          route: "/",
-          purpose: description || title,
-          states: ["default"],
-          confidence: "derived from code",
-        },
-      ];
+  const fallbackScreen: WorkspaceScreen = {
+    id: "/",
+    name: "Home",
+    route: "/",
+    purpose: description || title,
+    states: ["default"],
+    confidence: "derived from code",
+  };
+  const base = screens.length ? screens.slice(0, 40) : [fallbackScreen];
+  const items = base.map((screen) => ({
+    ...screen,
+    content:
+      screen.content ??
+      buildScreenContent(
+        { name: screen.name, route: screen.route, purpose: screen.purpose },
+        title,
+        description
+      ),
+  }));
   const nav = items
     .map(
       (screen, index) =>
@@ -415,26 +741,13 @@ export function buildWorkspacePrototype(
     )
     .join("");
   const panels = items
-    .map(
-      (screen, index) => `
-    <section class="panel${index === 0 ? " active" : ""}" data-panel="${index}">
-      <p class="eyebrow">${escapeHtml(screen.route ?? "screen")}</p>
-      <h2>${escapeHtml(screen.name)}</h2>
-      <p class="muted">${escapeHtml(screen.purpose || title)}</p>
-      <div class="field"><label>Search</label><input placeholder="Filter…" /></div>
-      <div class="row">
-        <button class="primary" type="button" onclick="setState('loading')">Primary action</button>
-        <button class="ghost" type="button" onclick="setState('empty')">Empty state</button>
-        <button class="ghost" type="button" onclick="setState('error')">Error state</button>
-        <button class="ghost" type="button" onclick="setState('ready')">Reset</button>
-      </div>
-      <div class="state" id="state">${escapeHtml(screen.name)} ready.</div>
-      <div class="grid">
-        <div class="card"><h3>Main content</h3><p class="muted">List, details or form area for this screen.</p></div>
-        <div class="card"><h3>States</h3><p class="muted">${escapeHtml((screen.states || ["default"]).join(" · "))}</p></div>
-      </div>
-    </section>`
-    )
+    .map((screen, index) => {
+      const content = screen.content as ScreenContent;
+      return `
+    <section class="panel${index === 0 ? " active" : ""}" data-panel="${index}" data-empty="${escapeHtml(content.emptyText)}" data-error="${escapeHtml(content.errorText)}" data-success="${escapeHtml(content.successText)}" data-ready="${escapeHtml(content.subheading)}">
+      ${panelBodyFor(screen, content)}
+    </section>`;
+    })
     .join("");
 
   return `<!doctype html>
@@ -446,32 +759,56 @@ export function buildWorkspacePrototype(
 <style>
   :root { color-scheme: light; }
   * { box-sizing: border-box; }
-  body { margin: 0; font: 14px/1.5 ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif; color: #151514; background: #f7f5f0; }
-  header { padding: 16px 22px; background: #fff; border-bottom: 1px solid #e6e4dd; display: flex; gap: 12px; align-items: baseline; }
+  body { margin: 0; font: 13.5px/1.5 ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif; color: #151514; background: #f7f5f0; }
+  header { padding: 14px 22px; background: #fff; border-bottom: 1px solid #e6e4dd; display: flex; gap: 12px; align-items: baseline; }
   header h1 { font-size: 17px; margin: 0; font-weight: 550; letter-spacing: -.02em; }
   .tag { font-size: 10px; text-transform: uppercase; letter-spacing: .12em; color: #777; border: 1px solid #ddd; padding: 2px 6px; }
-  .layout { display: flex; min-height: calc(100vh - 56px); }
-  nav { width: 210px; flex: 0 0 210px; background: #fff; border-right: 1px solid #e6e4dd; padding: 10px 8px; overflow-y: auto; max-height: calc(100vh - 56px); }
+  .layout { display: flex; min-height: calc(100vh - 52px); }
+  nav { width: 200px; flex: 0 0 200px; background: #fff; border-right: 1px solid #e6e4dd; padding: 10px 8px; overflow-y: auto; max-height: calc(100vh - 52px); }
   .tab { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 8px 10px; font: inherit; font-size: 12.5px; color: #555; cursor: pointer; border-radius: 6px; }
   .tab:hover { background: #f3f1eb; color: #111; }
   .tab.active { background: #151514; color: #fff; }
-  main { flex: 1; padding: 22px 26px; max-width: 820px; }
+  main { flex: 1; padding: 22px 26px 40px; max-width: 900px; min-width: 0; }
   .panel { display: none; }
   .panel.active { display: block; }
+  .screen-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
   .eyebrow { margin: 0; font-size: 10px; text-transform: uppercase; letter-spacing: .14em; color: #888; }
-  h2 { font-size: 24px; font-weight: 500; letter-spacing: -.04em; margin: 6px 0 6px; }
+  h2 { font-size: 24px; font-weight: 500; letter-spacing: -.04em; margin: 5px 0 4px; }
   h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .12em; color: #777; margin: 0 0 6px; }
   .muted { color: #666; }
-  .field { margin: 16px 0; display: grid; gap: 5px; max-width: 420px; }
-  label { font-size: 11px; color: #555; text-transform: uppercase; letter-spacing: .08em; }
-  input { padding: 9px 11px; border: 1px solid #d9d6ce; border-radius: 6px; font: inherit; width: 100%; background: #fff; }
-  .row { display: flex; gap: 8px; flex-wrap: wrap; margin: 14px 0; }
-  button.primary, button.ghost { font: inherit; font-size: 12.5px; padding: 8px 12px; border-radius: 999px; border: 1px solid #151514; background: #151514; color: #fff; cursor: pointer; }
+  .small { font-size: 11.5px; }
+  .field { display: grid; gap: 5px; }
+  label { font-size: 10.5px; color: #555; text-transform: uppercase; letter-spacing: .08em; }
+  input { padding: 9px 11px; border: 1px solid #d9d6ce; border-radius: 6px; font: inherit; font-size: 12.5px; width: 100%; background: #fff; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin: 14px 0; align-items: center; }
+  button.primary, button.ghost { font: inherit; font-size: 12.5px; padding: 8px 13px; border-radius: 999px; border: 1px solid #151514; background: #151514; color: #fff; cursor: pointer; }
   button.ghost { background: #fff; color: #151514; }
-  .state { border: 1px dashed #c9c6bd; border-radius: 8px; padding: 12px; color: #444; background: #fff; margin-bottom: 14px; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
+  button.small { padding: 5px 10px; font-size: 11.5px; }
+  button.link { border: 0; background: none; color: #444; font: inherit; font-size: 11.5px; text-decoration: underline; cursor: pointer; padding: 0; }
+  .state { border: 1px dashed #c9c6bd; border-radius: 8px; padding: 10px 12px; color: #444; background: #fff; margin: 12px 0; font-size: 12.5px; }
+  .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 14px 0; }
+  .metrics .card { display: flex; flex-direction: column; gap: 3px; }
+  .metrics strong { font-size: 22px; font-weight: 550; letter-spacing: -.03em; }
   .card { background: #fff; border: 1px solid #e6e4dd; border-radius: 8px; padding: 12px; }
   .card p { margin: 0; font-size: 12px; }
+  .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin: 12px 0; }
+  .table-card { background: #fff; border: 1px solid #e6e4dd; border-radius: 8px; overflow: hidden; margin: 12px 0; }
+  .table-bar { display: flex; gap: 8px; padding: 10px; border-bottom: 1px solid #eeece5; align-items: center; }
+  .table-head, .table-row { display: grid; grid-template-columns: 1.6fr 1fr 1fr auto; gap: 10px; padding: 9px 12px; align-items: center; font-size: 12.5px; }
+  .table-head { font-size: 10.5px; text-transform: uppercase; letter-spacing: .1em; color: #888; background: #faf9f6; }
+  .table-row { border-top: 1px solid #f0eee7; }
+  .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; border: 1px solid #ddd; font-size: 11px; color: #555; }
+  .pill.ok { background: #eef5ee; border-color: #cfe0cf; color: #2e5b2e; }
+  .pill.warn { background: #fbf5e8; border-color: #eadcbb; color: #7a5b16; }
+  .settings-list { display: grid; gap: 8px; margin: 12px 0; }
+  .setting-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .chat { background: #fff; border: 1px solid #e6e4dd; border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 8px; margin: 12px 0; }
+  .bubble { align-self: flex-start; max-width: 78%; background: #f0eee7; padding: 8px 11px; border-radius: 10px; font-size: 12.5px; }
+  .bubble.me { align-self: flex-end; background: #151514; color: #fff; }
+  .auth-wrap { display: grid; place-items: center; min-height: 460px; }
+  .auth-card { width: min(380px, 100%); background: #fff; border: 1px solid #e6e4dd; border-radius: 10px; padding: 22px; display: grid; gap: 8px; }
+  .auth-card .field { margin-top: 6px; }
+  .state-controls { display: flex; gap: 7px; align-items: center; margin-top: 14px; color: #aaa; font-size: 11px; }
 </style>
 </head>
 <body>
@@ -486,6 +823,7 @@ export function buildWorkspacePrototype(
 <script>
   var tabs = document.querySelectorAll('.tab');
   var panels = document.querySelectorAll('.panel');
+  function activePanel() { return document.querySelector('.panel.active'); }
   function selectScreen(index) {
     var tab = tabs[index];
     if (!tab) return;
@@ -495,8 +833,7 @@ export function buildWorkspacePrototype(
     var panel = document.querySelector('[data-panel="' + tab.dataset.screen + '"]');
     if (panel) panel.classList.add('active');
     if (tab.scrollIntoView) tab.scrollIntoView({ block: 'nearest' });
-    var empty = document.querySelector('.panel.active #state');
-    if (empty) empty.textContent = 'Ready.';
+    setState('reset');
   }
   tabs.forEach(function (tab, index) {
     tab.addEventListener('click', function () { selectScreen(index); });
@@ -508,12 +845,16 @@ export function buildWorkspacePrototype(
     }
   });
   function setState(kind) {
-    var el = document.querySelector('.panel.active #state');
+    var panel = activePanel();
+    if (!panel) return;
+    var el = panel.querySelector('#state');
     if (!el) return;
     if (kind === 'loading') el.textContent = 'Loading…';
-    else if (kind === 'empty') el.textContent = 'Nothing here yet. Add your first record.';
-    else if (kind === 'error') el.textContent = 'Something went wrong. Try again.';
-    else el.textContent = 'Ready.';
+    else if (kind === 'empty') el.textContent = panel.dataset.empty || 'Nothing here yet.';
+    else if (kind === 'error') el.textContent = panel.dataset.error || 'Something went wrong. Try again.';
+    else if (kind === 'success') el.textContent = panel.dataset.success || 'Done.';
+    else if (kind === 'reset') el.textContent = panel.dataset.ready || 'Ready.';
+    else el.textContent = panel.dataset.ready || 'Ready.';
   }
 </script>
 </body>
@@ -804,7 +1145,10 @@ export async function runSyncJob(companyId: string, kind: SyncKind): Promise<str
       model = "scan";
       await update({ progress: 75 });
     } else if (kind === "design") {
-      const screens = deriveScreens(snapshot.paths);
+      const screens = deriveScreens(snapshot.paths, {
+        repo: snapshot.repo,
+        description: snapshot.description,
+      });
       const componentNames = fileList(snapshot.paths, /(components?|ui|widgets?)\//i, 24).map(
         (path) => titleCase(path.split("/").pop() ?? "Component")
       );
