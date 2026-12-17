@@ -44,6 +44,7 @@ model Company {
   appTestEmail               String?
   appTestPasswordCipher      String?
   previewRolesCipher         String? // encrypted JSON [{role,email,password}] demo accounts
+  previewDevice              String   @default("desktop") // desktop | mobile
   // When true, a missing or failed browser verification blocks the PR. When
   // false, code-review-only acceptance is allowed but clearly labelled.
   requireBrowserVerification Boolean @default(false)

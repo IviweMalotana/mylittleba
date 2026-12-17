@@ -55,6 +55,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         ? existing?.appTestPasswordCipher ?? null
         : null;
 
+  const device = String(form.get("device") ?? "desktop") === "mobile" ? "mobile" : "desktop";
   await db.company.update({
     where: { id: user.companyId },
     data: {
@@ -63,6 +64,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       appTestEmail: appBaseUrl ? email : null,
       appTestPasswordCipher: passwordCipher,
       previewRolesCipher: roles.length > 0 ? encryptSecret(JSON.stringify(roles)) : null,
+      previewDevice: device,
     },
   });
 

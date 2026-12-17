@@ -79,9 +79,10 @@ export default async function WorkspaceOutputPage(props: {
   const user = await requireUser();
   const company = await db.company.findUnique({
     where: { id: user.companyId },
-    select: { appBaseUrl: true, previewRolesCipher: true },
+    select: { appBaseUrl: true, previewRolesCipher: true, previewDevice: true },
   });
   const previewUrl = company?.appBaseUrl ?? null;
+  const previewDevice = company?.previewDevice === "mobile" ? "mobile" : "desktop";
   let previewRoles: Array<{ role: string; email: string; password: string }> = [];
   if (company?.previewRolesCipher) {
     try {
@@ -237,20 +238,61 @@ export default async function WorkspaceOutputPage(props: {
                   </a>
                 </div>
                 <div className="panel-body">
-                  <iframe
-                    title="Live app prototype"
-                    src={previewUrl}
-                    sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals"
-                    referrerPolicy="no-referrer-when-downgrade"
-                    style={{
-                      width: "100%",
-                      height: "min(76vh, 760px)",
-                      border: "1px solid #e3e1da",
-                      borderRadius: 8,
-                      background: "#fff",
-                      display: "block",
-                    }}
-                  />
+                  {previewDevice === "mobile" ? (
+                    <div style={{ display: "grid", placeItems: "center", padding: "8px 0" }}>
+                      <div
+                        style={{
+                          width: 390,
+                          maxWidth: "100%",
+                          border: "10px solid #17191f",
+                          borderRadius: 40,
+                          background: "#17191f",
+                          padding: "10px 0 14px",
+                          boxShadow: "0 20px 45px rgba(0,0,0,.18)",
+                        }}
+                      >
+                        <div
+                          style={{
+                            width: 90,
+                            height: 18,
+                            margin: "0 auto 8px",
+                            borderRadius: 10,
+                            background: "#17191f",
+                            border: "1px solid #2a2e38",
+                          }}
+                        />
+                        <iframe
+                          title="Live app prototype"
+                          src={previewUrl}
+                          sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals"
+                          referrerPolicy="no-referrer-when-downgrade"
+                          style={{
+                            width: "100%",
+                            height: "min(70vh, 760px)",
+                            border: 0,
+                            borderRadius: 22,
+                            background: "#fff",
+                            display: "block",
+                          }}
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <iframe
+                      title="Live app prototype"
+                      src={previewUrl}
+                      sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals"
+                      referrerPolicy="no-referrer-when-downgrade"
+                      style={{
+                        width: "100%",
+                        height: "min(76vh, 760px)",
+                        border: "1px solid #e3e1da",
+                        borderRadius: 8,
+                        background: "#fff",
+                        display: "block",
+                      }}
+                    />
+                  )}
                 </div>
               </section>
               {previewRoles.length > 0 && (

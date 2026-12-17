@@ -366,6 +366,7 @@ export default async function Workspace(
         appLoginPath: true,
         appTestEmail: true,
         previewRolesCipher: true,
+        previewDevice: true,
       },
     }),
     db.jiraConnection.findUnique({
@@ -633,7 +634,11 @@ export default async function Workspace(
           <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
             <strong style={{ fontWeight: 500 }}>Live preview app</strong>
             <span className={`badge ${company?.appBaseUrl ? "ok" : ""}`}>
-              {company?.appBaseUrl ? "Configured" : "Not configured"}
+              {company?.appBaseUrl
+                ? company.previewDevice === "mobile"
+                  ? "Mobile preview"
+                  : "Configured"
+                : "Not configured"}
             </span>
           </div>
           <p className="small muted" style={{ margin: "6px 0 8px", overflowWrap: "anywhere" }}>
@@ -688,6 +693,16 @@ export default async function Workspace(
                   }
                   aria-label="Demo test account password"
                 />
+                <select
+                  className="form-input"
+                  style={{ fontSize: 12 }}
+                  name="device"
+                  defaultValue={company?.previewDevice ?? "desktop"}
+                  aria-label="Preview device profile"
+                >
+                  <option value="desktop">Desktop app (full-width preview)</option>
+                  <option value="mobile">Mobile app (phone frame preview)</option>
+                </select>
                 <textarea
                   className="form-input"
                   style={{ fontSize: 11.5, minHeight: 54 }}
