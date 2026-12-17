@@ -138,6 +138,16 @@ export default async function WorkspaceOutputPage(props: {
         </div>
         <div className="row" style={{ gap: 8, alignItems: "center", flexWrap: "wrap" }}>
           {done && <span className="badge ok">{output?.changeLabel || "synced"}</span>}
+          {done && kind === "design" && previewUrl && (
+            <a
+              href={previewUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="btn small"
+            >
+              Open live demo app ↗
+            </a>
+          )}
           {(done || output?.finishedAt) && (
             <form action="/api/workspace/sync" method="post">
               <input type="hidden" name="next" value={`/workspace/outputs/${kind}`} />
@@ -213,7 +223,8 @@ export default async function WorkspaceOutputPage(props: {
                     <h2 style={{ margin: 0, fontSize: 16 }}>Live app prototype</h2>
                     <p className="muted small" style={{ margin: "4px 0 0" }}>
                       Running copy at <span className="mono">{previewUrl}</span> — click
-                      through and test roles below.
+                      through and test roles below. If the frame stays blank the app
+                      blocks embedding; use <strong>Open in new tab</strong>.
                     </p>
                   </div>
                   <a
