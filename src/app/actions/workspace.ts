@@ -50,22 +50,15 @@ export async function chooseWorkspaceRepo(formData: FormData): Promise<void> {
       data: { githubDefaultRepo: fullName },
     });
   }
-  // Sync outputs belong to the repository they were read from. Selecting a
-  // different repository resets them so the workspace starts from fresh Sync.
-  if (company.githubDefaultRepo && company.githubDefaultRepo.toLowerCase() !== fullName.toLowerCase()) {
-    await db.workspaceOutput.updateMany({
-      where: { companyId: user.companyId },
-      data: {
-        status: "idle",
-        progress: 0,
-        summary: "",
-        content: "",
-        changeLabel: "",
-        error: null,
-        startedAt: null,
-        finishedAt: null,
-      },
-    });
+  // Sync outputs belong to the repository they were read from. Selecting any
+  // different repository (including the first one after a reconnect) resets
+  // them so the workspace must Sync from scratch.
+  if (
+    !company.githubDefaultRepo ||
+    company.githubDefaultRepo.toLowerCase() !== fullName.toLowerCase()
+  ) {
+    const { resetWorkspaceOutputs } = await import("@/lib/sync");
+    await resetWorkspaceOutputs(user.companyId);
   }
   await db.notification
     .updateMany({

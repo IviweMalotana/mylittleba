@@ -78,6 +78,29 @@ export interface SyncOutputView {
   finishedAt: string | null;
 }
 
+/**
+ * Forget every synced output. Called whenever the connected repository changes
+ * or GitHub is disconnected, so a new repo must go through Sync again.
+ */
+export async function resetWorkspaceOutputs(companyId: string): Promise<void> {
+  await db.workspaceOutput.updateMany({
+    where: { companyId },
+    data: {
+      status: "idle",
+      progress: 0,
+      summary: "",
+      content: "",
+      dataJson: "",
+      sourceSha: "",
+      changeLabel: "",
+      error: null,
+      model: null,
+      startedAt: null,
+      finishedAt: null,
+    },
+  });
+}
+
 export async function ensureWorkspaceOutputs(companyId: string): Promise<void> {
   for (const step of SYNC_STEPS) {
     await db.workspaceOutput.upsert({

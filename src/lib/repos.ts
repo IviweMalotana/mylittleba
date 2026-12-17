@@ -93,7 +93,15 @@ export async function addCompanyRepo(companyId: string, rawFullName: string): Pr
   const isDefault = count === 0;
   await db.repo.create({ data: { companyId, fullName, isDefault } });
   if (isDefault) {
+    const before = await db.company.findUnique({
+      where: { id: companyId },
+      select: { githubDefaultRepo: true },
+    });
     await db.company.update({ where: { id: companyId }, data: { githubDefaultRepo: fullName } });
+    if (before?.githubDefaultRepo?.toLowerCase() !== fullName.toLowerCase()) {
+      const { resetWorkspaceOutputs } = await import("./sync");
+      await resetWorkspaceOutputs(companyId);
+    }
   }
 }
 
@@ -101,11 +109,19 @@ export async function addCompanyRepo(companyId: string, rawFullName: string): Pr
 export async function setCompanyDefaultRepo(companyId: string, repoId: string): Promise<void> {
   const repo = await db.repo.findFirst({ where: { id: repoId, companyId } });
   if (!repo) return;
+  const before = await db.company.findUnique({
+    where: { id: companyId },
+    select: { githubDefaultRepo: true },
+  });
   await db.$transaction([
     db.repo.updateMany({ where: { companyId }, data: { isDefault: false } }),
     db.repo.update({ where: { id: repo.id }, data: { isDefault: true } }),
     db.company.update({ where: { id: companyId }, data: { githubDefaultRepo: repo.fullName } }),
   ]);
+  if (before?.githubDefaultRepo?.toLowerCase() !== repo.fullName.toLowerCase()) {
+    const { resetWorkspaceOutputs } = await import("./sync");
+    await resetWorkspaceOutputs(companyId);
+  }
 }
 
 /** Remove a connected repo; if it was the default, promote another (or clear). */
@@ -121,5 +137,7 @@ export async function removeCompanyRepo(companyId: string, repoId: string): Prom
     } else {
       await db.company.update({ where: { id: companyId }, data: { githubDefaultRepo: null } });
     }
+    const { resetWorkspaceOutputs } = await import("./sync");
+    await resetWorkspaceOutputs(companyId);
   }
 }

@@ -335,8 +335,12 @@ export async function disconnectGithub(): Promise<void> {
     where: { companyId: user.companyId },
     data: { isDefault: false },
   });
+  // Disconnecting GitHub invalidates every synced output from the old repo.
+  const { resetWorkspaceOutputs } = await import("@/lib/sync");
+  await resetWorkspaceOutputs(user.companyId);
 
   revalidatePath("/settings");
+  revalidatePath("/dashboard");
   revalidatePath("/integrations");
   revalidatePath("/requests");
 }
