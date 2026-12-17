@@ -34,7 +34,7 @@ function layoutFor(name: string, route: string | null): ScreenContent["layout"] 
   const key = `${name} ${route ?? ""}`.toLowerCase();
   if (/(login|sign.?in|sign.?up|register|onboarding|auth|password)/.test(key)) return "auth";
   if (/(conversation|chat|inbox|messages|thread)/.test(key)) return "conversation";
-  if (/(setting|account|profile|admin|preference|team|member)/.test(key)) return "settings";
+  if (/(setting|account|profile|preference|team|member)/.test(key)) return "settings";
   if (/(new|create|edit|add|checkout|claim|bulk|upload|form|request)/.test(key)) return "form";
   if (/(dashboard|home|overview|analytics|report|stats)/.test(key) || route === "/") return "dashboard";
   return "list";

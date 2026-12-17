@@ -211,6 +211,7 @@ interface RepoSnapshot {
   sha: string;
   paths: string[];
   readme: string;
+  token?: string;
 }
 
 async function githubJson<T>(token: string, path: string): Promise<T | null> {
@@ -290,8 +291,34 @@ async function readRepoSnapshot(companyId: string): Promise<{
       sha: head?.[0]?.sha ?? "",
       paths,
       readme,
+      token,
     },
   };
+}
+
+async function readRepoFile(
+  token: string,
+  repo: string,
+  path: string,
+  ref: string
+): Promise<string> {
+  try {
+    const encoded = path.split("/").map(encodeURIComponent).join("/");
+    const res = await fetch(
+      `https://api.github.com/repos/${repo}/contents/${encoded}?ref=${encodeURIComponent(ref)}`,
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: "application/vnd.github.raw+json",
+          "User-Agent": "MyLittleBA",
+        },
+      }
+    );
+    if (!res.ok) return "";
+    return (await res.text()).slice(0, 30000);
+  } catch {
+    return "";
+  }
 }
 
 /** Latest commit SHA on the connected repo's default branch, or null. */
@@ -343,6 +370,7 @@ export interface WorkspaceScreen {
   purpose: string;
   states: string[];
   confidence: string;
+  filePath?: string;
   content?: ScreenContent;
 }
 
@@ -350,7 +378,7 @@ function layoutForScreen(screen: { name: string; route: string | null }): Screen
   const key = `${screen.name} ${screen.route ?? ""}`.toLowerCase();
   if (/(login|sign.?in|sign.?up|register|onboarding|auth|password)/.test(key)) return "auth";
   if (/(conversation|chat|inbox|messages|thread)/.test(key)) return "conversation";
-  if (/(setting|account|profile|admin|preference|team|member)/.test(key)) return "settings";
+  if (/(setting|account|profile|preference|team|member)/.test(key)) return "settings";
   if (/(new|create|edit|add|checkout|claim|bulk|upload|form|request)/.test(key)) return "form";
   if (/(dashboard|home|overview|analytics|report|stats)/.test(key) || screen.route === "/") return "dashboard";
   return "list";
@@ -529,6 +557,180 @@ export function buildScreenContent(
   };
 }
 
+function jsxText(raw: string): string {
+  return raw
+    .replace(/\{[^{}]*\}/g, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&(?:nbsp|amp|lt|gt|quot|#39|#x27);/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function uniqueStrings(values: string[], max = 20): string[] {
+  const out: string[] = [];
+  for (const raw of values) {
+    const value = raw.replace(/\s+/g, " ").trim();
+    if (!value || value.length < 2 || value.length > 90) continue;
+    if (out.some((item) => item.toLowerCase() === value.toLowerCase())) continue;
+    out.push(value);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+/**
+ * Replace the placeholder words on a screen visual with real labels, headings,
+ * buttons and field hints found in the repository's page source.
+ */
+export function enrichScreenFromSource(
+  screen: WorkspaceScreen,
+  source: string,
+  repo: string,
+  description?: string
+): ScreenContent {
+  const base = buildScreenContent(screen, repo, description);
+  const src = source.trim();
+  if (!src) return base;
+
+  const headings = uniqueStrings(
+    [...src.matchAll(/<h[1-3]\b[^>]*>([\s\S]*?)<\/h[1-3]>/gi)].map((m) => jsxText(m[1]))
+  );
+  const buttons = uniqueStrings(
+    [
+      ...[...src.matchAll(/<(?:button|Button)\b[^>]*>([\s\S]*?)<\/(?:button|Button)>/gi)].map((m) =>
+        jsxText(m[1])
+      ),
+      ...[...src.matchAll(/>\s*([A-Z][A-Za-z0-9 &/+-]{2,32})\s*<\/Button>/g)].map((m) => m[1]),
+    ],
+    12
+  );
+  const placeholders = uniqueStrings(
+    [...src.matchAll(/placeholder=(?:"([^"]*)"|'([^']*)'|\{`([^`]*)`\})/gi)].map(
+      (m) => m[1] ?? m[2] ?? m[3] ?? ""
+    ),
+    10
+  );
+  const labels = uniqueStrings(
+    [...src.matchAll(/<label\b[^>]*>([\s\S]*?)<\/label>/gi)].map((m) => jsxText(m[1])),
+    10
+  );
+  const tableHeaders = uniqueStrings(
+    [...src.matchAll(/<th\b[^>]*>([\s\S]*?)<\/th>/gi)].map((m) => jsxText(m[1])),
+    6
+  );
+  const metaTitle =
+    src.match(/export\s+const\s+metadata[\s\S]{0,400}?title:\s*["'`]([^"'`]{2,70})["'`]/)?.[1] ??
+    src.match(/<title>([^<]{2,70})<\/title>/)?.[1] ??
+    "";
+  const ariaLabels = uniqueStrings(
+    [...src.matchAll(/aria-label=(?:"([^"]+)"|'([^']+)')/gi)].map((m) => m[1] ?? m[2] ?? ""),
+    8
+  );
+  const visibleTexts = uniqueStrings(
+    [...src.matchAll(/>([^<>{}]{4,140})</g)]
+      .map((m) => m[1].replace(/\s+/g, " ").trim())
+      .filter(
+        (value) =>
+          /[A-Za-z]{3}/.test(value) &&
+          !/[;={}]/.test(value) &&
+          !/^(className|aria-|data-|flex|grid|text-|btn|px-|py-|mx-|my-|w-|h-|bg-)/.test(value)
+      ),
+    30
+  );
+  const quotedLabels = uniqueStrings(
+    [...src.matchAll(/["'`]([A-Z][A-Za-z0-9 &/,-]{2,28})["'`]/g)]
+      .map((m) => m[1].trim())
+      .filter((value) => !/^(GET|POST|PUT|PATCH|DELETE|React|Next|Error)$/.test(value)),
+    20
+  );
+
+  const content: ScreenContent = { ...base };
+
+  const headline = headings[0] || metaTitle.trim();
+  if (headline && !/^dynamic id$/i.test(headline)) content.headline = headline;
+
+  const cleanHeadlineKey = content.headline.toLowerCase();
+  const actionWords = new Set(
+    [...buttons, ...labels, ...placeholders, ...ariaLabels].map((item) => item.toLowerCase())
+  );
+  const sub = visibleTexts.find((value) => {
+    const lower = value.toLowerCase();
+    return (
+      lower !== cleanHeadlineKey &&
+      !actionWords.has(lower) &&
+      !/^(sign in|log in|loading|submit|save|cancel|close|menu|search)$/.test(lower) &&
+      value.split(" ").length >= 2 &&
+      value.length >= 10 &&
+      !/^[a-z-]+$/.test(value)
+    );
+  });
+  if (sub) content.subheading = sub.slice(0, 150);
+
+  if (buttons.length > 0) {
+    content.primaryAction = buttons[0];
+    if (buttons[1]) content.secondaryAction = buttons[1];
+  } else if (headings.length > 0 && /new|create|add/i.test(headings[0])) {
+    content.primaryAction = headings[0];
+  }
+
+  if (placeholders.length > 0) {
+    content.fields = placeholders.slice(0, 6).map((placeholder, index) => ({
+      label:
+        labels[index] ??
+        ariaLabels[index] ??
+        placeholder
+          .replace(/^e\.g\.\s*/i, "")
+          .replace(/\.\.\.$/, "")
+          .slice(0, 28) ??
+        "Field",
+      placeholder,
+    }));
+  } else if (labels.length > 0) {
+    content.fields = labels.slice(0, 6).map((label) => ({
+      label,
+      placeholder: `Enter ${label.toLowerCase()}`,
+    }));
+  }
+
+  if (tableHeaders.length >= 2) {
+    content.columns = tableHeaders.slice(0, 4);
+  } else if (
+    content.layout === "list" &&
+    quotedLabels.length >= 2 &&
+    quotedLabels.some((value) => /name|email|status|date|id|type|title|role/i.test(value))
+  ) {
+    content.columns = quotedLabels.slice(0, 3);
+  }
+
+  if (content.layout === "settings" && headings.length > 1) {
+    content.sections = headings.slice(1, 4).map((title, index) => ({
+      title,
+      description:
+        visibleTexts.find((text) => text.toLowerCase() !== title.toLowerCase())?.slice(0, 90) ??
+        "Manage this setting for the workspace.",
+      action: buttons[index] || buttons[0] || "Open",
+    }));
+  } else if (
+    content.layout === "settings" &&
+    labels.length >= 2 &&
+    headings.length === 0 &&
+    placeholders.length === 0
+  ) {
+    content.sections = labels.slice(0, 3).map((title) => ({
+      title,
+      description: "Update this setting for the workspace.",
+      action: buttons[0] || "Edit",
+    }));
+  }
+
+  if (visibleTexts.length > 0) {
+    const success = visibleTexts.find((value) => /saved|success|created|updated|sent/i.test(value));
+    if (success) content.successText = success.slice(0, 100);
+  }
+
+  return content;
+}
+
 /** Derive a screen catalogue from the repository's route/page files. */
 export function deriveScreens(
   paths: string[],
@@ -571,11 +773,16 @@ export function deriveScreens(
     const last = segments[segments.length - 1];
     const parent =
       /^(page|index)\./.test(last) ? segments[segments.length - 2] : last;
-    const rawName = parent || "Home";
-    const name =
-      /^\[.+\]$/.test(rawName)
-        ? `Dynamic ${titleCase(rawName.replace(/\[|\]/g, ""))}`
-        : titleCase(rawName) || "Home";
+    let rawName = parent || "Home";
+    if (/^\[.+\]$/.test(rawName)) {
+      // Dynamic detail route: use the nearest static parent + "detail".
+      const prior = segments
+        .slice(0, /^(page|index)\./.test(last) ? -2 : -1)
+        .reverse()
+        .find((segment) => segment && !/^\(.+\)$/.test(segment) && !/^\[.+\]$/.test(segment));
+      rawName = prior ? `${prior} detail` : rawName.replace(/\[|\]/g, "");
+    }
+    const name = titleCase(rawName) || "Home";
 
     screens.push({
       id: route,
@@ -584,6 +791,7 @@ export function deriveScreens(
       purpose: `Screen from ${normalized}.`,
       states: ["default", "loading", "empty", "error"],
       confidence: "derived from code",
+      filePath: normalized,
     });
     if (screens.length >= 80) break;
   }
@@ -1168,10 +1376,42 @@ export async function runSyncJob(companyId: string, kind: SyncKind): Promise<str
       model = "scan";
       await update({ progress: 75 });
     } else if (kind === "design") {
-      const screens = deriveScreens(snapshot.paths, {
+      let screens = deriveScreens(snapshot.paths, {
         repo: snapshot.repo,
         description: snapshot.description,
       });
+      // Read the actual page files from GitHub so the visuals and prototype
+      // use the repo's real headings, button labels and field hints.
+      if (snapshot.token) {
+        const enriched: WorkspaceScreen[] = [];
+        for (let index = 0; index < screens.length; index += 6) {
+          const chunk = screens.slice(index, index + 6);
+          const results = await Promise.all(
+            chunk.map(async (screen) => {
+              if (!screen.filePath) return screen;
+              const source = await readRepoFile(
+                snapshot.token as string,
+                snapshot.repo,
+                screen.filePath,
+                snapshot.branch
+              );
+              if (!source) return screen;
+              return {
+                ...screen,
+                content: enrichScreenFromSource(
+                  screen,
+                  source,
+                  snapshot.repo,
+                  snapshot.description
+                ),
+              };
+            })
+          );
+          enriched.push(...results);
+        }
+        screens = enriched;
+        await update({ progress: 55 });
+      }
       const componentNames = fileList(snapshot.paths, /(components?|ui|widgets?)\//i, 24).map(
         (path) => titleCase(path.split("/").pop() ?? "Component")
       );
