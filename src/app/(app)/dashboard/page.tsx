@@ -227,11 +227,8 @@ function SyncTask({
           {outputs.map((output, index) => {
             const previous = index > 0 ? outputs[index - 1] : null;
             const blocked = previous ? !previous.isDone && !previous.everDone : false;
-            const isCode = output.kind === "code";
-            const staleCode = isCode && output.isDone && codeUpdated;
-            const canStart =
-              canRun && !output.isRunning && !blocked && !anyRunning;
-            const resyncBlocked = !canRun || anyRunning || Boolean(blocked);
+            const canStart = canRun && !output.isRunning && !blocked && !anyRunning;
+            const synced = output.isDone || output.everDone;
             return (
               <li key={output.kind}>
                 <div
@@ -244,93 +241,38 @@ function SyncTask({
                   }}
                 >
                   <div style={{ flex: 1, minWidth: 220 }}>
-                    <div className="row" style={{ gap: 8, alignItems: "baseline" }}>
-                      <strong style={{ fontWeight: 500 }}>{output.label}</strong>
-                      {output.isDone && !staleCode && !isCode && (
-                        <span className="badge ok">
-                          {output.changeLabel || "synced"}
-                        </span>
-                      )}
-                      {staleCode && <span className="badge role">Code updated</span>}
-                      {output.isRunning && (
-                        <span className="badge role">{output.status}</span>
-                      )}
-                      {output.status === "error" && (
-                        <span className="badge bug">error</span>
-                      )}
-                    </div>
+                    <strong style={{ fontWeight: 500 }}>{output.label}</strong>
                     <p className="small muted" style={{ margin: "4px 0 6px" }}>
                       {output.blurb}
                     </p>
-                    <ProgressBar value={output.isDone ? 100 : output.progress} />
+                    <ProgressBar value={synced ? 100 : output.progress} />
                     {output.error && (
                       <p className="small error-text" style={{ margin: "4px 0 0" }}>
                         {output.error}
                       </p>
                     )}
                   </div>
-                  <div
-                    className="row"
-                    style={{ flex: "0 0 auto", gap: 6, alignItems: "center" }}
-                  >
-                    {output.isDone && !isCode && (
-                      <Link
-                        href={`/workspace/outputs/${output.kind}`}
-                        className="btn secondary small"
-                      >
-                        View
-                      </Link>
-                    )}
+                  <div style={{ flex: "0 0 auto" }}>
                     {output.isRunning ? (
                       <button className="btn secondary small" type="button" disabled>
-                        Running…
+                        Syncing...
                       </button>
-                    ) : output.isDone && !staleCode ? (
-                      isCode ? (
-                        <span className="badge ok">Done</span>
-                      ) : (
-                        <form action="/api/workspace/sync" method="post">
-                          <input type="hidden" name="kind" value={output.kind} />
-                          <button
-                            className="btn secondary small"
-                            type="submit"
-                            disabled={resyncBlocked}
-                            title={
-                              resyncBlocked
-                                ? !canRun
-                                  ? "Your role cannot run sync"
-                                  : anyRunning
-                                    ? "Wait for the running step"
-                                    : `Complete ${previous?.label} first`
-                                : `Update ${output.label.replace(/^Sync /, "")}`
-                            }
-                          >
-                            Resync
-                          </button>
-                        </form>
-                      )
                     ) : (
                       <form action="/api/workspace/sync" method="post">
                         <input type="hidden" name="kind" value={output.kind} />
                         <button
                           className="btn small"
                           type="submit"
-                          disabled={staleCode ? resyncBlocked : !canStart}
+                          disabled={!canStart}
                           title={
                             blocked
                               ? `Complete ${previous?.label} first`
                               : !canRun
                                 ? "Your role cannot run sync"
-                                : staleCode
-                                  ? "Code changed — re-read the repository"
-                                  : undefined
+                                : undefined
                           }
                         >
-                          {staleCode
-                            ? "Resync"
-                            : output.status === "error"
-                              ? "Retry"
-                              : "Start"}
+                          {synced ? "Resync" : "Sync"}
                         </button>
                       </form>
                     )}

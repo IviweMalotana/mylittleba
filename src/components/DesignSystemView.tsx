@@ -98,15 +98,6 @@ export function DesignSystemView({ ds }: { ds: DesignSystemTokens }) {
           >
             Download HTML
           </a>
-          <a
-            href="/api/workspace/design-system"
-            target="_blank"
-            rel="noreferrer"
-            className="btn secondary small"
-            style={{ textAlign: "center" }}
-          >
-            Open standalone ↗
-          </a>
           <span className="muted small">
             Generated from {ds.source}
           </span>

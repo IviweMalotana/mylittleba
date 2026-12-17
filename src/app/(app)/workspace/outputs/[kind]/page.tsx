@@ -108,15 +108,8 @@ export default async function WorkspaceOutputPage(props: {
       previewRoles = [];
     }
   }
-  const view:
-    | "screens"
-    | "system"
-    | "live" =
-    searchParams?.view === "system"
-      ? "system"
-      : searchParams?.view === "live" && previewUrl
-        ? "live"
-        : "screens";
+  const view: "screens" | "system" =
+    searchParams?.view === "system" ? "system" : "screens";
   const meta = stepMeta(kind);
   const output = await db.workspaceOutput.findUnique({
     where: { companyId_kind: { companyId: user.companyId, kind } },
@@ -138,53 +131,41 @@ export default async function WorkspaceOutputPage(props: {
           <p className="lede">{meta.blurb}</p>
         </div>
         <div className="row" style={{ gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-          {done && <span className="badge ok">{output?.changeLabel || "synced"}</span>}
-          {done && kind === "design" && previewUrl && (
-            <a
-              href={previewUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="btn small"
-            >
-              Open live demo app ↗
-            </a>
+          {done && kind === "design" && (
+            <>
+              <Link
+                href="/workspace/outputs/design"
+                className={`btn small ${view === "screens" ? "" : "secondary"}`}
+              >
+                Prototype &amp; screens
+              </Link>
+              <Link
+                href="/workspace/outputs/design?view=system"
+                className={`btn small ${view === "system" ? "" : "secondary"}`}
+              >
+                Design system
+              </Link>
+              {previewUrl && (
+                <a
+                  href={previewUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="btn small"
+                >
+                  Live app ↗
+                </a>
+              )}
+            </>
           )}
-          {(done || output?.finishedAt) && (
-            <form action="/api/workspace/sync" method="post">
-              <input type="hidden" name="next" value={`/workspace/outputs/${kind}`} />
-              <input type="hidden" name="kind" value={kind} />
-              <button className="btn secondary small" type="submit">
-                Resync
-              </button>
-            </form>
-          )}
+          <form action="/api/workspace/sync" method="post">
+            <input type="hidden" name="next" value={`/workspace/outputs/${kind}`} />
+            <input type="hidden" name="kind" value={kind} />
+            <button className="btn secondary small" type="submit">
+              {done ? "Resync" : "Sync"}
+            </button>
+          </form>
         </div>
       </header>
-
-      {done && kind === "design" && (
-        <div className="row" style={{ gap: 8, marginBottom: 16, flexWrap: "wrap" }}>
-          <Link
-            href="/workspace/outputs/design"
-            className={`btn small ${view === "screens" ? "" : "secondary"}`}
-          >
-            Prototype &amp; screens
-          </Link>
-          <Link
-            href="/workspace/outputs/design?view=system"
-            className={`btn small ${view === "system" ? "" : "secondary"}`}
-          >
-            Design system
-          </Link>
-          {previewUrl && (
-            <Link
-              href="/workspace/outputs/design?view=live"
-              className={`btn small ${view === "live" ? "" : "secondary"}`}
-            >
-              Live app
-            </Link>
-          )}
-        </div>
-      )}
 
       {done && kind === "design" && !previewUrl && (
         <div className="notice" style={{ marginBottom: 14 }}>
@@ -216,96 +197,39 @@ export default async function WorkspaceOutputPage(props: {
               minute: "2-digit",
             })}
           </div>
-          {view === "live" && previewUrl ? (
-            <>
-              <section className="panel">
-                <div className="panel-head">
-                  <div>
-                    <h2 style={{ margin: 0, fontSize: 16 }}>Live app prototype</h2>
-                    <p className="muted small" style={{ margin: "4px 0 0" }}>
-                      Running copy at <span className="mono">{previewUrl}</span> — click
-                      through and test roles below. If the frame stays blank the app
-                      blocks embedding; use <strong>Open in new tab</strong>.
-                    </p>
-                  </div>
-                  <a
-                    href={previewUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="btn secondary small"
-                  >
-                    Open in new tab ↗
-                  </a>
-                </div>
+          {view === "system" ? (
+            design.designSystem ? (
+              <DesignSystemView ds={design.designSystem} />
+            ) : (
+              <div className="panel">
                 <div className="panel-body">
-                  {previewDevice === "mobile" ? (
-                    <div style={{ display: "grid", placeItems: "center", padding: "8px 0" }}>
-                      <div
-                        style={{
-                          width: 390,
-                          maxWidth: "100%",
-                          border: "10px solid #17191f",
-                          borderRadius: 40,
-                          background: "#17191f",
-                          padding: "10px 0 14px",
-                          boxShadow: "0 20px 45px rgba(0,0,0,.18)",
-                        }}
-                      >
-                        <div
-                          style={{
-                            width: 90,
-                            height: 18,
-                            margin: "0 auto 8px",
-                            borderRadius: 10,
-                            background: "#17191f",
-                            border: "1px solid #2a2e38",
-                          }}
-                        />
-                        <iframe
-                          title="Live app prototype"
-                          src={previewUrl}
-                          sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals"
-                          referrerPolicy="no-referrer-when-downgrade"
-                          style={{
-                            width: "100%",
-                            height: "min(70vh, 760px)",
-                            border: 0,
-                            borderRadius: 22,
-                            background: "#fff",
-                            display: "block",
-                          }}
-                        />
-                      </div>
-                    </div>
-                  ) : (
-                    <iframe
-                      title="Live app prototype"
-                      src={previewUrl}
-                      sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals"
-                      referrerPolicy="no-referrer-when-downgrade"
-                      style={{
-                        width: "100%",
-                        height: "min(76vh, 760px)",
-                        border: "1px solid #e3e1da",
-                        borderRadius: 8,
-                        background: "#fff",
-                        display: "block",
-                      }}
-                    />
-                  )}
+                  <p className="small muted" style={{ margin: 0 }}>
+                    No design system was stored for this sync yet. Resync design to
+                    extract colors, typography and components from the repo.
+                  </p>
                 </div>
-              </section>
-              {previewRoles.length > 0 && (
+              </div>
+            )
+          ) : design.prototypeHtml ? (
+            <>
+              <DesignOutput
+                key={output.updatedAt.toISOString()}
+                screens={design.screens}
+                components={design.components}
+                appTitle={design.appTitle}
+                prototypeSrc={`/api/workspace/prototype?v=${encodeURIComponent(
+                  output.updatedAt.toISOString()
+                )}`}
+              />
+              {previewUrl && previewRoles.length > 0 && (
                 <section className="panel" style={{ marginTop: 14 }}>
                   <div className="panel-head">
                     <div>
                       <h2 style={{ margin: 0, fontSize: 16 }}>Demo role accounts</h2>
                       <p className="muted small" style={{ margin: "4px 0 0" }}>
-                        Sign in as each role in the live app to check permissions and
-                        visibility.
+                        Sign in as each role in the live app to test permissions.
                       </p>
                     </div>
-                    <span className="badge">{previewRoles.length}</span>
                   </div>
                   <div className="panel-body">
                     <div style={{ overflowX: "auto" }}>
@@ -332,29 +256,6 @@ export default async function WorkspaceOutputPage(props: {
                 </section>
               )}
             </>
-          ) : view === "system" ? (
-            design.designSystem ? (
-              <DesignSystemView ds={design.designSystem} />
-            ) : (
-              <div className="panel">
-                <div className="panel-body">
-                  <p className="small muted" style={{ margin: 0 }}>
-                    No design system was stored for this sync yet. Resync design to
-                    extract colors, typography and components from the repo.
-                  </p>
-                </div>
-              </div>
-            )
-          ) : design.prototypeHtml ? (
-            <DesignOutput
-              key={output.updatedAt.toISOString()}
-              screens={design.screens}
-              components={design.components}
-              appTitle={design.appTitle}
-              prototypeSrc={`/api/workspace/prototype?v=${encodeURIComponent(
-                output.updatedAt.toISOString()
-              )}`}
-            />
           ) : (
             <div className="panel">
               <div className="panel-body">
