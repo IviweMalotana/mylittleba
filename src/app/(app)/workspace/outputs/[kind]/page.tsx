@@ -5,7 +5,6 @@ import { db } from "@/lib/db";
 import { isSyncKind, stepMeta, type WorkspaceScreen } from "@/lib/sync";
 import { UmlViewer, type UmlDiagramView } from "@/components/UmlViewer";
 import { DesignOutput } from "@/components/DesignOutput";
-import { startSyncStep } from "@/app/actions/workspace";
 
 export const dynamic = "force-dynamic";
 
@@ -84,7 +83,8 @@ export default async function WorkspaceOutputPage(props: {
         <div className="row" style={{ gap: 8, alignItems: "center", flexWrap: "wrap" }}>
           {done && <span className="badge ok">{output?.changeLabel || "synced"}</span>}
           {(done || output?.finishedAt) && (
-            <form action={startSyncStep}>
+            <form action="/api/workspace/sync" method="post">
+              <input type="hidden" name="next" value={`/workspace/outputs/${kind}`} />
               <input type="hidden" name="kind" value={kind} />
               <button className="btn secondary small" type="submit">
                 Resync

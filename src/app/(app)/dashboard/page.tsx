@@ -5,7 +5,6 @@ import { statusLabel } from "@/lib/pipeline-view";
 import { can } from "@/lib/auth";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { runAgentPrompt } from "@/app/actions/prompts";
-import { startSyncStep } from "@/app/actions/workspace";
 import {
   listWorkspaceOutputs,
   overallProgress,
@@ -286,7 +285,7 @@ function SyncTask({
                       isCode ? (
                         <span className="badge ok">Done</span>
                       ) : (
-                        <form action={startSyncStep}>
+                        <form action="/api/workspace/sync" method="post">
                           <input type="hidden" name="kind" value={output.kind} />
                           <button
                             className="btn secondary small"
@@ -307,7 +306,7 @@ function SyncTask({
                         </form>
                       )
                     ) : (
-                      <form action={startSyncStep}>
+                      <form action="/api/workspace/sync" method="post">
                         <input type="hidden" name="kind" value={output.kind} />
                         <button
                           className="btn small"
