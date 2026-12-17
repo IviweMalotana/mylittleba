@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { env } from "@/lib/env";
-import { decryptSecret } from "@/lib/crypto";
+import { getCompanyGithubToken } from "@/lib/github-token";
 import { syncRequirementIndex } from "@/lib/requirements/store";
 import { verifyGithubSignature } from "@/lib/webhook-signature";
 
@@ -171,7 +171,7 @@ async function handlePush(payload: GitHubWebhookPayload): Promise<NextResponse> 
   // company can't fail the webhook (GitHub would retry and re-sync everyone).
   const results = await Promise.all(
     matches.map(async (company): Promise<SyncResult> => {
-      const token = decryptSecret(company.githubAccessToken);
+      const token = await getCompanyGithubToken(company.id);
       if (!token) {
         console.warn(
           `[github-webhook] company ${company.id} matches ${repoFullName} but has no GitHub token`

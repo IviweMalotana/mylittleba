@@ -33,6 +33,8 @@ model Company {
   githubLogin                String?
   githubAvatarUrl            String? // the connected account's avatar, for the UI
   githubAccessToken          String? // encrypted-at-rest in production; stored plainly in dev
+  githubRefreshToken         String? // encrypted refresh token for expiring OAuth tokens
+  githubTokenExpiresAt       DateTime?
   githubDefaultRepo          String? // e.g. "acme/webapp"
   appBaseUrl                 String? // where the company's app runs; UX-check drives it
   previewUrlTemplate         String? // per-branch preview URL, e.g. "https://app-{branch}.up.railway.app"

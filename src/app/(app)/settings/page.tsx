@@ -6,7 +6,6 @@ import { features } from "@/lib/env";
 import { disconnectGithub } from "@/app/actions/company";
 import { connectFigma, disconnectFigma } from "@/app/actions/figma";
 import { chooseWorkspaceRepo } from "@/app/actions/workspace";
-import { decryptSecret } from "@/lib/crypto";
 import { listUserRepos } from "@/lib/github";
 
 export const dynamic = "force-dynamic";
@@ -54,9 +53,10 @@ export default async function SettingsPage(
 
   const connected = Boolean(company?.githubConnected);
   let repoSuggestions: string[] = [];
-  if (connected && !company?.githubDefaultRepo) {
+  if (connected) {
     try {
-      const token = decryptSecret(company?.githubAccessToken);
+      const { getCompanyGithubToken } = await import("@/lib/github-token");
+      const token = await getCompanyGithubToken(user.companyId);
       if (token) {
         const repos = await listUserRepos(token);
         repoSuggestions = repos
@@ -148,6 +148,14 @@ export default async function SettingsPage(
                   </a>
                 ) : null}
                 {manage && (
+                  <a
+                    href="/api/oauth/github/start?next=/settings"
+                    className="btn secondary small"
+                  >
+                    Reconnect GitHub
+                  </a>
+                )}
+                {manage && (
                   <form action={disconnectGithub}>
                     <button className="btn danger small" type="submit">
                       Disconnect GitHub
@@ -155,32 +163,40 @@ export default async function SettingsPage(
                   </form>
                 )}
               </div>
-              {!company?.githubDefaultRepo && repoSuggestions.length > 0 && (
+              {manage && repoSuggestions.length > 0 && (
                 <form
-                  action={chooseWorkspaceRepo}
-                  className="row"
-                  style={{ gap: 8, flexWrap: "wrap" }}
+                  action="/api/workspace/repo"
+                  method="post"
+                  className="stack"
+                  style={{ gap: 6 }}
                 >
-                  <select
-                    name="repoFullName"
-                    required
-                    defaultValue=""
-                    aria-label="Repository"
-                    className="form-input"
-                    style={{ maxWidth: 340 }}
-                  >
-                    <option value="" disabled>
-                      Choose a repository…
-                    </option>
-                    {repoSuggestions.map((fullName) => (
-                      <option key={fullName} value={fullName}>
-                        {fullName}
+                  <input type="hidden" name="next" value="/settings" />
+                  <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                    <select
+                      name="repoFullName"
+                      required
+                      defaultValue={company?.githubDefaultRepo ?? ""}
+                      aria-label="Repository"
+                      className="form-input"
+                      style={{ maxWidth: 340 }}
+                    >
+                      <option value="" disabled>
+                        Choose a repository…
                       </option>
-                    ))}
-                  </select>
-                  <button className="btn small" type="submit">
-                    Use repository
-                  </button>
+                      {repoSuggestions.map((fullName) => (
+                        <option key={fullName} value={fullName}>
+                          {fullName}
+                        </option>
+                      ))}
+                    </select>
+                    <button className="btn small" type="submit">
+                      {company?.githubDefaultRepo ? "Change repository" : "Use repository"}
+                    </button>
+                  </div>
+                  <span className="muted small">
+                    One repository per workspace. Changing it resets all Sync
+                    outputs so you can Sync the new repo.
+                  </span>
                 </form>
               )}
             </>

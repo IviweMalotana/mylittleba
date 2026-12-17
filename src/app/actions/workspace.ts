@@ -26,7 +26,8 @@ export async function chooseWorkspaceRepo(formData: FormData): Promise<void> {
     select: { githubConnected: true, githubAccessToken: true, githubDefaultRepo: true },
   });
   if (!company?.githubConnected) return;
-  const token = decryptSecret(company.githubAccessToken);
+  const { getCompanyGithubToken } = await import("@/lib/github-token");
+  const token = await getCompanyGithubToken(user.companyId);
   if (!token) return;
 
   // Never store a repository the connected GitHub account cannot see.

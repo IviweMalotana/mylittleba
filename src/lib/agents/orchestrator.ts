@@ -1,5 +1,6 @@
 import { db } from "../db";
 import { decryptSecret } from "../crypto";
+import { getCompanyGithubToken } from "../github-token";
 import {
   parseMethodologySelection,
   resolveMethodology,
@@ -88,7 +89,7 @@ export async function buildContext(request: Request): Promise<AgentContext> {
     ),
     writingStyle: resolveWritingStyle(parseWritingStyle(company?.writingStyleConfig)),
     modelRouting: company?.modelRouting ?? null,
-    githubToken: decryptSecret(company?.githubAccessToken),
+    githubToken: await getCompanyGithubToken(request.companyId),
     log: (message, data) =>
       logEvent(request.id, statusToStage(request.status), message, data),
   };

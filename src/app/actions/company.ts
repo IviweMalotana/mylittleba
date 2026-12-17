@@ -328,6 +328,8 @@ export async function disconnectGithub(): Promise<void> {
       githubLogin: null,
       githubAvatarUrl: null,
       githubAccessToken: null,
+      githubRefreshToken: null,
+      githubTokenExpiresAt: null,
       githubDefaultRepo: null,
     },
   });
@@ -440,11 +442,8 @@ export async function loadGithubRepoSuggestions(): Promise<RepoSuggestions> {
     return { repos: [], error: "Only owners and admins can browse repositories." };
   }
 
-  const company = await db.company.findUnique({
-    where: { id: user.companyId },
-    select: { githubAccessToken: true },
-  });
-  const token = decryptSecret(company?.githubAccessToken);
+  const { getCompanyGithubToken } = await import("@/lib/github-token");
+  const token = await getCompanyGithubToken(user.companyId);
   if (!token) {
     return { repos: [], error: "Connect GitHub first to load your repositories." };
   }

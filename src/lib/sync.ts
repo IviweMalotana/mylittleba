@@ -1,5 +1,5 @@
 import { db } from "./db";
-import { decryptSecret } from "./crypto";
+import { getCompanyGithubToken } from "./github-token";
 import { features } from "./env";
 import { aiReady, pickModel, runAgentText } from "./ai/providers";
 import { notifyCompany } from "./notifications";
@@ -238,7 +238,7 @@ async function readRepoSnapshot(companyId: string): Promise<{
     where: { id: companyId },
     select: { githubAccessToken: true, githubDefaultRepo: true },
   });
-  const token = decryptSecret(company?.githubAccessToken);
+  const token = await getCompanyGithubToken(companyId);
   const repo = company?.githubDefaultRepo ?? "";
   const empty: RepoSnapshot = {
     repo,

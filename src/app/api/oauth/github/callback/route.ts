@@ -39,6 +39,8 @@ export async function GET(req: NextRequest) {
     });
     const tokenJson = (await tokenRes.json()) as {
       access_token?: string;
+      refresh_token?: string;
+      expires_in?: number;
       error?: string;
     };
     if (!tokenJson.access_token) {
@@ -62,6 +64,12 @@ export async function GET(req: NextRequest) {
         githubLogin: me.login ?? null,
         githubAvatarUrl: me.avatar_url ?? null,
         githubAccessToken: encryptSecret(tokenJson.access_token), // encrypted at rest
+        githubRefreshToken: tokenJson.refresh_token
+          ? encryptSecret(tokenJson.refresh_token)
+          : null,
+        githubTokenExpiresAt: tokenJson.expires_in
+          ? new Date(Date.now() + tokenJson.expires_in * 1000)
+          : null,
       },
     });
 

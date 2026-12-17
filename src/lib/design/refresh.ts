@@ -1,5 +1,5 @@
 import { db } from "../db";
-import { decryptSecret } from "../crypto";
+import { getCompanyGithubToken } from "../github-token";
 import { scanRepoBaseline } from "../knowledge/scanner";
 import { recordDesignVersion } from "./graph";
 import { releaseDesignProposals } from "./release";
@@ -27,7 +27,7 @@ export async function refreshDesignTruth(args: {
     where: { id: args.companyId },
     select: { githubAccessToken: true },
   });
-  const token = decryptSecret(company?.githubAccessToken ?? null);
+  const token = await getCompanyGithubToken(args.companyId);
   if (!token) {
     return { scanned: false, versionId: null, created: false, released: [], note: "no GitHub token" };
   }

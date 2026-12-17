@@ -1,5 +1,5 @@
 import { db } from "../db";
-import { decryptSecret } from "../crypto";
+import { getCompanyGithubToken } from "../github-token";
 import { scanRepoBaseline } from "../knowledge/scanner";
 import { extractDesignSystem } from "../agents/design";
 import { seedRequirementsForCompany } from "../requirements/seed";
@@ -258,7 +258,7 @@ export async function runBaselineJob(payload: string): Promise<string> {
       githubDefaultRepo: true,
     },
   });
-  const token = decryptSecret(company?.githubAccessToken);
+  const token = await getCompanyGithubToken(run.companyId);
   const repoFromRun =
     run.repoFullName || (run.projectId ? "" : company?.githubDefaultRepo) || "";
   // A company-level run has no projectId. Resolve the project that owns this

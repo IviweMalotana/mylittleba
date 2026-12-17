@@ -9,7 +9,7 @@ import { runPromptRun } from "./agents/prompt";
 import { scanRepoBaseline } from "./knowledge/scanner";
 import { runBaselineJob } from "./baseline/runner";
 import { generateDesignProposal } from "./design/proposal";
-import { decryptSecret } from "./crypto";
+import { getCompanyGithubToken } from "./github-token";
 import { MAX_ATTEMPTS, retryDecision } from "./queue-policy";
 import { withAiUsage } from "./ai/usage";
 
@@ -288,7 +288,7 @@ async function runSeedJob(companyId: string | null): Promise<string> {
   // The token is stored ENCRYPTED at rest (see crypto.ts); decrypt it before
   // use, exactly like the orchestrator does — passing the ciphertext straight
   // to GitHub yields a 401 "Bad credentials".
-  const token = decryptSecret(company?.githubAccessToken);
+  const token = await getCompanyGithubToken(companyId);
   const repo = company?.githubDefaultRepo;
   if (!company || !token || !repo) {
     throw new Error("Company is missing a connected GitHub repo/token");
@@ -310,7 +310,7 @@ async function stampProjectBaseline(companyId: string, repo: string): Promise<vo
 async function runDesignJob(companyId: string | null): Promise<string> {
   if (!companyId) throw new Error("extract_design job has no companyId");
   const company = await db.company.findUnique({ where: { id: companyId } });
-  const token = decryptSecret(company?.githubAccessToken);
+  const token = await getCompanyGithubToken(companyId);
   const repo = company?.githubDefaultRepo;
   if (!company || !token || !repo) {
     throw new Error("Company is missing a connected GitHub repo/token");

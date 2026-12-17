@@ -2,7 +2,6 @@ import type { CSSProperties } from "react";
 import Link from "next/link";
 import { requireUser } from "@/lib/guards";
 import { db } from "@/lib/db";
-import { decryptSecret } from "@/lib/crypto";
 import { listUserRepos } from "@/lib/github";
 import { features } from "@/lib/env";
 import { connectFigma } from "@/app/actions/figma";
@@ -61,7 +60,8 @@ export default async function OnboardingPage(props: {
   let repoSuggestions: string[] = [];
   if (githubConnected && !githubRepo) {
     try {
-      const token = decryptSecret(company?.githubAccessToken);
+      const { getCompanyGithubToken } = await import("@/lib/github-token");
+      const token = await getCompanyGithubToken(user.companyId);
       if (token) {
         const repos = await listUserRepos(token);
         repoSuggestions = repos
@@ -138,7 +138,8 @@ export default async function OnboardingPage(props: {
               : "Read the repository so MyLittleBA can sync code, design, UMLs, stories, tests and release notes."}
           </p>
           {githubConnected && !githubRepo && repoSuggestions.length > 0 && (
-            <form action={chooseWorkspaceRepo} className="row" style={{ gap: 8, marginTop: 10, flexWrap: "wrap" }}>
+            <form action="/api/workspace/repo" method="post" className="row" style={{ gap: 8, marginTop: 10, flexWrap: "wrap" }}>
+              <input type="hidden" name="next" value="/onboarding" />
               <select
                 name="repoFullName"
                 required
