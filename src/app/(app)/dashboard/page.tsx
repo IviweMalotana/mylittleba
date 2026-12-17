@@ -362,6 +362,10 @@ export default async function Workspace(
         githubConnected: true,
         githubLogin: true,
         githubDefaultRepo: true,
+        appBaseUrl: true,
+        appLoginPath: true,
+        appTestEmail: true,
+        previewRolesCipher: true,
       },
     }),
     db.jiraConnection.findUnique({
@@ -468,6 +472,7 @@ export default async function Workspace(
       {/* Connections — change them right here in the Workspace */}
       <section
         aria-label="Connected tools"
+        id="connectors"
         style={{
           display: "grid",
           gridTemplateColumns: "repeat(auto-fit, minmax(250px, 1fr))",
@@ -621,6 +626,89 @@ export default async function Workspace(
                 Reconnect Figma
               </a>
             </div>
+          )}
+        </div>
+
+        <div className="panel" style={{ padding: 14, borderRadius: 0, margin: 0 }}>
+          <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
+            <strong style={{ fontWeight: 500 }}>Live preview app</strong>
+            <span className={`badge ${company?.appBaseUrl ? "ok" : ""}`}>
+              {company?.appBaseUrl ? "Configured" : "Not configured"}
+            </span>
+          </div>
+          <p className="small muted" style={{ margin: "6px 0 8px", overflowWrap: "anywhere" }}>
+            {company?.appBaseUrl
+              ? company.appBaseUrl
+              : "Add a running app URL so Sync design captures real screens and the prototype opens the live app."}
+          </p>
+          {manage && (
+            <details open={!company?.appBaseUrl}>
+              <summary className="small" style={{ cursor: "pointer", color: "#555" }}>
+                {company?.appBaseUrl ? "Change preview app" : "Set up preview app"}
+              </summary>
+              <form action="/api/workspace/preview" method="post" className="stack" style={{ gap: 6, marginTop: 8 }}>
+                <input type="hidden" name="next" value="/dashboard" />
+                <input
+                  className="form-input"
+                  style={{ fontSize: 12 }}
+                  name="appBaseUrl"
+                  type="url"
+                  required
+                  defaultValue={company?.appBaseUrl ?? ""}
+                  placeholder="https://your-app.example.com"
+                  aria-label="Live app URL"
+                />
+                <input
+                  className="form-input"
+                  style={{ fontSize: 12 }}
+                  name="appLoginPath"
+                  defaultValue={company?.appLoginPath ?? "/login"}
+                  placeholder="/login"
+                  aria-label="Login path"
+                />
+                <input
+                  className="form-input"
+                  style={{ fontSize: 12 }}
+                  name="appTestEmail"
+                  type="email"
+                  defaultValue={company?.appTestEmail ?? ""}
+                  placeholder="Demo test account email"
+                  aria-label="Demo test account email"
+                />
+                <input
+                  className="form-input"
+                  style={{ fontSize: 12 }}
+                  name="appTestPassword"
+                  type="password"
+                  autoComplete="off"
+                  placeholder={
+                    company?.appBaseUrl
+                      ? "Demo password (leave blank to keep)"
+                      : "Demo test account password"
+                  }
+                  aria-label="Demo test account password"
+                />
+                <textarea
+                  className="form-input"
+                  style={{ fontSize: 11.5, minHeight: 54 }}
+                  name="roles"
+                  placeholder={"Demo roles, one per line:\nowner | owner@example.com | password\nmember | member@example.com | password"}
+                  aria-label="Demo role accounts"
+                />
+                <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                  <button className="btn secondary small" type="submit">
+                    Save preview app &amp; reset design
+                  </button>
+                  <Link href="/settings" className="small muted">
+                    More
+                  </Link>
+                </div>
+                <span className="muted small">
+                  Sync design after saving to capture real screenshots; the live app
+                  opens in the design viewer and this adds one-click role demo accounts.
+                </span>
+              </form>
+            </details>
           )}
         </div>
       </section>

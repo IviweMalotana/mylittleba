@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { requireUser } from "@/lib/guards";
 import { db } from "@/lib/db";
+import { decryptSecret } from "@/lib/crypto";
 import { isSyncKind, stepMeta, type WorkspaceScreen } from "@/lib/sync";
 import { UmlViewer, type UmlDiagramView } from "@/components/UmlViewer";
 import { DesignOutput } from "@/components/DesignOutput";
@@ -76,7 +77,45 @@ export default async function WorkspaceOutputPage(props: {
   if (!isSyncKind(kind)) notFound();
   if (kind === "code") redirect("/dashboard");
   const user = await requireUser();
-  const view = searchParams?.view === "system" ? "system" : "screens";
+  const company = await db.company.findUnique({
+    where: { id: user.companyId },
+    select: { appBaseUrl: true, previewRolesCipher: true },
+  });
+  const previewUrl = company?.appBaseUrl ?? null;
+  let previewRoles: Array<{ role: string; email: string; password: string }> = [];
+  if (company?.previewRolesCipher) {
+    try {
+      const raw = decryptSecret(company.previewRolesCipher);
+      if (raw) {
+        const parsed = JSON.parse(raw) as unknown;
+        if (Array.isArray(parsed)) {
+          previewRoles = parsed
+            .filter(
+              (row): row is { role: string; email: string; password?: string } =>
+                Boolean(row) &&
+                typeof (row as { role?: unknown }).role === "string" &&
+                typeof (row as { email?: unknown }).email === "string"
+            )
+            .map((row) => ({
+              role: row.role,
+              email: row.email,
+              password: row.password ?? "",
+            }));
+        }
+      }
+    } catch {
+      previewRoles = [];
+    }
+  }
+  const view:
+    | "screens"
+    | "system"
+    | "live" =
+    searchParams?.view === "system"
+      ? "system"
+      : searchParams?.view === "live" && previewUrl
+        ? "live"
+        : "screens";
   const meta = stepMeta(kind);
   const output = await db.workspaceOutput.findUnique({
     where: { companyId_kind: { companyId: user.companyId, kind } },
@@ -125,6 +164,24 @@ export default async function WorkspaceOutputPage(props: {
           >
             Design system
           </Link>
+          {previewUrl && (
+            <Link
+              href="/workspace/outputs/design?view=live"
+              className={`btn small ${view === "live" ? "" : "secondary"}`}
+            >
+              Live app
+            </Link>
+          )}
+        </div>
+      )}
+
+      {done && kind === "design" && !previewUrl && (
+        <div className="notice" style={{ marginBottom: 14 }}>
+          <span className="small">
+            Live prototype is not configured yet — derived previews are shown. Set
+            the live app URL and demo role accounts in the Workspace connection card
+            “Live preview app”, then Resync design to capture the real app.
+          </span>
         </div>
       )}
 
@@ -148,7 +205,81 @@ export default async function WorkspaceOutputPage(props: {
               minute: "2-digit",
             })}
           </div>
-          {view === "system" ? (
+          {view === "live" && previewUrl ? (
+            <>
+              <section className="panel">
+                <div className="panel-head">
+                  <div>
+                    <h2 style={{ margin: 0, fontSize: 16 }}>Live app prototype</h2>
+                    <p className="muted small" style={{ margin: "4px 0 0" }}>
+                      Running copy at <span className="mono">{previewUrl}</span> — click
+                      through and test roles below.
+                    </p>
+                  </div>
+                  <a
+                    href={previewUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="btn secondary small"
+                  >
+                    Open in new tab ↗
+                  </a>
+                </div>
+                <div className="panel-body">
+                  <iframe
+                    title="Live app prototype"
+                    src={previewUrl}
+                    sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals"
+                    referrerPolicy="no-referrer-when-downgrade"
+                    style={{
+                      width: "100%",
+                      height: "min(76vh, 760px)",
+                      border: "1px solid #e3e1da",
+                      borderRadius: 8,
+                      background: "#fff",
+                      display: "block",
+                    }}
+                  />
+                </div>
+              </section>
+              {previewRoles.length > 0 && (
+                <section className="panel" style={{ marginTop: 14 }}>
+                  <div className="panel-head">
+                    <div>
+                      <h2 style={{ margin: 0, fontSize: 16 }}>Demo role accounts</h2>
+                      <p className="muted small" style={{ margin: "4px 0 0" }}>
+                        Sign in as each role in the live app to check permissions and
+                        visibility.
+                      </p>
+                    </div>
+                    <span className="badge">{previewRoles.length}</span>
+                  </div>
+                  <div className="panel-body">
+                    <div style={{ overflowX: "auto" }}>
+                      <table className="audit-table">
+                        <thead>
+                          <tr>
+                            <th>Role</th>
+                            <th>Email</th>
+                            <th>Password</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {previewRoles.map((row) => (
+                            <tr key={`${row.role}-${row.email}`}>
+                              <td>{row.role}</td>
+                              <td className="mono small">{row.email}</td>
+                              <td className="mono small">{row.password || "—"}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </section>
+              )}
+            </>
+          ) : view === "system" ? (
             design.designSystem ? (
               <DesignSystemView ds={design.designSystem} />
             ) : (
