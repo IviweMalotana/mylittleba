@@ -3,7 +3,7 @@
 import { useMemo, useRef, useState } from "react";
 
 export interface ScreenContent {
-  layout: "auth" | "conversation" | "settings" | "form" | "list" | "dashboard";
+  layout: "auth" | "conversation" | "settings" | "form" | "list" | "dashboard" | "article";
   headline: string;
   subheading: string;
   primaryAction: string;
@@ -15,6 +15,7 @@ export interface ScreenContent {
   metrics: { label: string; value: string; hint: string }[];
   sections: { title: string; description: string; action: string }[];
   messages: { from: "them" | "me"; text: string }[];
+  body?: string[];
   emptyText: string;
   errorText: string;
   successText: string;
@@ -33,12 +34,14 @@ export interface ScreenView {
 
 function layoutFor(name: string, route: string | null): ScreenContent["layout"] {
   const key = `${name} ${route ?? ""}`.toLowerCase();
-  if (/(login|sign.?in|sign.?up|register|onboarding|auth|password)/.test(key)) return "auth";
+  if (/(login|sign.?in|sign.?up|register|onboarding|auth|password|forgot|reset|verify|confirm)/.test(key)) return "auth";
   if (/(conversation|chat|inbox|messages|thread)/.test(key)) return "conversation";
   if (/(setting|account|profile|preference|team|member)/.test(key)) return "settings";
+  if (/(privacy|terms|legal|policy|refund|download|pricing|about|blog|deleted)/.test(key)) return "article";
   if (/(new|create|edit|add|checkout|claim|bulk|upload|form|request)/.test(key)) return "form";
-  if (/(dashboard|home|overview|analytics|report|stats)/.test(key) || route === "/") return "dashboard";
-  return "list";
+  if (/(dashboard|home|overview|analytics|report|stats)/.test(key) || route === "/" || route === "/app") return "dashboard";
+  if (/(list|orders?|products?|projects?|requests?|claims?|customers?|sessions?|calls?|documents?|coach|playbook|matches?|emails?|offers?|invoices?|items?|history|activity)/.test(key)) return "list";
+  return "article";
 }
 
 /** Fallback content for outputs synced before screen content was stored. */
@@ -149,6 +152,26 @@ function fallbackContent(screen: ScreenView, appTitle: string): ScreenContent {
       emptyText: "No settings have been configured yet.",
       errorText: "We could not save those settings. Check the fields and try again.",
       successText: "Settings saved.",
+    };
+  }
+  if (layout === "article") {
+    return {
+      layout,
+      headline: name,
+      subheading: screen.purpose || `${name} in ${appTitle}.`,
+      primaryAction: "Get started",
+      secondaryAction: "Learn more",
+      navLabel: name,
+      fields: [],
+      columns: [],
+      rows: [],
+      metrics: [],
+      sections: [],
+      messages: [],
+      body: [],
+      emptyText: "Nothing has been published here yet.",
+      errorText: `We could not load ${name}. Try again in a moment.`,
+      successText: "Done.",
     };
   }
   if (layout === "form") {
@@ -688,6 +711,27 @@ function ScreenVisual({
           {tableBlock}
           {messagesBlock}
           {sectionsBlock}
+          {layout === "article" && (content.body ?? []).length > 0 && (
+            <div style={{ display: "flex", flexDirection: "column", gap: compact ? 4 : 8, marginTop: compact ? 2 : 6, minHeight: 0, overflow: "hidden" }}>
+              {(content.body ?? []).slice(0, compact ? 4 : 6).map((paragraph, index) => (
+                <p
+                  key={index}
+                  style={{
+                    margin: 0,
+                    fontSize: compact ? 5.8 : 12.5,
+                    lineHeight: 1.5,
+                    color: "#3d3c38",
+                    display: "-webkit-box",
+                    WebkitLineClamp: compact ? 2 : 3,
+                    WebkitBoxOrient: "vertical",
+                    overflow: "hidden",
+                  }}
+                >
+                  {paragraph}
+                </p>
+              ))}
+            </div>
+          )}
 
           {layout === "form" && (
             <div style={{ display: "flex", gap: compact ? 4 : 8, marginTop: "auto" }}>

@@ -549,7 +549,7 @@ function titleCase(raw: string): string {
 }
 
 export interface ScreenContent {
-  layout: "auth" | "conversation" | "settings" | "form" | "list" | "dashboard";
+  layout: "auth" | "conversation" | "settings" | "form" | "list" | "dashboard" | "article";
   headline: string;
   subheading: string;
   primaryAction: string;
@@ -561,6 +561,7 @@ export interface ScreenContent {
   metrics: { label: string; value: string; hint: string }[];
   sections: { title: string; description: string; action: string }[];
   messages: { from: "them" | "me"; text: string }[];
+  body?: string[];
   emptyText: string;
   errorText: string;
   successText: string;
@@ -581,12 +582,15 @@ export interface WorkspaceScreen {
 
 function layoutForScreen(screen: { name: string; route: string | null }): ScreenContent["layout"] {
   const key = `${screen.name} ${screen.route ?? ""}`.toLowerCase();
-  if (/(login|sign.?in|sign.?up|register|onboarding|auth|password)/.test(key)) return "auth";
+  const route = screen.route ?? "";
+  if (/(login|sign.?in|sign.?up|register|onboarding|auth|password|forgot|reset|verify|confirm)/.test(key)) return "auth";
   if (/(conversation|chat|inbox|messages|thread)/.test(key)) return "conversation";
   if (/(setting|account|profile|preference|team|member)/.test(key)) return "settings";
+  if (/(privacy|terms|legal|policy|refund|download|pricing|about|blog|deleted)/.test(key)) return "article";
   if (/(new|create|edit|add|checkout|claim|bulk|upload|form|request)/.test(key)) return "form";
-  if (/(dashboard|home|overview|analytics|report|stats)/.test(key) || screen.route === "/") return "dashboard";
-  return "list";
+  if (/(dashboard|home|overview|analytics|report|stats)/.test(key) || route === "/" || route === "/app") return "dashboard";
+  if (/(list|orders?|products?|projects?|requests?|claims?|customers?|sessions?|calls?|documents?|coach|playbook|matches?|emails?|offers?|invoices?|items?|history|activity)/.test(key)) return "list";
+  return "article";
 }
 
 /** Realistic words, labels and sample rows for a screen visual/prototype. */
@@ -734,6 +738,27 @@ export function buildScreenContent(
       emptyText: "Add the required details to continue.",
       errorText: "Some required fields are missing or invalid. Review the highlighted fields.",
       successText: `${singular} saved successfully.`,
+    };
+  }
+
+  if (layout === "article") {
+    return {
+      layout,
+      headline: name,
+      subheading: description?.trim() || `${name} — information and guidance from ${appTitle}.`,
+      primaryAction: "Get started",
+      secondaryAction: "Learn more",
+      navLabel: name,
+      fields: [],
+      columns: [],
+      rows: [],
+      metrics: [],
+      sections: [],
+      messages: [],
+      body: [],
+      emptyText: "Nothing has been published here yet.",
+      errorText: `We could not load ${name}. Try again in a moment.`,
+      successText: "Done.",
     };
   }
 
@@ -931,6 +956,31 @@ export function enrichScreenFromSource(
   if (visibleTexts.length > 0) {
     const success = visibleTexts.find((value) => /saved|success|created|updated|sent/i.test(value));
     if (success) content.successText = success.slice(0, 100);
+    content.body = visibleTexts
+      .filter(
+        (value) =>
+          value.toLowerCase() !== content.headline.toLowerCase() &&
+          value.toLowerCase() !== content.subheading.toLowerCase() &&
+          !actionWords.has(value.toLowerCase())
+      )
+      .slice(0, 6);
+  }
+
+  // No table in the source and no list intent: render as a readable article
+  // instead of inventing rows.
+  const listIntent = /(list|orders?|products?|projects?|requests?|claims?|customers?|sessions?|calls?|documents?|coach|playbook|matches?|emails?|offers?|invoices?|items?|history|activity)/i.test(
+    `${screen.name} ${screen.route ?? ""}`
+  );
+  if (
+    content.layout === "list" &&
+    tableHeaders.length < 2 &&
+    !/<table\b/i.test(src) &&
+    !listIntent
+  ) {
+    content.layout = "article";
+    content.columns = [];
+    content.rows = [];
+    content.fields = [];
   }
 
   return content;
@@ -1112,8 +1162,16 @@ function panelBodyFor(screen: WorkspaceScreen, content: ScreenContent): string {
       </div>`
     : "";
 
+  const bodyHtml =
+    content.layout === "article" && (content.body ?? []).length > 0
+      ? `<div class="article-body">${(content.body ?? [])
+          .slice(0, 6)
+          .map((paragraph) => `<p>${escapeHtml(paragraph)}</p>`)
+          .join("")}</div>`
+      : "";
+
   const genericCards =
-    !metricsHtml && !fieldsHtml && !sectionsHtml && !tableHtml && !messagesHtml
+    !metricsHtml && !fieldsHtml && !sectionsHtml && !tableHtml && !messagesHtml && !bodyHtml
       ? `<div class="grid"><div class="card"><h3>Main content</h3><p class="muted">${escapeHtml(screen.purpose)}</p></div></div>`
       : "";
 
@@ -1138,6 +1196,7 @@ function panelBodyFor(screen: WorkspaceScreen, content: ScreenContent): string {
     ${tableHtml}
     ${messagesHtml}
     ${sectionsHtml}
+    ${bodyHtml}
     ${content.layout === "settings" && fields.length ? `<div class="card" style="margin-top:10px"><h3>Profile details</h3>${fieldsHtml}</div>` : ""}
     ${genericCards}
     <div class="state-controls">
@@ -1249,6 +1308,8 @@ export function buildWorkspacePrototype(
   .auth-card { width: min(380px, 100%); background: #fff; border: 1px solid #e6e4dd; border-radius: 10px; padding: 22px; display: grid; gap: 8px; }
   .auth-card .field { margin-top: 6px; }
   .state-controls { display: flex; gap: 7px; align-items: center; margin-top: 14px; color: #aaa; font-size: 11px; }
+  .article-body { display: grid; gap: 10px; color: #3d3c38; font-size: 13px; line-height: 1.6; max-width: 640px; margin-top: 12px; }
+  .article-body p { margin: 0; }
 </style>
 </head>
 <body>
