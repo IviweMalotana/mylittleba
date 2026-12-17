@@ -64,13 +64,16 @@ export async function captureAppScreenshots(
     }
     for (const route of unique.slice(0, 28)) {
       try {
-        await page.goto(`${baseUrl}${route}`, {
+        const response = await page.goto(`${baseUrl}${route}`, {
           waitUntil: "domcontentloaded",
           timeout: 15000,
         });
+        if (response && response.status() >= 400) continue;
         await page.waitForTimeout(650);
         const path = new URL(page.url()).pathname;
         if (/^\/(login|register|signup)/i.test(path)) continue;
+        const bodyText = await page.locator("body").innerText({ timeout: 1500 }).catch(() => "");
+        if (/this page could not be found|404/i.test(bodyText.slice(0, 600))) continue;
         const buffer = await page.screenshot({ type: "jpeg", quality: 52 });
         shots.set(route, `data:image/jpeg;base64,${buffer.toString("base64")}`);
       } catch {

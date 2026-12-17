@@ -5,6 +5,8 @@ import { db } from "@/lib/db";
 import { isSyncKind, stepMeta, type WorkspaceScreen } from "@/lib/sync";
 import { UmlViewer, type UmlDiagramView } from "@/components/UmlViewer";
 import { DesignOutput } from "@/components/DesignOutput";
+import { DesignSystemView } from "@/components/DesignSystemView";
+import type { DesignSystemTokens } from "@/lib/design-system";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +15,7 @@ function parseDesign(dataJson: string): {
   prototypeHtml: string;
   components: string[];
   appTitle: string;
+  designSystem: DesignSystemTokens | null;
 } {
   try {
     const data = JSON.parse(dataJson || "{}") as {
@@ -20,6 +23,7 @@ function parseDesign(dataJson: string): {
       screens?: WorkspaceScreen[];
       prototypeHtml?: string;
       components?: string[];
+      designSystem?: DesignSystemTokens;
     };
     const repoName = (data.repo ?? "").split("/").pop() ?? "";
     const appTitle = repoName
@@ -32,9 +36,19 @@ function parseDesign(dataJson: string): {
       prototypeHtml: typeof data.prototypeHtml === "string" ? data.prototypeHtml : "",
       components: Array.isArray(data.components) ? data.components : [],
       appTitle,
+      designSystem:
+        data.designSystem && Array.isArray(data.designSystem.colors)
+          ? data.designSystem
+          : null,
     };
   } catch {
-    return { screens: [], prototypeHtml: "", components: [], appTitle: "App" };
+    return {
+      screens: [],
+      prototypeHtml: "",
+      components: [],
+      appTitle: "App",
+      designSystem: null,
+    };
   }
 }
 
@@ -55,11 +69,14 @@ function parseUml(dataJson: string): UmlDiagramView[] {
 
 export default async function WorkspaceOutputPage(props: {
   params: Promise<{ kind: string }>;
+  searchParams?: Promise<{ view?: string }>;
 }) {
   const { kind } = await props.params;
+  const searchParams = await props.searchParams;
   if (!isSyncKind(kind)) notFound();
   if (kind === "code") redirect("/dashboard");
   const user = await requireUser();
+  const view = searchParams?.view === "system" ? "system" : "screens";
   const meta = stepMeta(kind);
   const output = await db.workspaceOutput.findUnique({
     where: { companyId_kind: { companyId: user.companyId, kind } },
@@ -94,6 +111,23 @@ export default async function WorkspaceOutputPage(props: {
         </div>
       </header>
 
+      {done && kind === "design" && (
+        <div className="row" style={{ gap: 8, marginBottom: 16, flexWrap: "wrap" }}>
+          <Link
+            href="/workspace/outputs/design"
+            className={`btn small ${view === "screens" ? "" : "secondary"}`}
+          >
+            Prototype &amp; screens
+          </Link>
+          <Link
+            href="/workspace/outputs/design?view=system"
+            className={`btn small ${view === "system" ? "" : "secondary"}`}
+          >
+            Design system
+          </Link>
+        </div>
+      )}
+
       {!output || !done ? (
         <div className="panel">
           <div className="panel-body">
@@ -114,7 +148,20 @@ export default async function WorkspaceOutputPage(props: {
               minute: "2-digit",
             })}
           </div>
-          {design.prototypeHtml ? (
+          {view === "system" ? (
+            design.designSystem ? (
+              <DesignSystemView ds={design.designSystem} />
+            ) : (
+              <div className="panel">
+                <div className="panel-body">
+                  <p className="small muted" style={{ margin: 0 }}>
+                    No design system was stored for this sync yet. Resync design to
+                    extract colors, typography and components from the repo.
+                  </p>
+                </div>
+              </div>
+            )
+          ) : design.prototypeHtml ? (
             <DesignOutput
               key={output.updatedAt.toISOString()}
               screens={design.screens}

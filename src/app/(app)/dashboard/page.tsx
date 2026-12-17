@@ -5,6 +5,10 @@ import { statusLabel } from "@/lib/pipeline-view";
 import { can } from "@/lib/auth";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { runAgentPrompt } from "@/app/actions/prompts";
+import { connectFigma } from "@/app/actions/figma";
+import { features } from "@/lib/env";
+import { getCompanyGithubToken } from "@/lib/github-token";
+import { listUserRepos } from "@/lib/github";
 import {
   listWorkspaceOutputs,
   overallProgress,
@@ -366,7 +370,12 @@ export default async function Workspace(
     }),
     db.figmaConnection.findUnique({
       where: { companyId: user.companyId },
-      select: { id: true, defaultFileKey: true },
+      select: {
+        id: true,
+        defaultFileKey: true,
+        defaultPrototypeUrl: true,
+        authType: true,
+      },
     }),
     db.agentRun.findMany({
       where: { request: { companyId: user.companyId } },
@@ -408,6 +417,19 @@ export default async function Workspace(
 
   const githubConnected = Boolean(company?.githubConnected);
   const githubRepo = company?.githubDefaultRepo ?? null;
+  const manage = can.manageCompany(user.role);
+  let repoSuggestions: string[] = [];
+  if (githubConnected && manage) {
+    try {
+      const token = await getCompanyGithubToken(user.companyId);
+      if (token) {
+        const repos = await listUserRepos(token);
+        repoSuggestions = repos.map((repo) => repo.fullName).sort((a, b) => a.localeCompare(b));
+      }
+    } catch {
+      repoSuggestions = [];
+    }
+  }
   const headSha =
     githubConnected && githubRepo
       ? await currentRepoHeadSha(user.companyId).catch(() => null)
@@ -443,57 +465,164 @@ export default async function Workspace(
         </div>
       </header>
 
-      {/* Connections */}
+      {/* Connections — change them right here in the Workspace */}
       <section
         aria-label="Connected tools"
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+          gridTemplateColumns: "repeat(auto-fit, minmax(250px, 1fr))",
           gap: 12,
           marginBottom: 26,
         }}
       >
-        {[
-          {
-            name: "GitHub",
-            ok: githubConnected && Boolean(githubRepo),
-            detail: githubConnected
-              ? githubRepo
-                ? `@${company?.githubLogin ?? "GitHub"} · ${githubRepo}`
-                : `@${company?.githubLogin ?? "GitHub"} · no repository chosen`
-              : "Not connected",
-            href: "/settings#github",
-          },
-          {
-            name: "Jira",
-            ok: Boolean(jira),
-            detail: jira ? jira.baseUrl.replace(/^https?:\/\//, "") : "Not connected",
-            href: "/settings#jira",
-          },
-          {
-            name: "Figma",
-            ok: Boolean(figma),
-            detail: figma ? figma.defaultFileKey : "Not connected",
-            href: "/settings#figma",
-          },
-        ].map((item) => (
-          <Link
-            key={item.name}
-            href={item.href}
-            className="panel"
-            style={{ padding: 14, textDecoration: "none", color: "inherit", borderRadius: 0 }}
-          >
-            <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
-              <strong style={{ fontWeight: 500 }}>{item.name}</strong>
-              <span className={`badge ${item.ok ? "ok" : ""}`}>
-                {item.ok ? "Connected" : "Not connected"}
-              </span>
+        <div className="panel" style={{ padding: 14, borderRadius: 0, margin: 0 }}>
+          <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
+            <strong style={{ fontWeight: 500 }}>GitHub</strong>
+            <span className={`badge ${githubConnected && githubRepo ? "ok" : ""}`}>
+              {githubConnected ? (githubRepo ? "Connected" : "Choose repo") : "Not connected"}
+            </span>
+          </div>
+          <p className="small muted" style={{ margin: "6px 0 8px", overflowWrap: "anywhere" }}>
+            {githubConnected
+              ? `@${company?.githubLogin ?? "GitHub"} · ${githubRepo ?? "no repository chosen"}`
+              : "Not connected"}
+          </p>
+          {manage && githubConnected && repoSuggestions.length > 0 && (
+            <form action="/api/workspace/repo" method="post" className="row" style={{ gap: 6, marginBottom: 8 }}>
+              <input type="hidden" name="next" value="/dashboard" />
+              <select
+                name="repoFullName"
+                required
+                defaultValue={githubRepo ?? ""}
+                aria-label="Change GitHub repository"
+                className="form-input"
+                style={{ flex: 1, minWidth: 120, fontSize: 12 }}
+              >
+                <option value="" disabled>
+                  Change repository…
+                </option>
+                {repoSuggestions.map((fullName) => (
+                  <option key={fullName} value={fullName}>
+                    {fullName}
+                  </option>
+                ))}
+              </select>
+              <button className="btn secondary small" type="submit">
+                Change
+              </button>
+            </form>
+          )}
+          <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+            {manage && (
+              <a
+                href={githubConnected ? "/api/oauth/github/start?next=/dashboard" : "/api/oauth/github/start?next=/dashboard"}
+                className="btn secondary small"
+              >
+                {githubConnected ? "Reconnect GitHub" : "Connect GitHub"}
+              </a>
+            )}
+            <Link href="/settings#github" className="small muted">
+              More
+            </Link>
+          </div>
+        </div>
+
+        <div className="panel" style={{ padding: 14, borderRadius: 0, margin: 0 }}>
+          <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
+            <strong style={{ fontWeight: 500 }}>Jira</strong>
+            <span className={`badge ${jira ? "ok" : ""}`}>
+              {jira ? "Connected" : "Not connected"}
+            </span>
+          </div>
+          <p className="small muted" style={{ margin: "6px 0 8px", overflowWrap: "anywhere" }}>
+            {jira ? jira.baseUrl.replace(/^https?:\/\//, "") : "Not connected"}
+          </p>
+          <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+            {manage && (
+              <a
+                href={
+                  features.jiraOAuth
+                    ? "/api/oauth/jira/start?next=/dashboard"
+                    : "/integrations/jira?next=/dashboard"
+                }
+                className="btn secondary small"
+              >
+                {jira ? "Change Jira" : "Connect Jira"}
+              </a>
+            )}
+            <Link href="/settings#jira" className="small muted">
+              More
+            </Link>
+          </div>
+        </div>
+
+        <div className="panel" style={{ padding: 14, borderRadius: 0, margin: 0 }}>
+          <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
+            <strong style={{ fontWeight: 500 }}>Figma</strong>
+            <span className={`badge ${figma ? "ok" : ""}`}>
+              {figma ? "Connected" : "Not connected"}
+            </span>
+          </div>
+          <p className="small muted" style={{ margin: "6px 0 8px", overflowWrap: "anywhere" }}>
+            {figma ? figma.defaultFileKey ?? "No file linked yet" : "Not connected"}
+          </p>
+          {manage && !figma && features.figmaOAuth && (
+            <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+              <a
+                href="/api/oauth/figma/start?next=/dashboard"
+                className="btn secondary small"
+              >
+                Connect Figma
+              </a>
+              <Link href="/settings#figma" className="small muted">
+                More
+              </Link>
             </div>
-            <p className="small muted" style={{ margin: "6px 0 0", overflowWrap: "anywhere" }}>
-              {item.detail}
-            </p>
-          </Link>
-        ))}
+          )}
+          {manage && (figma || !features.figmaOAuth) && (
+            <form action={connectFigma} className="stack" style={{ gap: 6 }}>
+              <input type="hidden" name="next" value="/dashboard" />
+              {!(figma && figma.authType === "oauth") && (
+                <input
+                  className="form-input"
+                  style={{ fontSize: 12 }}
+                  name="token"
+                  type="password"
+                  autoComplete="off"
+                  placeholder={figma ? "Token (blank keeps current)" : "Figma token (figd_...)"}
+                  aria-label="Figma personal access token"
+                />
+              )}
+              <input
+                className="form-input"
+                style={{ fontSize: 12 }}
+                name="file"
+                required
+                defaultValue={figma?.defaultFileKey ?? ""}
+                placeholder="Paste Figma file link"
+                aria-label="Figma file URL or key"
+              />
+              <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                <button className="btn secondary small" type="submit">
+                  {figma ? "Change file" : "Connect Figma"}
+                </button>
+                <Link href="/settings#figma" className="small muted">
+                  More
+                </Link>
+              </div>
+            </form>
+          )}
+          {manage && features.figmaOAuth && figma && (
+            <div style={{ marginTop: 6 }}>
+              <a
+                href="/api/oauth/figma/start?next=/dashboard"
+                className="small muted"
+              >
+                Reconnect Figma
+              </a>
+            </div>
+          )}
+        </div>
       </section>
 
       {searchParams?.sync && (

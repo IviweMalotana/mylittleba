@@ -960,9 +960,13 @@ export function deriveScreens(
 
   for (const path of pageFiles) {
     const normalized = path.replace(/^\.?\//, "");
-    let route = normalized
-      .replace(/^src\//, "")
-      .replace(/^(app|pages|views|screens|routes)\//, "/")
+    // Support monorepos where the app lives under e.g. BDP.Storefront/src/app.
+    const appIndex = normalized.search(/\/(app|pages|views|screens|routes)\//);
+    const relative =
+      appIndex >= 0
+        ? normalized.slice(appIndex + 1).replace(/^(app|pages|views|screens|routes)\//, "")
+        : normalized.replace(/^src\//, "").replace(/^(app|pages|views|screens|routes)\//, "");
+    let route = relative
       .replace(/\/(page|index)\.(tsx|jsx|ts|js|vue|svelte|html)$/i, "")
       .replace(/\.(tsx|jsx|ts|js|vue|svelte|html)$/i, "")
       .split("/")
@@ -1644,8 +1648,28 @@ export async function runSyncJob(companyId: string, kind: SyncKind): Promise<str
       const componentNames = fileList(snapshot.paths, /(components?|ui|widgets?)\//i, 24).map(
         (path) => titleCase(path.split("/").pop() ?? "Component")
       );
+      const brandName = titleCase(snapshot.repo.split("/").pop() || snapshot.repo) || "App";
+      const cssPaths = snapshot.paths
+        .filter((path) => /\.(css|scss|less)$/i.test(path))
+        .filter((path) => !/(^|\/)(node_modules|dist|build|\.next)\//.test(path))
+        .slice(0, 8);
+      const cssTexts: string[] = [];
+      if (snapshot.token) {
+        for (const path of cssPaths) {
+          const css = await readRepoFile(snapshot.token, snapshot.repo, path, snapshot.branch);
+          if (css.trim()) cssTexts.push(css);
+        }
+      }
+      const { buildDesignSystem } = await import("./design-system");
+      const designSystem = buildDesignSystem({
+        brandName,
+        description: snapshot.description,
+        css: cssTexts,
+        components: componentNames,
+        source: snapshot.repo,
+      });
       const prototypeHtml = buildWorkspacePrototype(
-        snapshot.repo.split("/").pop() || snapshot.repo,
+        brandName,
         snapshot.description || `Clickable prototype of ${snapshot.repo}.`,
         screens
       );
@@ -1655,19 +1679,20 @@ export async function runSyncJob(companyId: string, kind: SyncKind): Promise<str
         screens,
         components: [...new Set(componentNames)].slice(0, 40),
         prototypeHtml,
+        designSystem,
       });
       content = [
-        `# Design baseline — ${snapshot.repo}`,
+        `# Design baseline - ${snapshot.repo}`,
         "",
-        `${screens.length} screen${screens.length === 1 ? "" : "s"} detected, with a clickable prototype of the app.`,
+        `${screens.length} screen${screens.length === 1 ? "" : "s"} detected, with a clickable prototype and a design system (${designSystem.colors.length} colors, ${designSystem.components.length} components).`,
         "",
         ...screens.slice(0, 40).map((screen) => `- **${screen.name}** ${screen.route ? `(\`${screen.route}\`)` : ""}`),
         "",
       ].join("\n");
       summary =
         shots.size > 0
-          ? `${screens.length} screens · ${shots.size} live captures · clickable prototype`
-          : `${screens.length} screens · clickable prototype`;
+          ? `${screens.length} screens · ${shots.size} live captures · design system · prototype`
+          : `${screens.length} screens · design system · clickable prototype`;
       model = "scan";
       await update({ progress: 75 });
     } else if (kind === "uml") {
