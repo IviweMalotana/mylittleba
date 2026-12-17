@@ -99,6 +99,19 @@ export async function resetWorkspaceOutputs(companyId: string): Promise<void> {
       finishedAt: null,
     },
   });
+  // Live app URL / QA login belong to the previous repository's app; clear
+  // them so the next repo never captures screenshots of the wrong app.
+  await db.company
+    .update({
+      where: { id: companyId },
+      data: {
+        appBaseUrl: null,
+        appLoginPath: null,
+        appTestEmail: null,
+        appTestPasswordCipher: null,
+      },
+    })
+    .catch(() => null);
 }
 
 export async function ensureWorkspaceOutputs(companyId: string): Promise<void> {
@@ -296,6 +309,196 @@ async function readRepoSnapshot(companyId: string): Promise<{
   };
 }
 
+async function readRepoBinary(
+  token: string,
+  repo: string,
+  path: string,
+  ref: string
+): Promise<{ buffer: Buffer; contentType: string } | null> {
+  try {
+    const encoded = path.split("/").map(encodeURIComponent).join("/");
+    const res = await fetch(
+      `https://api.github.com/repos/${repo}/contents/${encoded}?ref=${encodeURIComponent(ref)}`,
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: "application/vnd.github.raw+json",
+          "User-Agent": "MyLittleBA",
+        },
+      }
+    );
+    if (!res.ok) return null;
+    const buffer = Buffer.from(await res.arrayBuffer());
+    if (buffer.length > 900_000) return null;
+    return {
+      buffer,
+      contentType: res.headers.get("content-type") || "image/png",
+    };
+  } catch {
+    return null;
+  }
+}
+
+function htmlToLabel(raw: string): string {
+  return raw
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\{[^{}]*\}/g, " ")
+    .replace(/&[a-z#0-9]+;/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Generic screen discovery for non-Next repositories: committed screenshots,
+ * HTML templates and server-rendered UI files (Python/Ruby/PHP/HTML strings).
+ */
+async function deriveGenericScreens(snapshot: RepoSnapshot): Promise<WorkspaceScreen[]> {
+  const screens: WorkspaceScreen[] = [];
+  const repoTitle = titleCase(snapshot.repo.split("/").pop() || snapshot.repo) || "App";
+  const exclude = /(^|\/)(node_modules|vendor|dist|build|\.next|coverage|__pycache__|tests?|__tests__)\//i;
+
+  // 1. Real screenshots committed in the repository.
+  const shotPaths = snapshot.paths
+    .filter(
+      (path) =>
+        /\.(png|jpe?g|webp)$/i.test(path) &&
+        (/(^|\/)(screens?|screenshots?|captures?|mockups?)\//i.test(path) ||
+          /screenshot/i.test(path.split("/").pop() ?? ""))
+    )
+    .filter((path) => !exclude.test(path))
+    .slice(0, 12);
+  if (snapshot.token) {
+    for (const path of shotPaths) {
+      const file = await readRepoBinary(snapshot.token, snapshot.repo, path, snapshot.branch);
+      if (!file) continue;
+      const base = path.split("/").pop()?.replace(/\.[a-z0-9]+$/i, "") ?? "screen";
+      const name = titleCase(base) || "Screen";
+      const content = buildScreenContent(
+        { name, route: null, purpose: `Screenshot committed in the repository (${path}).` },
+        snapshot.repo,
+        snapshot.description
+      );
+      screens.push({
+        id: `screenshot:${path}`,
+        name,
+        route: null,
+        purpose: `Screenshot committed in the repository (${path}).`,
+        states: ["default"],
+        confidence: "repository screenshot",
+        screenshot: `data:${file.contentType};base64,${file.buffer.toString("base64")}`,
+        content,
+        fromSource: true,
+      });
+    }
+  }
+
+  // 2. HTML templates/documents.
+  const htmlPaths = snapshot.paths
+    .filter((path) => /\.(html?|jinja2?|hbs|ejs|erb)$/i.test(path) && !exclude.test(path))
+    .slice(0, 20);
+  if (snapshot.token) {
+    for (const path of htmlPaths) {
+      const source = await readRepoFile(snapshot.token, snapshot.repo, path, snapshot.branch);
+      if (!source.trim()) continue;
+      const heading = htmlToLabel(
+        source.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i)?.[1] ?? ""
+      );
+      const base = path.split("/").pop()?.replace(/\.[a-z0-9]+$/i, "") ?? "Screen";
+      const name = titleCase(base) || "Screen";
+      const baseScreen: WorkspaceScreen = {
+        id: `file:${path}`,
+        name,
+        route: null,
+        purpose: `Screen from ${path}.`,
+        states: ["default", "empty", "error"],
+        confidence: "derived from source",
+        filePath: path,
+        fromSource: true,
+      };
+      const content = enrichScreenFromSource(baseScreen, source, snapshot.repo, snapshot.description);
+      if (heading && heading.length <= 60) content.headline = heading;
+      screens.push({
+        ...baseScreen,
+        name: heading && heading.length <= 40 ? titleCase(heading) : name,
+        content,
+      });
+    }
+  }
+
+  // 3. Server-rendered UI source files (FastAPI/Flask/Django/views/landing/etc).
+  const uiSourcePaths = snapshot.paths
+    .filter(
+      (path) =>
+        /\.(py|rb|php|cs|go|java|kt)$/i.test(path) &&
+        !exclude.test(path) &&
+        /(^|\/)(ui|views?|pages?|templates?|landing|web|routes?)(\/|\.)/i.test(path)
+    )
+    .slice(0, 10);
+  if (snapshot.token) {
+    const seen = new Set<string>(screens.map((screen) => screen.name.toLowerCase()));
+    for (const path of uiSourcePaths) {
+      const source = await readRepoFile(snapshot.token, snapshot.repo, path, snapshot.branch);
+      if (!source.trim() || !/<(html|h1|button|form|div)\b/i.test(source)) continue;
+      const headings = [
+        ...source.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/gi),
+      ]
+        .map((match) => htmlToLabel(match[1]))
+        .filter((label) => label.length >= 2 && label.length <= 60 && /[A-Za-z]{2}/.test(label));
+      const uniqueHeadings = [...new Set(headings)].slice(0, 10);
+      for (const heading of uniqueHeadings) {
+        const name = heading.length > 40 ? `${heading.slice(0, 38)}…` : heading;
+        if (seen.has(name.toLowerCase())) continue;
+        seen.add(name.toLowerCase());
+        const baseScreen: WorkspaceScreen = {
+          id: `source:${path}:${name}`,
+          name,
+          route: null,
+          purpose: `View in ${path}.`,
+          states: ["default", "empty", "error"],
+          confidence: "derived from source",
+          filePath: path,
+          fromSource: true,
+        };
+        const content = enrichScreenFromSource(baseScreen, source, snapshot.repo, snapshot.description);
+        content.headline = name;
+        screens.push({ ...baseScreen, content });
+        if (screens.length >= 30) break;
+      }
+      if (screens.length >= 30) break;
+    }
+  }
+
+  // 4. HTML/JS files as a last resort.
+  if (screens.length === 0) {
+    const candidates = snapshot.paths
+      .filter(
+        (path) =>
+          /\.(tsx|jsx|html|vue|svelte|js)$/i.test(path) &&
+          !exclude.test(path) &&
+          !/(\.test\.|\.spec\.|config)/.test(path)
+      )
+      .slice(0, 12);
+    for (const path of candidates) {
+      const name = titleCase(path.split("/").pop() ?? "Screen") || "Screen";
+      screens.push({
+        id: path,
+        name,
+        route: null,
+        purpose: `Screen from ${path}.`,
+        states: ["default"],
+        confidence: "derived from source",
+        content: buildScreenContent(
+          { name, route: null, purpose: `Screen from ${path}.` },
+          snapshot.repo,
+          snapshot.description
+        ),
+      });
+    }
+  }
+  void repoTitle;
+  return screens;
+}
+
 async function readRepoFile(
   token: string,
   repo: string,
@@ -373,6 +576,7 @@ export interface WorkspaceScreen {
   filePath?: string;
   content?: ScreenContent;
   screenshot?: string;
+  fromSource?: boolean;
 }
 
 function layoutForScreen(screen: { name: string; route: string | null }): ScreenContent["layout"] {
@@ -1381,6 +1585,9 @@ export async function runSyncJob(companyId: string, kind: SyncKind): Promise<str
         repo: snapshot.repo,
         description: snapshot.description,
       });
+      if (screens.length === 0) {
+        screens = await deriveGenericScreens(snapshot).catch(() => []);
+      }
       // Read the actual page files from GitHub so the visuals and prototype
       // use the repo's real headings, button labels and field hints.
       if (snapshot.token) {
@@ -1389,7 +1596,7 @@ export async function runSyncJob(companyId: string, kind: SyncKind): Promise<str
           const chunk = screens.slice(index, index + 6);
           const results = await Promise.all(
             chunk.map(async (screen) => {
-              if (!screen.filePath) return screen;
+              if (!screen.filePath || screen.fromSource) return screen;
               const source = await readRepoFile(
                 snapshot.token as string,
                 snapshot.repo,
