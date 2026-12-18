@@ -401,46 +401,36 @@ export default async function Workspace(
   const canSync = canRun || can.manageCompany(user.role);
 
   return (
-    <div className="page">
+    <div className="page" style={{ padding: "22px 0 52px" }}>
       {(prompting || anyRunning) && <AutoRefresh />}
-      <header className="page-head">
-        <div>
-          <p className="eyebrow">Workspace</p>
-          <h1 style={{ margin: "6px 0 0" }}>
-            <form action="/api/workspace/rename" method="post" style={{ display: "inline-flex", alignItems: "center", gap: 6, maxWidth: "100%" }}>
+      <header className="ws-head">
+        <div style={{ minWidth: 0, flex: "1 1 240px" }}>
+          <p className="eyebrow" style={{ margin: 0 }}>Workspace</p>
+          <h1 style={{ margin: "4px 0 0", fontSize: "clamp(24px, 3vw, 32px)", fontWeight: 600, letterSpacing: "-0.04em", lineHeight: 1.1 }}>
+            <form action="/api/workspace/rename" method="post" style={{ display: "block", maxWidth: 520 }}>
               <input type="hidden" name="next" value="/dashboard" />
               <input
                 name="name"
                 defaultValue={company?.name ?? "Workspace"}
                 aria-label="Workspace name"
                 title="Edit workspace name and press Enter to save"
-                style={{
-                  font: "inherit",
-                  letterSpacing: "inherit",
-                  color: "inherit",
-                  background: "transparent",
-                  border: "1px solid transparent",
-                  borderBottom: "1px dashed #c9c6bd",
-                  padding: "0 2px",
-                  minWidth: 120,
-                  width: `${Math.min(34, Math.max(8, (company?.name ?? "Workspace").length + 2))}ch`,
-                }}
+                className="ws-title-input"
               />
             </form>
           </h1>
         </div>
-        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-          <Link href="/requests" className="btn secondary">
+        <div className="ws-actions">
+          <Link href="/requests" className="btn secondary small">
             Requests
           </Link>
           <Link
             href="/requests/new"
-            className="btn"
+            className="btn small"
             title="Describe a change or bug; MyLittleBA checks code, design, UMLs, stories, tests, release notes and bugs, then proposes updates"
           >
             Add feature
           </Link>
-          <Link href="/settings" className="btn secondary">
+          <Link href="/settings" className="btn secondary small">
             Settings
           </Link>
         </div>
@@ -464,19 +454,11 @@ export default async function Workspace(
               repository before requests and agents unlock.
             </div>
           )}
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fill, minmax(235px, 1fr))",
-              gap: 12,
-            }}
-          >
-            <div className="panel" style={{ margin: 0, padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
-              <strong style={{ fontWeight: 550 }}>Add feature</strong>
-              <p className="small muted" style={{ margin: 0 }}>
-                Describe a change or bug in a chat, then review the handover.
-              </p>
-              <div className="row" style={{ gap: 6, marginTop: "auto" }}>
+          <div className="ws-grid">
+            <div className="ws-tile ws-tile-feature">
+              <h3 className="ws-tile-title">Add feature</h3>
+              <span className="ws-tile-meta">Start a conversation</span>
+              <div className="ws-tile-actions">
                 <Link
                   href="/requests/new"
                   className="btn small"
@@ -492,12 +474,12 @@ export default async function Workspace(
               const synced = Boolean(bugsOut && (bugsOut.isDone || bugsOut.everDone));
               const running = Boolean(bugsOut?.isRunning);
               return (
-                <div className="panel" style={{ margin: 0, padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
-                  <strong style={{ fontWeight: 550 }}>Scan for bugs</strong>
-                  <span className="small muted">
+                <div className="ws-tile">
+                  <h3 className="ws-tile-title">Scan for bugs</h3>
+                  <span className="ws-tile-meta">
                     {synced && bugsOut?.updatedAt ? `Last synced ${formatCommit(bugsOut.updatedAt)}` : "Not scanned yet"}
                   </span>
-                  <div className="row" style={{ gap: 6, marginTop: "auto", flexWrap: "wrap" }}>
+                  <div className="ws-tile-actions">
                     <Link
                       href="/workspace/outputs/bugs"
                       className="btn secondary small"
@@ -539,13 +521,9 @@ export default async function Workspace(
               const synced = Boolean(out && (out.isDone || out.everDone));
               const running = Boolean(out?.isRunning);
               return (
-                <div
-                  key={kind}
-                  className="panel"
-                  style={{ margin: 0, padding: 14, display: "flex", flexDirection: "column", gap: 10 }}
-                >
-                  <strong style={{ fontWeight: 550 }}>{label}</strong>
-                  <span className="small muted">
+                <div key={kind} className="ws-tile">
+                  <h3 className="ws-tile-title">{label}</h3>
+                  <span className="ws-tile-meta">
                     {synced && out?.updatedAt
                       ? `Last synced ${formatCommit(out.updatedAt)}`
                       : running
@@ -557,7 +535,7 @@ export default async function Workspace(
                       {out.error}
                     </span>
                   )}
-                  <div className="row" style={{ gap: 6, marginTop: "auto", flexWrap: "wrap" }}>
+                  <div className="ws-tile-actions">
                     <Link
                       href={`/workspace/outputs/${kind}`}
                       className="btn secondary small"

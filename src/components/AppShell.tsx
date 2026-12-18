@@ -53,24 +53,10 @@ export function AppShell({
       )}
       <aside
         aria-label="Workspaces"
+        className="ws-drawer"
         style={{
-          position: "fixed",
-          top: 0,
-          left: 0,
-          bottom: 0,
-          width: 280,
-          maxWidth: "86vw",
-          background: "#fff",
-          borderRight: "1px solid #e5e2d9",
           boxShadow: menuOpen ? "12px 0 40px rgba(0,0,0,.16)" : "none",
           transform: menuOpen ? "translateX(0)" : "translateX(-105%)",
-          transition: "transform .2s ease",
-          zIndex: 100,
-          padding: 18,
-          display: "flex",
-          flexDirection: "column",
-          gap: 10,
-          overflowY: "auto",
         }}
       >
         <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
@@ -94,23 +80,10 @@ export function AppShell({
                 <button
                   type="submit"
                   onClick={() => setMenuOpen(false)}
-                  style={{
-                    width: "100%",
-                    textAlign: "left",
-                    padding: "10px 11px",
-                    borderRadius: 8,
-                    border: "1px solid " + (active ? "#151514" : "#e5e2d9"),
-                    background: active ? "#151514" : "#fff",
-                    color: active ? "#fff" : "#151514",
-                    cursor: "pointer",
-                    font: "inherit",
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: 2,
-                  }}
+                  className={`ws-ws-btn${active ? " active" : ""}`}
                 >
-                  <span style={{ fontWeight: 500, fontSize: 13 }}>{workspace.name}</span>
-                  <span style={{ fontSize: 10.5, opacity: 0.65 }}>{workspace.role}</span>
+                  <span>{workspace.name}</span>
+                  <span>{workspace.role}</span>
                 </button>
               </form>
             );
@@ -134,38 +107,18 @@ export function AppShell({
           role="dialog"
           aria-modal="true"
           aria-label="Create workspace"
-          style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: 200,
-            background: "rgba(15,15,14,.45)",
-            display: "grid",
-            placeItems: "center",
-            padding: 18,
-          }}
+          className="ws-dialog-backdrop"
           onClick={() => setCreateOpen(false)}
         >
-          <div
-            onClick={(event) => event.stopPropagation()}
-            className="panel"
-            style={{
-              width: "min(520px, 100%)",
-              maxHeight: "calc(100vh - 36px)",
-              overflowY: "auto",
-              margin: 0,
-              padding: 20,
-            }}
-          >
+          <div className="ws-dialog" onClick={(event) => event.stopPropagation()}>
             <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
-              <h2 style={{ margin: 0, fontSize: 20, fontWeight: 550, letterSpacing: "-0.03em" }}>
-                Create workspace
-              </h2>
+              <h2>Create workspace</h2>
               <button type="button" className="link-button" onClick={() => setCreateOpen(false)}>
                 Cancel
               </button>
             </div>
-            <form action="/api/workspace/create" method="post" className="stack" style={{ gap: 12, marginTop: 14 }}>
-              <label className="small">
+            <form action="/api/workspace/create" method="post" className="stack" style={{ gap: 12, marginTop: 16 }}>
+              <label>
                 Workspace name
                 <input
                   name="name"
@@ -173,65 +126,51 @@ export function AppShell({
                   value={newName}
                   onChange={(event) => setNewName(event.target.value)}
                   className="form-input"
-                  style={{ marginTop: 5 }}
                   placeholder="My product workspace"
                   autoFocus
                 />
               </label>
 
-              <div className="panel" style={{ margin: 0, padding: 12 }}>
-                <p className="small" style={{ margin: "0 0 8px", fontWeight: 600 }}>
-                  GitHub &amp; Jira settings
-                </p>
-                <label className="small" style={{ display: "block" }}>
+              <div className="ws-dialog-section">
+                <strong style={{ fontSize: 12.5 }}>GitHub &amp; Jira settings</strong>
+                <label>
                   Repository (owner/name)
                   <input
                     name="repoFullName"
                     defaultValue={defaultRepo ?? ""}
                     className="form-input"
-                    style={{ marginTop: 4 }}
                     placeholder="owner/repo"
                   />
                 </label>
-                <label className="row small" style={{ gap: 6, marginTop: 10, alignItems: "center" }}>
+                <label className="ws-check">
                   <input type="checkbox" name="copyGithub" value="1" defaultChecked />
                   Copy GitHub connection from this workspace
                 </label>
-                <label className="row small" style={{ gap: 6, marginTop: 6, alignItems: "center" }}>
+                <label className="ws-check">
                   <input type="checkbox" name="copyJira" value="1" defaultChecked />
                   Copy Jira connection from this workspace
                 </label>
-                <label className="row small" style={{ gap: 6, marginTop: 6, alignItems: "center" }}>
+                <label className="ws-check">
                   <input type="checkbox" name="copyPreview" value="1" defaultChecked />
                   Copy live preview app settings for this repository
                 </label>
               </div>
 
-              <div className="panel" style={{ margin: 0, padding: 12 }}>
-                <p className="small" style={{ margin: "0 0 8px", fontWeight: 600 }}>
-                  Sync steps
-                </p>
-                <div className="stack" style={{ gap: 6 }}>
+              <div className="ws-dialog-section">
+                <strong style={{ fontSize: 12.5 }}>Sync steps</strong>
+                <div className="stack" style={{ gap: 7 }}>
                   {["Sync code", "Sync design", "Sync UMLs", "Sync user stories", "Sync tests", "Sync release notes", "Sync bugs"].map((step) => (
-                    <div key={step} className="row small" style={{ gap: 8, alignItems: "center" }}>
-                      <span
-                        style={{
-                          width: 7,
-                          height: 7,
-                          borderRadius: 99,
-                          background: newName.trim() ? "#151514" : "#d8d4c9",
-                          display: "inline-block",
-                        }}
-                      />
+                    <div key={step} className="ws-step">
+                      <span className={`ws-step-dot${newName.trim() ? " ready" : ""}`} />
                       {step}
                     </div>
                   ))}
                 </div>
-                <p className="small muted" style={{ margin: "8px 0 0" }}>
+                <span className="small muted">
                   {newName.trim()
                     ? "Ready — the new workspace will start syncing these steps."
                     : "Name the workspace to enable creation."}
-                </p>
+                </span>
               </div>
 
               <div className="row" style={{ gap: 8, justifyContent: "flex-end" }}>
