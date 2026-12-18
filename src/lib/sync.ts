@@ -1685,6 +1685,10 @@ export async function runSyncJob(companyId: string, kind: SyncKind): Promise<str
         screens = enriched;
         await update({ progress: 55 });
       }
+      // Restore preview config remembered for this repository if it was
+      // cleared by a repo switch earlier.
+      const { ensurePreviewRestored } = await import("./preview-config");
+      await ensurePreviewRestored(companyId).catch(() => null);
       // If the workspace has a live app URL configured, capture real
       // screenshots of the app's static screens for the visuals.
       const { captureAppScreenshots } = await import("./workspace-screenshots");

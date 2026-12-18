@@ -321,6 +321,12 @@ export async function disconnectGithub(): Promise<void> {
   const user = await requireUser();
   if (!can.manageCompany(user.role)) return;
 
+  const beforeDisconnect = await db.company.findUnique({
+    where: { id: user.companyId },
+    select: { githubDefaultRepo: true },
+  });
+  const { savePreviewForRepo } = await import("@/lib/preview-config");
+  await savePreviewForRepo(user.companyId, beforeDisconnect?.githubDefaultRepo ?? null);
   await db.company.update({
     where: { id: user.companyId },
     data: {

@@ -102,6 +102,7 @@ model Company {
   designProposals    DesignProposal[]
   workspaceOutputs   WorkspaceOutput[]
   notifications      Notification[]
+  repoPreviews       RepoPreview[]
 }
 
 // ---------------------------------------------------------------------------
@@ -544,6 +545,26 @@ model WorkspaceOutput {
   updatedAt   DateTime @updatedAt
 
   @@unique([companyId, kind])
+  @@index([companyId])
+}
+
+// Live preview app configuration remembered per connected repository so
+// switching away and back restores the preview URL, login and demo roles.
+model RepoPreview {
+  id                    String   @id @default(cuid())
+  companyId             String
+  company               Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  repoFullName          String
+  appBaseUrl            String
+  appLoginPath          String?
+  appTestEmail          String?
+  appTestPasswordCipher String?
+  previewRolesCipher    String?
+  previewDevice         String   @default("desktop")
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  @@unique([companyId, repoFullName])
   @@index([companyId])
 }
 

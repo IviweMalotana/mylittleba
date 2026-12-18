@@ -46,7 +46,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
   const existing = await db.company.findUnique({
     where: { id: user.companyId },
-    select: { appTestPasswordCipher: true },
+    select: { appTestPasswordCipher: true, githubDefaultRepo: true },
   });
   const passwordCipher =
     passwordInput
@@ -67,6 +67,11 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       previewDevice: device,
     },
   });
+
+  // Remember this config against the current repo so switching repos and back
+  // restores it automatically.
+  const { savePreviewForRepo } = await import("@/lib/preview-config");
+  await savePreviewForRepo(user.companyId, existing?.githubDefaultRepo ?? null);
 
   // The old design output may have been captured against a different URL.
   await db.workspaceOutput

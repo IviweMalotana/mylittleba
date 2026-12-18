@@ -97,10 +97,17 @@ export async function addCompanyRepo(companyId: string, rawFullName: string): Pr
       where: { id: companyId },
       select: { githubDefaultRepo: true },
     });
+    const previousRepo = before?.githubDefaultRepo ?? null;
+    if (previousRepo && previousRepo.toLowerCase() !== fullName.toLowerCase()) {
+      const { savePreviewForRepo } = await import("./preview-config");
+      await savePreviewForRepo(companyId, previousRepo);
+    }
     await db.company.update({ where: { id: companyId }, data: { githubDefaultRepo: fullName } });
-    if (before?.githubDefaultRepo?.toLowerCase() !== fullName.toLowerCase()) {
+    if (previousRepo?.toLowerCase() !== fullName.toLowerCase()) {
       const { resetWorkspaceOutputs } = await import("./sync");
+      const { restorePreviewForRepo } = await import("./preview-config");
       await resetWorkspaceOutputs(companyId);
+      await restorePreviewForRepo(companyId, fullName);
     }
   }
 }
@@ -113,14 +120,22 @@ export async function setCompanyDefaultRepo(companyId: string, repoId: string): 
     where: { id: companyId },
     select: { githubDefaultRepo: true },
   });
+  const previousRepo = before?.githubDefaultRepo ?? null;
+  const changed = previousRepo?.toLowerCase() !== repo.fullName.toLowerCase();
+  if (changed && previousRepo) {
+    const { savePreviewForRepo } = await import("./preview-config");
+    await savePreviewForRepo(companyId, previousRepo);
+  }
   await db.$transaction([
     db.repo.updateMany({ where: { companyId }, data: { isDefault: false } }),
     db.repo.update({ where: { id: repo.id }, data: { isDefault: true } }),
     db.company.update({ where: { id: companyId }, data: { githubDefaultRepo: repo.fullName } }),
   ]);
-  if (before?.githubDefaultRepo?.toLowerCase() !== repo.fullName.toLowerCase()) {
+  if (changed) {
     const { resetWorkspaceOutputs } = await import("./sync");
+    const { restorePreviewForRepo } = await import("./preview-config");
     await resetWorkspaceOutputs(companyId);
+    await restorePreviewForRepo(companyId, repo.fullName);
   }
 }
 
@@ -128,16 +143,24 @@ export async function setCompanyDefaultRepo(companyId: string, repoId: string): 
 export async function removeCompanyRepo(companyId: string, repoId: string): Promise<void> {
   const repo = await db.repo.findFirst({ where: { id: repoId, companyId } });
   if (!repo) return;
+  if (repo.isDefault) {
+    const { savePreviewForRepo } = await import("./preview-config");
+    await savePreviewForRepo(companyId, repo.fullName);
+  }
   await db.repo.delete({ where: { id: repo.id } });
   if (repo.isDefault) {
     const next = await db.repo.findFirst({ where: { companyId }, orderBy: { createdAt: "asc" } });
+    let nextRepo: string | null = null;
     if (next) {
       await db.repo.update({ where: { id: next.id }, data: { isDefault: true } });
       await db.company.update({ where: { id: companyId }, data: { githubDefaultRepo: next.fullName } });
+      nextRepo = next.fullName;
     } else {
       await db.company.update({ where: { id: companyId }, data: { githubDefaultRepo: null } });
     }
     const { resetWorkspaceOutputs } = await import("./sync");
+    const { restorePreviewForRepo } = await import("./preview-config");
     await resetWorkspaceOutputs(companyId);
+    await restorePreviewForRepo(companyId, nextRepo);
   }
 }

@@ -46,20 +46,21 @@ export async function chooseWorkspaceRepo(formData: FormData): Promise<void> {
   });
   if (row) await setCompanyDefaultRepo(user.companyId, row.id);
   else {
+    if (
+      company.githubDefaultRepo &&
+      company.githubDefaultRepo.toLowerCase() !== fullName.toLowerCase()
+    ) {
+      const { savePreviewForRepo } = await import("@/lib/preview-config");
+      await savePreviewForRepo(user.companyId, company.githubDefaultRepo);
+    }
     await db.company.update({
       where: { id: user.companyId },
       data: { githubDefaultRepo: fullName },
     });
-  }
-  // Sync outputs belong to the repository they were read from. Selecting any
-  // different repository (including the first one after a reconnect) resets
-  // them so the workspace must Sync from scratch.
-  if (
-    !company.githubDefaultRepo ||
-    company.githubDefaultRepo.toLowerCase() !== fullName.toLowerCase()
-  ) {
     const { resetWorkspaceOutputs } = await import("@/lib/sync");
+    const { restorePreviewForRepo } = await import("@/lib/preview-config");
     await resetWorkspaceOutputs(user.companyId);
+    await restorePreviewForRepo(user.companyId, fullName);
   }
   await db.notification
     .updateMany({
