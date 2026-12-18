@@ -346,6 +346,92 @@ export default async function SettingsPage(
         </div>
       </section>
 
+      <section className="panel" id="preview">
+        <div className="panel-head">
+          <h2>Live preview app</h2>
+          <span className={`badge ${company?.appBaseUrl ? "ok" : ""}`}>
+            {company?.appBaseUrl ? "Configured" : "Not configured"}
+          </span>
+        </div>
+        <div className="panel-body stack">
+          <p className="muted small" style={{ margin: 0 }}>
+            The rebuilt demo app that Design sync crawls and the{" "}
+            <strong>Live app ↗</strong> button opens. Config is remembered per
+            repository.
+          </p>
+          {manage ? (
+            <form action="/api/workspace/preview" method="post" className="stack" style={{ gap: 8 }}>
+              <input type="hidden" name="next" value="/settings" />
+              <input
+                className="form-input"
+                name="appBaseUrl"
+                type="url"
+                required
+                defaultValue={company?.appBaseUrl ?? ""}
+                placeholder="https://your-app.example.com"
+                aria-label="Live app URL"
+              />
+              <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                <input
+                  className="form-input"
+                  style={{ maxWidth: 150 }}
+                  name="appLoginPath"
+                  defaultValue={company?.appLoginPath ?? "/login"}
+                  placeholder="/login"
+                  aria-label="Login path"
+                />
+                <select
+                  className="form-input"
+                  style={{ maxWidth: 220 }}
+                  name="device"
+                  defaultValue={company?.previewDevice ?? "desktop"}
+                  aria-label="Preview device"
+                >
+                  <option value="desktop">Desktop preview</option>
+                  <option value="mobile">Mobile phone frame</option>
+                </select>
+              </div>
+              <input
+                className="form-input"
+                name="appTestEmail"
+                type="email"
+                defaultValue={company?.appTestEmail ?? ""}
+                placeholder="Demo test account email"
+                aria-label="Demo test account email"
+              />
+              <input
+                className="form-input"
+                name="appTestPassword"
+                type="password"
+                autoComplete="off"
+                placeholder={
+                  company?.appBaseUrl
+                    ? "Demo password (leave blank to keep)"
+                    : "Demo test account password"
+                }
+                aria-label="Demo test account password"
+              />
+              <textarea
+                className="form-input"
+                style={{ minHeight: 64 }}
+                name="roles"
+                placeholder={"Role accounts, one per line (leave blank to keep current):\nowner | owner@example.com | password"}
+                aria-label="Demo role accounts"
+              />
+              <div className="row" style={{ gap: 8 }}>
+                <button className="btn secondary small" type="submit">
+                  Save preview app &amp; reset design
+                </button>
+              </div>
+            </form>
+          ) : (
+            <p className="small muted" style={{ margin: 0 }}>
+              Ask an owner or admin to configure the preview app.
+            </p>
+          )}
+        </div>
+      </section>
+
       <div className="row small muted" style={{ gap: 14, flexWrap: "wrap", marginTop: 18 }}>
         <Link href="/members">Team</Link>
         <Link href="/knowledge">Knowledge</Link>

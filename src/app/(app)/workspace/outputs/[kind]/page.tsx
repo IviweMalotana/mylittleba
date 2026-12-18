@@ -78,6 +78,30 @@ function parseUml(dataJson: string): UmlDiagramView[] {
   }
 }
 
+function parseStorySections(content: string): Array<{ title: string; body: string }> {
+  const lines = content.split(/\r?\n/);
+  const sections: Array<{ title: string; body: string[] }> = [];
+  let current: { title: string; body: string[] } | null = null;
+  for (const line of lines) {
+    const match = line.match(/^#{1,3}\s+(.+?)\s*$/);
+    if (match) {
+      current = { title: match[1].replace(/^Story\s+\d+\s*[:.-]\s*/i, "").trim(), body: [] };
+      sections.push(current);
+    } else if (current) {
+      current.body.push(line);
+    } else if (line.trim()) {
+      current = { title: "Overview", body: [line] };
+      sections.push(current);
+    }
+  }
+  return sections
+    .map((section) => ({
+      title: section.title,
+      body: section.body.join("\n").trim(),
+    }))
+    .filter((section) => section.title || section.body);
+}
+
 export default async function WorkspaceOutputPage(props: {
   params: Promise<{ kind: string }>;
   searchParams?: Promise<{ view?: string }>;
@@ -246,6 +270,45 @@ export default async function WorkspaceOutputPage(props: {
           )}        </>
       ) : kind === "uml" ? (
         <UmlViewer diagrams={uml} />
+      ) : kind === "stories" ? (
+        <div className="stack" style={{ gap: 8 }}>
+          {parseStorySections(output.content).map((story, index) => (
+            <details
+              key={`${story.title}-${index}`}
+              className="panel"
+              style={{ margin: 0, padding: 0 }}
+              open={index === 0}
+            >
+              <summary
+                style={{
+                  cursor: "pointer",
+                  padding: "12px 14px",
+                  fontWeight: 500,
+                  fontSize: 13.5,
+                  listStyle: "none",
+                }}
+              >
+                <span className="mono muted small" style={{ marginRight: 8 }}>
+                  {String(index + 1).padStart(2, "0")}
+                </span>
+                {story.title}
+              </summary>
+              <div style={{ padding: "0 14px 14px" }}>
+                <pre
+                  style={{
+                    whiteSpace: "pre-wrap",
+                    margin: 0,
+                    fontFamily: "inherit",
+                    fontSize: 13.5,
+                    lineHeight: 1.65,
+                  }}
+                >
+                  {story.body}
+                </pre>
+              </div>
+            </details>
+          ))}
+        </div>
       ) : (
         <div className="panel">
           <div className="panel-head">

@@ -46,7 +46,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
   const existing = await db.company.findUnique({
     where: { id: user.companyId },
-    select: { appTestPasswordCipher: true, githubDefaultRepo: true },
+    select: { appTestPasswordCipher: true, githubDefaultRepo: true, previewRolesCipher: true },
   });
   const passwordCipher =
     passwordInput
@@ -63,7 +63,10 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       appLoginPath: appBaseUrl ? loginPath : null,
       appTestEmail: appBaseUrl ? email : null,
       appTestPasswordCipher: passwordCipher,
-      previewRolesCipher: roles.length > 0 ? encryptSecret(JSON.stringify(roles)) : null,
+      previewRolesCipher:
+        roles.length > 0
+          ? encryptSecret(JSON.stringify(roles))
+          : existing?.previewRolesCipher ?? null,
       previewDevice: device,
     },
   });

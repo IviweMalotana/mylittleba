@@ -1533,6 +1533,338 @@ export function buildSystemDiagrams(snapshot: RepoSnapshot): SystemDiagram[] {
   return sources;
 }
 
+interface ParsedField {
+  name: string;
+  type: string;
+  optional: boolean;
+  list: boolean;
+}
+interface ParsedModel {
+  name: string;
+  fields: ParsedField[];
+}
+
+function parsePrismaModels(schema: string): { models: ParsedModel[]; enums: Record<string, string[]> } {
+  const models: ParsedModel[] = [];
+  for (const match of schema.matchAll(/model\s+(\w+)\s*\{([\s\S]*?)\n\}/g)) {
+    const name = match[1];
+    const body = match[2];
+    const fields: ParsedField[] = [];
+    for (const line of body.split("\n")) {
+      const clean = line.trim();
+      if (!clean || clean.startsWith("//") || clean.startsWith("@@")) continue;
+      const f = clean.match(/^(\w+)\s+(\w+)(\[\])?(\?)?/);
+      if (!f) continue;
+      fields.push({
+        name: f[1],
+        type: f[2],
+        list: Boolean(f[3]),
+        optional: Boolean(f[4]),
+      });
+    }
+    models.push({ name, fields });
+  }
+  const enums: Record<string, string[]> = {};
+  for (const match of schema.matchAll(/enum\s+(\w+)\s*\{([\s\S]*?)\n\}/g)) {
+    enums[match[1]] = match[2]
+      .split("\n")
+      .map((l) => l.trim())
+      .filter((l) => l && !l.startsWith("//") && !l.startsWith("@@"));
+  }
+  return { models, enums };
+}
+
+function prismaFieldType(type: string, enums: Record<string, string[]>): string {
+  if (enums[type]) return "string";
+  const map: Record<string, string> = {
+    String: "string",
+    Int: "int",
+    BigInt: "bigint",
+    Float: "float",
+    Decimal: "decimal",
+    Boolean: "boolean",
+    DateTime: "datetime",
+    Json: "json",
+    Bytes: "bytes",
+  };
+  return map[type] ?? "string";
+}
+
+/**
+ * Granular system diagrams from the real repository: Prisma data model,
+ * dependencies/deployment, API routes, captured live screens and UI states.
+ */
+async function buildGranularSystemDiagrams(
+  snapshot: RepoSnapshot,
+  companyId: string
+): Promise<SystemDiagram[]> {
+  const token = snapshot.token ?? "";
+  const read = async (path: string) =>
+    token ? readRepoFile(token, snapshot.repo, path, snapshot.branch) : "";
+
+  const schemaPath =
+    snapshot.paths.find((p) => /(^|\/)prisma\/schema\.prisma$/i.test(p)) ??
+    snapshot.paths.find((p) => /schema\.prisma$/i.test(p)) ??
+    "";
+  const schema = schemaPath ? await read(schemaPath) : "";
+  const { models, enums } = parsePrismaModels(schema);
+
+  const packagePath =
+    snapshot.paths.find((p) => /(^|\/)package\.json$/.test(p)) ?? "";
+  let deps: Record<string, string> = {};
+  const packageJsonText = packagePath ? await read(packagePath) : "";
+  if (packageJsonText) {
+    try {
+      const pkg = JSON.parse(packageJsonText) as {
+        dependencies?: Record<string, string>;
+        devDependencies?: Record<string, string>;
+      };
+      deps = { ...(pkg.dependencies ?? {}), ...(pkg.devDependencies ?? {}) };
+    } catch {
+      deps = {};
+    }
+  }
+  const hasDep = (re: RegExp) => Object.keys(deps).filter((k) => re.test(k));
+
+  let designStates: Array<{ name: string; route: string; state: string; kind: string; role?: string }> = [];
+  try {
+    const designRow = await db.workspaceOutput.findUnique({
+      where: { companyId_kind: { companyId, kind: "design" } },
+      select: { dataJson: true },
+    });
+    const parsed = JSON.parse(designRow?.dataJson || "{}") as { states?: typeof designStates };
+    designStates = Array.isArray(parsed.states) ? parsed.states : [];
+  } catch {
+    designStates = [];
+  }
+
+  const pages = designStates.filter((s) => ["page", "auth", "role"].includes(s.kind));
+  const uniquePages: Array<{ name: string; route: string; role?: string }> = [];
+  const seenRoutes = new Set<string>();
+  for (const state of pages) {
+    if (seenRoutes.has(state.route)) continue;
+    seenRoutes.add(state.route);
+    uniquePages.push({ name: state.name, route: state.route, role: state.role });
+  }
+
+  const apiPaths = snapshot.paths
+    .filter((p) => /(^|\/)(app|src\/app)\/api\/.*\/route\.(ts|js|tsx|jsx)$/.test(p) || /(^|\/)pages\/api\/.*\.(ts|js)$/.test(p))
+    .map((p) => {
+      const seg = p.replace(/^src\//, "").replace(/^(app|pages)\//, "");
+      return "/" + seg.replace(/\/route\.(ts|js|tsx|jsx)$/, "").replace(/\.(ts|js)$/, "").replace(/\/index$/, "");
+    })
+    .filter((v, i, arr) => arr.indexOf(v) === i)
+    .slice(0, 20);
+
+  const diagrams: SystemDiagram[] = [];
+
+  // 1. System context
+  const externals: string[] = [];
+  if (hasDep(/deepgram/i).length || /deepgram/i.test(snapshot.readme)) externals.push("Deepgram (live audio)");
+  if (hasDep(/paystack/i).length || /paystack/i.test(snapshot.readme)) externals.push("Paystack (billing)");
+  if (hasDep(/resend|nodemailer|postmark/i).length || /email|resend/i.test(snapshot.readme)) externals.push("Email (Resend/SMTP)");
+  if (hasDep(/deepseek|openai|anthropic/i).length || /deepseek/i.test(snapshot.readme)) externals.push("AI provider");
+  if (hasDep(/s3|aws-sdk|r2/i).length) externals.push("Object storage");
+  const framework = hasDep(/^next$/i).length ? `Next.js ${deps.next ?? ""}` : hasDep(/^react$/i).length ? "React" : hasDep(/fastapi/i).length ? "FastAPI" : snapshot.language || "Web app";
+  const dbLabel = /postgresql/i.test(schema) ? "PostgreSQL" : /sqlite/i.test(schema) ? "SQLite" : "Database";
+  const contextSource = [
+    "flowchart LR",
+    "  U[User / browser] --> APP[" + mermaidSafe(`${framework} app`) + "]",
+    "  A[Admin / owner] --> APP",
+    "  DESK[Desktop wrapper] -.-> APP",
+    ...(externals.length
+      ? externals.map((name, i) => `  APP --> EXT${i + 1}["${mermaidSafe(name)}"]`)
+      : []),
+    `  APP --> DB[(${dbLabel})]`,
+  ].join("\n");
+  diagrams.push({ kind: "context", label: "System context", source: contextSource, notes: `Framework ${framework}; data store ${dbLabel}.` });
+
+  // 2. Use cases from captured live pages
+  if (uniquePages.length > 0) {
+    const roles = [...new Set(uniquePages.map((p) => p.role || "Visitor"))].slice(0, 5);
+    const useLines = ["flowchart LR", ...roles.map((r, i) => `  R${i + 1}(["${mermaidSafe(r)}"])`)];
+    uniquePages.slice(0, 16).forEach((page, i) => {
+      useLines.push(`  UC${i + 1}["${mermaidSafe(`${page.name} (${page.route})`)}"]`);
+      const roleIndex = Math.max(0, roles.indexOf(page.role || "Visitor"));
+      useLines.push(`  R${roleIndex + 1} --> UC${i + 1}`);
+    });
+    diagrams.push({ kind: "usecase", label: "Use cases", source: useLines.join("\n"), notes: `${uniquePages.length} captured pages and their actors.` });
+  }
+
+  // 3. Component diagram from actual module folders
+  const moduleCounts = new Map<string, number>();
+  for (const path of snapshot.paths) {
+    const segs = path.split("/");
+    let key = segs.length > 2 ? segs.slice(0, 2).join("/") : segs[0];
+    if (segs[0] === "src" && segs.length > 3) key = segs.slice(0, 3).join("/");
+    if (/(node_modules|\.next|public|prisma\/migrations)/.test(key)) continue;
+    moduleCounts.set(key, (moduleCounts.get(key) ?? 0) + 1);
+  }
+  const topModules = [...moduleCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 14);
+  const compLines = ["flowchart TD", `  APP["${mermaidSafe(snapshot.repo.split("/").pop() || "app")}"]`];
+  topModules.forEach(([key, count], i) => {
+    compLines.push(`  M${i + 1}["${mermaidSafe(key)} (${count} files)"]`);
+    compLines.push(`  APP --> M${i + 1}`);
+  });
+  diagrams.push({ kind: "component", label: "Components", source: compLines.join("\n"), notes: "Actual top-level source modules and file counts." });
+
+  // 4. Class model from Prisma models
+  if (models.length > 0) {
+    const lines = ["classDiagram"];
+    const names = new Set(models.map((m) => m.name));
+    for (const model of models.slice(0, 12)) {
+      lines.push(`  class ${model.name} {`);
+      for (const field of model.fields.slice(0, 14)) {
+        if (names.has(field.type) || field.type.endsWith("[]")) continue;
+        lines.push(`    +${prismaFieldType(field.type, enums)} ${field.name}${field.optional ? "?" : ""}`);
+      }
+      lines.push("  }");
+    }
+    for (const model of models) {
+      for (const field of model.fields) {
+        if (!names.has(field.type) || field.type === model.name) continue;
+        lines.push(`  ${model.name} --> ${field.type} : ${mermaidSafe(field.name)}`);
+      }
+    }
+    diagrams.push({ kind: "class", label: "Class model", source: lines.join("\n"), notes: `${models.length} Prisma models with real fields and relations.` });
+  }
+
+  // 5. Detailed ERD from Prisma models
+  if (models.length > 0) {
+    const lines = ["erDiagram"];
+    const names = new Set(models.map((m) => m.name));
+    for (const model of models.slice(0, 15)) {
+      lines.push(`  ${model.name} {`);
+      for (const field of model.fields.slice(0, 16)) {
+        if (names.has(field.type)) continue;
+        const isId = field.name === "id";
+        lines.push(
+          `    ${prismaFieldType(field.type, enums)} ${field.name}${isId ? " PK" : ""}${field.optional ? ' "optional"' : ""}`
+        );
+      }
+      lines.push("  }");
+    }
+    const seenRel = new Set<string>();
+    for (const model of models) {
+      for (const field of model.fields) {
+        if (!names.has(field.type) || field.type === model.name) continue;
+        const key = [model.name, field.type, field.name].join("|");
+        if (seenRel.has(key)) continue;
+        seenRel.add(key);
+        const card = field.list ? "||--o{" : "||--o|";
+        lines.push(`  ${model.name} ${card} ${field.type} : "${mermaidSafe(field.name)}"`);
+      }
+    }
+    diagrams.push({ kind: "erd", label: "Data model (ERD)", source: lines.join("\n"), notes: "Prisma schema entities, fields, primary keys and relations." });
+  }
+
+  // 6. API / route map
+  if (apiPaths.length > 0) {
+    const lines = ["flowchart LR", "  CLIENT[Browser / UI] --> API[API route handlers]"];
+    apiPaths.forEach((api, i) => {
+      lines.push(`  API --> E${i + 1}["${mermaidSafe(api)}"]`);
+    });
+    lines.push("  API --> DB[(" + dbLabel + ")]");
+    diagrams.push({ kind: "api", label: "API routes", source: lines.join("\n"), notes: `${apiPaths.length} API route handlers detected.` });
+  }
+
+  // 7. Primary sequence from captured pages + data models
+  if (models.length > 0 || uniquePages.length > 0) {
+    const mainPages = uniquePages.filter((p) => !/^\/(login|register|forgot|verify|terms|privacy)/i.test(p.route)).slice(0, 4);
+    const seq = [
+      "sequenceDiagram",
+      "  autonumber",
+      "  actor User",
+      `  participant UI as ${mermaidSafe(framework + " UI")}`,
+      "  participant PAGE as Route handler / page",
+      "  participant AUTH as Auth & session",
+      `  participant ORM as Prisma client`,
+      `  participant DB as ${dbLabel}`,
+    ];
+    if (/login|auth|session/i.test(snapshot.paths.join(" "))) {
+      seq.push("  User->>UI: Open the app");
+      seq.push("  UI->>PAGE: GET /login or /app");
+      seq.push("  PAGE->>AUTH: Verify signed session");
+      seq.push("  AUTH-->>PAGE: User + workspace context");
+    }
+    for (const page of mainPages.slice(0, 3)) {
+      seq.push(`  User->>UI: Open ${mermaidSafe(page.route)}`);
+      seq.push(`  UI->>PAGE: Request ${mermaidSafe(page.name)}`);
+      seq.push("  PAGE->>ORM: Query workspace data");
+      seq.push("  ORM->>DB: SQL");
+      seq.push("  DB-->>ORM: Rows");
+      seq.push("  ORM-->>PAGE: Typed records");
+      seq.push("  PAGE-->>UI: Render screen");
+      seq.push("  UI-->>User: Show " + mermaidSafe(page.name));
+    }
+    diagrams.push({ kind: "sequence", label: "Sequence", source: seq.join("\n"), notes: "Request lifecycle through real pages, auth, Prisma and database." });
+  }
+
+  // 8. UI state transitions from captured interactive states
+  const interactions = designStates.filter((s) => ["dialog", "state", "menu", "hover"].includes(s.kind));
+  if (interactions.length > 0) {
+    const lines = ["stateDiagram-v2"];
+    const byRoute = new Map<string, typeof interactions>();
+    for (const item of interactions) {
+      const list = byRoute.get(item.route) ?? [];
+      list.push(item);
+      byRoute.set(item.route, list);
+    }
+    let count = 0;
+    for (const [route, items] of byRoute) {
+      if (count >= 10) break;
+      const base = "R" + Math.abs(hashString(route)) + "Default";
+      lines.push(`  [*] --> ${base}`);
+      for (const item of items.slice(0, 4)) {
+        if (count >= 10) break;
+        const id = "S" + Math.abs(hashString(`${route}|${item.state}`));
+        lines.push(`  ${base} --> ${id}: ${mermaidSafe(item.state)}`);
+        lines.push(`  ${id} --> ${base}: close / reset`);
+        count++;
+      }
+      lines.push(`  ${base} --> [*]`);
+    }
+    diagrams.push({ kind: "ui-state", label: "UI state machine", source: lines.join("\n"), notes: "Transitions recorded from real dialogs, hover and action states." });
+  }
+
+  // 9. Enum / workflow states from Prisma enums
+  if (Object.keys(enums).length > 0) {
+    const lines = ["stateDiagram-v2"];
+    for (const [name, values] of Object.entries(enums).slice(0, 4)) {
+      const vals = values.map((v) => v.split(/\s+/)[0]).filter(Boolean);
+      if (vals.length < 2) continue;
+      lines.push(`  state ${name} {`);
+      lines.push(`    [*] --> ${vals[0]}`);
+      for (let i = 1; i < vals.length; i++) lines.push(`    ${vals[i - 1]} --> ${vals[i]}`);
+      lines.push("  }");
+    }
+    if (lines.length > 1) diagrams.push({ kind: "workflow", label: "Workflow states", source: lines.join("\n"), notes: "State values declared in the Prisma schema enums." });
+  }
+
+  // 10. Deployment topology
+  const deploy = [
+    "flowchart LR",
+    "  Browser[Browser] --> Edge[Hosting / edge]",
+    `  Edge --> Web["${mermaidSafe(framework)} server"]`,
+    `  Web --> ORM[Prisma]`,
+    `  ORM --> DB[(${dbLabel})]`,
+  ];
+  if (hasDep(/deepgram/i).length) deploy.push("  Web --> DG[Deepgram streaming]");
+  if (hasDep(/paystack/i).length) deploy.push("  Web --> PS[Paystack payments]");
+  if (hasDep(/resend|nodemailer/i).length) deploy.push("  Web --> MAIL[Email delivery]");
+  if (hasDep(/deepseek|openai|anthropic/i).length) deploy.push("  Web --> AI[AI provider]");
+  if (snapshot.paths.some((p) => /^desktop\//.test(p))) deploy.push("  Desktop[Desktop wrapper] -.-> Web");
+  diagrams.push({ kind: "deployment", label: "Deployment", source: deploy.join("\n"), notes: "Runtime topology inferred from dependencies and schema." });
+
+  return diagrams;
+}
+
+function hashString(value: string): number {
+  let hash = 0;
+  for (let i = 0; i < value.length; i++) hash = (hash * 31 + value.charCodeAt(i)) | 0;
+  return hash;
+}
+
 function fallbackOutput(kind: SyncKind, snapshot: RepoSnapshot): string {
   const pages = fileList(snapshot.paths, /(pages|app|routes|views|screens)\//i, 30);
   const components = fileList(snapshot.paths, /(components|ui)\//i, 30);
@@ -1704,7 +2036,7 @@ export async function runSyncJob(companyId: string, kind: SyncKind): Promise<str
       summary = `${states.length} live states · design system`;
       model = "capture";
       await update({ progress: 80 });    } else if (kind === "uml") {
-      const diagrams = buildSystemDiagrams(snapshot);
+      const diagrams = await buildGranularSystemDiagrams(snapshot, companyId);
       dataJson = JSON.stringify({ repo: snapshot.repo, sha: snapshot.sha, diagrams });
       content = diagrams
         .map((diagram) => `## ${diagram.label}\n\n\`\`\`mermaid\n${diagram.source}\n\`\`\``)
