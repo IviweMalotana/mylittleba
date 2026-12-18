@@ -13,12 +13,6 @@ import { notifyCompany } from "./notifications";
 
 export const SYNC_STEPS = [
   {
-    kind: "code",
-    label: "Sync code",
-    blurb: "Read the repository: structure, entry points, routes and data layer.",
-    role: "ba" as const,
-  },
-  {
     kind: "design",
     label: "Sync design",
     blurb: "Learn the screens and build a clickable prototype from the code.",
@@ -1882,25 +1876,6 @@ function fallbackOutput(kind: SyncKind, snapshot: RepoSnapshot): string {
     items.length ? items.map((item) => `- \`${item}\``).join("\n") : `- ${fallback}`;
 
   switch (kind) {
-    case "code":
-      return [
-        header,
-        snapshot.description && `> ${snapshot.description}\n`,
-        `Repository: \`${snapshot.repo}\` · primary language ${snapshot.language || "unknown"} · branch \`${snapshot.branch}\` · ${snapshot.paths.length} files read.`,
-        "",
-        "## Entry points and pages",
-        list(pages, "No page routes detected in the file tree."),
-        "",
-        "## Components",
-        list(components, "No component directory detected."),
-        "",
-        "## APIs and handlers",
-        list(apis, "No API routes detected."),
-        "",
-        "## Data layer",
-        list(data, "No schema or model files detected."),
-        "",
-      ].join("\n");
     case "stories":
       return [
         header,
@@ -1943,7 +1918,6 @@ function fallbackOutput(kind: SyncKind, snapshot: RepoSnapshot): string {
 }
 
 const OUTPUT_PROMPTS: Record<SyncKind, string> = {
-  code: `Write a concise Markdown code baseline for this repository: overview, modules and entry points, routes/pages, data layer, integrations and risks. Use only what the file list and README support; do not invent files.`,
   design: `Write a concise Markdown design baseline: screens and routes, reusable components, layout and spacing rules, typography and colour conventions, and interaction/accessibility rules. Use only what the file list and README support.`,
   uml: `Write a concise Markdown document with 2-3 Mermaid diagrams describing this system: a context/component flow, a data model where entities are detectable, and one key sequence. Keep the Mermaid syntax valid and the whole answer under 900 words.`,
   stories: `Write 6-10 baseline user stories for the capabilities this repository already has. Format each as a heading, "As a ... I want ... so that ...", then 2-4 testable Given/When/Then acceptance criteria. Use only capabilities supported by the file list and README.`,
@@ -1973,18 +1947,7 @@ export async function runSyncJob(companyId: string, kind: SyncKind): Promise<str
     let summary = "";
     let model = "fallback";
 
-    if (kind === "code") {
-      content = fallbackOutput("code", snapshot);
-      dataJson = JSON.stringify({
-        repo: snapshot.repo,
-        branch: snapshot.branch,
-        sha: snapshot.sha,
-        fileCount: snapshot.paths.length,
-      });
-      summary = `${snapshot.repo} · ${snapshot.paths.length} files`;
-      model = "scan";
-      await update({ progress: 75 });
-    } else if (kind === "design") {
+    if (kind === "design") {
       const { ensurePreviewRestored } = await import("./preview-config");
       const preview = await ensurePreviewRestored(companyId);
       const previewUrl = (preview?.appBaseUrl ?? "").trim();

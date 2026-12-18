@@ -193,12 +193,6 @@ function SyncTask({
   const overall = overallProgress(outputs);
   const doneCount = outputs.filter((output) => output.isDone || output.everDone).length;
   const anyRunning = outputs.some((output) => output.isRunning);
-  const codeOutput = outputs.find((output) => output.kind === "code");
-  const codeUpdated = Boolean(
-    codeOutput?.isDone &&
-      (!codeOutput.sourceSha ||
-        (headSha && codeOutput.sourceSha !== headSha))
-  );
 
   return (
     <section className="panel" style={{ marginTop: 22 }} id="sync">
@@ -238,7 +232,7 @@ function SyncTask({
                     )}
                   </div>
                   <div className="row" style={{ flex: "0 0 auto", gap: 6, alignItems: "center" }}>
-                    {output.kind !== "code" && synced && (
+                    {synced && (
                       <Link
                         href={`/workspace/outputs/${output.kind}`}
                         className="btn secondary small"

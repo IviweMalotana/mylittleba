@@ -111,7 +111,6 @@ export default async function WorkspaceOutputPage(props: {
   const { kind } = await props.params;
   const searchParams = await props.searchParams;
   if (!isSyncKind(kind)) notFound();
-  if (kind === "code") redirect("/dashboard");
   const user = await requireUser();
   const company = await db.company.findUnique({
     where: { id: user.companyId },
