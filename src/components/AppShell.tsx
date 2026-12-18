@@ -15,7 +15,6 @@ export function AppShell({
   notificationCount = 0,
   notifications = [],
   workspaces = [],
-  defaultRepo = null,
   isAdmin = false,
   deletionScheduledFor = null,
   children,
@@ -23,7 +22,6 @@ export function AppShell({
   user: { name: string | null; email: string; initials: string };
   companyName: string;
   workspaces?: Array<{ id: string; name: string; role: string }>;
-  defaultRepo?: string | null;
   attentionCount?: number;
   notificationCount?: number;
   notifications?: BellNotification[];
@@ -33,8 +31,7 @@ export function AppShell({
 }) {
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
-  const [createOpen, setCreateOpen] = useState(false);
-  const [newName, setNewName] = useState("");
+
   const isActive = (href: string) =>
     pathname === href || pathname.startsWith(`${href}/`);
 
@@ -89,102 +86,9 @@ export function AppShell({
             );
           })}
         </div>
-        <button
-          type="button"
-          className="btn secondary small"
-          onClick={() => {
-            setMenuOpen(false);
-            setCreateOpen(true);
-          }}
-          style={{ marginTop: 4, width: "100%" }}
-        >
-          + Create workspace
-        </button>
+
       </aside>
 
-      {createOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Create workspace"
-          className="ws-dialog-backdrop"
-          onClick={() => setCreateOpen(false)}
-        >
-          <div className="ws-dialog" onClick={(event) => event.stopPropagation()}>
-            <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
-              <h2>Create workspace</h2>
-              <button type="button" className="link-button" onClick={() => setCreateOpen(false)}>
-                Cancel
-              </button>
-            </div>
-            <form action="/api/workspace/create" method="post" className="stack" style={{ gap: 12, marginTop: 16 }}>
-              <label>
-                Workspace name
-                <input
-                  name="name"
-                  required
-                  value={newName}
-                  onChange={(event) => setNewName(event.target.value)}
-                  className="form-input"
-                  placeholder="My product workspace"
-                  autoFocus
-                />
-              </label>
-
-              <div className="ws-dialog-section">
-                <strong style={{ fontSize: 12.5 }}>GitHub &amp; Jira settings</strong>
-                <label>
-                  Repository (owner/name)
-                  <input
-                    name="repoFullName"
-                    defaultValue={defaultRepo ?? ""}
-                    className="form-input"
-                    placeholder="owner/repo"
-                  />
-                </label>
-                <label className="ws-check">
-                  <input type="checkbox" name="copyGithub" value="1" defaultChecked />
-                  Copy GitHub connection from this workspace
-                </label>
-                <label className="ws-check">
-                  <input type="checkbox" name="copyJira" value="1" defaultChecked />
-                  Copy Jira connection from this workspace
-                </label>
-                <label className="ws-check">
-                  <input type="checkbox" name="copyPreview" value="1" defaultChecked />
-                  Copy live preview app settings for this repository
-                </label>
-              </div>
-
-              <div className="ws-dialog-section">
-                <strong style={{ fontSize: 12.5 }}>Sync steps</strong>
-                <div className="stack" style={{ gap: 7 }}>
-                  {["Sync code", "Sync design", "Sync UMLs", "Sync user stories", "Sync tests", "Sync release notes", "Sync bugs"].map((step) => (
-                    <div key={step} className="ws-step">
-                      <span className={`ws-step-dot${newName.trim() ? " ready" : ""}`} />
-                      {step}
-                    </div>
-                  ))}
-                </div>
-                <span className="small muted">
-                  {newName.trim()
-                    ? "Ready — the new workspace will start syncing these steps."
-                    : "Name the workspace to enable creation."}
-                </span>
-              </div>
-
-              <div className="row" style={{ gap: 8, justifyContent: "flex-end" }}>
-                <button type="button" className="btn secondary small" onClick={() => setCreateOpen(false)}>
-                  Cancel
-                </button>
-                <button type="submit" className="btn small" disabled={!newName.trim()}>
-                  Create workspace
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
       <header className="appv2-bar">
         <div className="appv2-inner">
           <button

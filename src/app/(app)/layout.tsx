@@ -54,7 +54,6 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
         initials: initials(user.name, user.email),
       }}
       companyName={company?.name ?? "Workspace"}
-      defaultRepo={company?.githubDefaultRepo ?? null}
       attentionCount={attentionCount}
       notificationCount={notificationCount}
       workspaces={memberships.map((membership) => ({
