@@ -22,6 +22,9 @@ const SESSION_COOKIE_LEGACY = PRODUCTION
 const ACTIVE_COOKIE = SECURE_COOKIES
   ? "__Host-mylittleba_active"
   : "mylittleba_active";
+const WORKSPACE_COOKIE = SECURE_COOKIES
+  ? "__Host-mylittleba_workspace"
+  : "mylittleba_workspace";
 
 /** Absolute session lifetime (JWT + cookie). */
 const SESSION_MAX_SECONDS = 60 * 60 * 24 * 7;
@@ -145,6 +148,26 @@ export async function destroySession(): Promise<void> {
   store.delete(SESSION_COOKIE);
   for (const name of SESSION_COOKIE_LEGACY) store.delete(name);
   store.delete(ACTIVE_COOKIE);
+  store.delete(WORKSPACE_COOKIE);
+}
+
+/** Switch the active workspace for this session (must be a member). */
+export async function setActiveWorkspace(companyId: string): Promise<boolean> {
+  const session = await readSession();
+  if (!session) return false;
+  const membership = await db.membership.findUnique({
+    where: { userId_companyId: { userId: session.userId, companyId } },
+    select: { id: true },
+  });
+  if (!membership) return false;
+  (await cookies()).set(WORKSPACE_COOKIE, companyId, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: SECURE_COOKIES,
+    path: "/",
+    maxAge: 60 * 60 * 24 * 7,
+  });
+  return true;
 }
 
 export async function readSession(): Promise<SessionPayload | null> {
@@ -211,14 +234,19 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
 
   const user = await db.user.findUnique({
     where: { id: session.userId },
-    include: { memberships: { include: { company: true }, take: 1 } },
+    include: { memberships: { include: { company: true } } },
   });
   if (!user || user.memberships.length === 0) return null;
 
   // A bumped session version invalidates every cookie issued before it.
   if ((session.sv ?? 0) !== (user.sessionVersion ?? 0)) return null;
 
-  const membership = user.memberships[0];
+  const store = await cookies();
+  const workspaceId = store.get(WORKSPACE_COOKIE)?.value;
+  const membership =
+    (workspaceId
+      ? user.memberships.find((item) => item.companyId === workspaceId)
+      : null) ?? user.memberships[0];
   return {
     id: user.id,
     email: user.email,

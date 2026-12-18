@@ -159,7 +159,7 @@ export default async function WorkspaceOutputPage(props: {
   const design = kind === "design" ? parseDesign(output?.dataJson ?? "") : null;
   const uml = kind === "uml" ? parseUml(output?.dataJson ?? "") : [];
 
-  const bugs: Array<{
+  let bugs: Array<{
     id: string;
     title: string;
     severity: string;
@@ -168,118 +168,16 @@ export default async function WorkspaceOutputPage(props: {
     fixTitle: string;
     fixDescription: string;
   }> = [];
-  if (kind === "release" && view === "bugs") {
+  if (kind === "bugs") {
     try {
-      const rows = await db.workspaceOutput.findMany({
-        where: { companyId: user.companyId },
-        select: { kind: true, status: true, error: true },
-      });
-      for (const row of rows) {
-        if (row.status === "error" && row.error) {
-          bugs.push({
-            id: `sync-${row.kind}`,
-            title: `${row.kind.replace(/^sync_/, "")} sync failed`,
-            severity: "high",
-            source: "Deployment / sync",
-            detail: row.error,
-            fixTitle: `Fix ${row.kind.replace(/^sync_/, "")} sync failure`,
-            fixDescription: `The ${row.kind.replace(/^sync_/, "")} sync failed with: ${row.error}. Please investigate and fix.`,
-          });
-        }
-      }
+      const parsed = JSON.parse(output?.dataJson || "{}") as {
+        bugs?: typeof bugs;
+      };
+      if (Array.isArray(parsed.bugs)) bugs = parsed.bugs;
     } catch {
-      // ignore bug scan query errors
-    }
-    try {
-      const defects = await db.defect.findMany({
-        where: {
-          request: { companyId: user.companyId },
-          status: { in: ["open", "in_progress"] },
-        },
-        orderBy: { createdAt: "desc" },
-        take: 20,
-        select: {
-          id: true,
-          title: true,
-          severity: true,
-          status: true,
-          steps: true,
-          expected: true,
-          actual: true,
-        },
-      });
-      for (const defect of defects) {
-        bugs.push({
-          id: `defect-${defect.id}`,
-          title: defect.title,
-          severity: defect.severity,
-          source: `UAT defect · ${defect.status}`,
-          detail: [defect.steps, defect.expected && `Expected: ${defect.expected}`, defect.actual && `Actual: ${defect.actual}`]
-            .filter(Boolean)
-            .join("\n"),
-          fixTitle: `Fix bug: ${defect.title}`,
-          fixDescription: `${defect.actual || defect.title}\n\nSteps: ${defect.steps || "n/a"}\nExpected: ${defect.expected || "n/a"}`,
-        });
-      }
-    } catch {
-      // ignore
-    }
-    if (!previewUrl) {
-      bugs.push({
-        id: "preview-missing",
-        title: "Live preview app is not configured",
-        severity: "medium",
-        source: "Deployment",
-        detail: "Design sync cannot capture real screens without a hosted preview URL and demo account.",
-        fixTitle: "Configure live preview app",
-        fixDescription: "Set up a hosted preview app URL and demo account for this workspace so Design sync can crawl the real app.",
-      });
-    } else {
-      try {
-        const res = await fetch(previewUrl, {
-          method: "HEAD",
-          redirect: "follow",
-          cache: "no-store",
-          signal: AbortSignal.timeout(5000),
-        });
-        if (!res.ok && res.status >= 400) {
-          bugs.push({
-            id: "preview-unreachable",
-            title: `Preview app returned HTTP ${res.status}`,
-            severity: "high",
-            source: "Deployment",
-            detail: `${previewUrl} responded with ${res.status}. Users cannot open the live prototype.`,
-            fixTitle: "Fix preview app deployment",
-            fixDescription: `The preview app at ${previewUrl} is returning HTTP ${res.status}. Please restore it.`,
-          });
-        }
-        const frame = res.headers.get("x-frame-options") ?? "";
-        const csp = res.headers.get("content-security-policy") ?? "";
-        if (/deny/i.test(frame) || /frame-ancestors\s+'none'/i.test(csp)) {
-          bugs.push({
-            id: "preview-frame-blocked",
-            title: "Preview app blocks embedding",
-            severity: "low",
-            source: "UX / deployment",
-            detail: "The preview sends X-Frame-Options DENY or frame-ancestors 'none', so it can only open as a separate link.",
-            fixTitle: "Allow preview app to be embedded",
-            fixDescription: "Update response headers so the rebuilt preview app can be framed inside MyLittleBA while still blocking third-party origins.",
-          });
-        }
-      } catch {
-        bugs.push({
-          id: "preview-down",
-          title: "Preview app is unreachable",
-          severity: "high",
-          source: "Deployment",
-          detail: `${previewUrl} did not respond within 5 seconds.`,
-          fixTitle: "Fix unreachable preview app",
-          fixDescription: `The preview app at ${previewUrl} is unreachable. Please check the deployment.`,
-        });
-      }
+      bugs = [];
     }
   }
-
   return (
     <div className="page">
       <div className="small muted" style={{ marginBottom: 14 }}>
@@ -319,24 +217,8 @@ export default async function WorkspaceOutputPage(props: {
               )}
             </>
           )}
-          {done && kind === "release" && (
-            <>
-              <Link
-                href="/workspace/outputs/release"
-                className={`btn small ${view === "bugs" ? "secondary" : ""}`}
-              >
-                Release notes
-              </Link>
-              <Link
-                href="/workspace/outputs/release?view=bugs"
-                className={`btn small ${view === "bugs" ? "" : "secondary"}`}
-              >
-                Bugs
-              </Link>
-            </>
-          )}
           <form action="/api/workspace/sync" method="post">
-            <input type="hidden" name="next" value={`/workspace/outputs/${kind}${view === "bugs" ? "?view=bugs" : ""}`} />
+            <input type="hidden" name="next" value={`/workspace/outputs/${kind}`} />
             <input type="hidden" name="kind" value={kind} />
             <button className="btn secondary small" type="submit">
               {done ? "Resync" : "Sync"}
@@ -415,7 +297,7 @@ export default async function WorkspaceOutputPage(props: {
         <UmlViewer diagrams={uml} />
       ) : kind === "stories" ? (
         <StoriesView content={output.content} />
-      ) : kind === "release" && view === "bugs" ? (
+      ) : kind === "bugs" ? (
         <div className="stack" style={{ gap: 10 }}>
           {bugs.length === 0 ? (
             <div className="panel">

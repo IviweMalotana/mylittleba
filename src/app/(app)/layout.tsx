@@ -14,13 +14,20 @@ function initials(name: string | null, email: string): string {
 
 export default async function AppLayout({ children }: { children: ReactNode }) {
   const user = await requireUser();
-  const [company, attentionCount, notificationCount, notifications] = await Promise.all([
+  const [company, attentionCount, notificationCount, memberships, notifications] = await Promise.all([
     db.company.findUnique({
       where: { id: user.companyId },
       select: { name: true, deletionScheduledFor: true, deletionRequestedAt: true },
     }),
     countAttention(user.companyId),
     unreadNotificationCount(user.companyId),
+    db.membership
+      .findMany({
+        where: { userId: user.id },
+        orderBy: { createdAt: "asc" },
+        include: { company: { select: { id: true, name: true } } },
+      })
+      .catch(() => []),
     db.notification
       .findMany({
         where: { companyId: user.companyId },
@@ -49,6 +56,11 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       companyName={company?.name ?? "Workspace"}
       attentionCount={attentionCount}
       notificationCount={notificationCount}
+      workspaces={memberships.map((membership) => ({
+        id: membership.company.id,
+        name: membership.company.name,
+        role: membership.role,
+      }))}
       notifications={notifications.map((item) => ({
         id: item.id,
         kind: item.kind,

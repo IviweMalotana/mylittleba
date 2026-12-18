@@ -415,9 +415,19 @@ export default async function Workspace(
           <p className="eyebrow">{company?.name ?? "Workspace"}</p>
           <h1>Workspace</h1>
         </div>
-        <div className="row" style={{ gap: 8 }}>
+        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
           <Link href="/requests" className="btn secondary">
             Requests
+          </Link>
+          <Link
+            href="/requests/new"
+            className="btn"
+            title="Describe a change or bug; MyLittleBA checks code, design, UMLs, stories, tests, release notes and bugs, then proposes updates"
+          >
+            Add feature
+          </Link>
+          <Link href="/settings" className="btn secondary">
+            Settings
           </Link>
         </div>
       </header>
@@ -433,30 +443,10 @@ export default async function Workspace(
       <div>
         {/* Left: actions + sync */}
         <section>
-          <div className="row" style={{ gap: 10, alignItems: "center", marginBottom: 16 }}>
-            {locked ? (
-              <span
-                className="btn"
-                aria-disabled="true"
-                style={{ opacity: 0.5, cursor: "not-allowed" }}
-                title="Complete Sync first"
-              >
-                Add feature
-              </span>
-            ) : (
-              <Link
-                href="/requests/new"
-                className="btn"
-                title="Describe a change or bug; MyLittleBA checks code, design, UMLs, stories, tests and release notes, then proposes updates"
-              >
-                Add feature
-              </Link>
-            )}
-          </div>
           {locked && (
             <div className="notice" style={{ marginBottom: 16 }}>
               <strong>Complete Sync first.</strong> The workspace needs its starting
-              code, design, UMLs, stories, tests and release notes from your
+              code, design, UMLs, stories, tests, release notes and bugs from your
               repository before requests and agents unlock.
             </div>
           )}

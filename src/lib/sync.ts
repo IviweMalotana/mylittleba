@@ -48,6 +48,12 @@ export const SYNC_STEPS = [
     blurb: "Write starting customer, technical and internal release notes.",
     role: "release" as const,
   },
+  {
+    kind: "bugs",
+    label: "Sync bugs",
+    blurb: "Scan deployment, preview, sync and UAT issues across the workspace.",
+    role: "qa" as const,
+  },
 ] as const;
 
 export type SyncKind = (typeof SYNC_STEPS)[number]["kind"];
@@ -1943,6 +1949,7 @@ const OUTPUT_PROMPTS: Record<SyncKind, string> = {
   stories: `Write 6-10 baseline user stories for the capabilities this repository already has. Format each as a heading, "As a ... I want ... so that ...", then 2-4 testable Given/When/Then acceptance criteria. Use only capabilities supported by the file list and README.`,
   tests: `Write a baseline test plan in Markdown: scope, 8-12 critical test scenarios with Given/When/Then, regression risks and evidence to capture. Use only capabilities supported by the repository context.`,
   release: `Write baseline release notes in Markdown with three sections: Customer notes, Technical changelog, Internal notes. Base them on the repository context. Do not invent dates or version numbers.`,
+  bugs: `List bugs and issues found across deployment, preview, UX and tests.`,
 };
 
 export async function runSyncJob(companyId: string, kind: SyncKind): Promise<string> {
@@ -2042,6 +2049,25 @@ export async function runSyncJob(companyId: string, kind: SyncKind): Promise<str
         .map((diagram) => `## ${diagram.label}\n\n\`\`\`mermaid\n${diagram.source}\n\`\`\``)
         .join("\n\n");
       summary = `${diagrams.length} diagrams of the system`;
+      model = "scan";
+      await update({ progress: 75 });
+    } else if (kind === "bugs") {
+      const { scanWorkspaceBugs } = await import("./bugs");
+      const findings = await scanWorkspaceBugs(companyId);
+      dataJson = JSON.stringify({ bugs: findings, checkedAt: new Date().toISOString() });
+      content = [
+        `# Bugs and issues - ${snapshot.repo}`,
+        "",
+        findings.length === 0
+          ? "No bugs or deployment/UX issues detected."
+          : findings
+              .map(
+                (bug) =>
+                  `## ${bug.title}\n\n- Severity: ${bug.severity}\n- Source: ${bug.source}\n\n${bug.detail}`
+              )
+              .join("\n\n"),
+      ].join("\n");
+      summary = findings.length === 0 ? "No issues found" : `${findings.length} issue${findings.length === 1 ? "" : "s"} found`;
       model = "scan";
       await update({ progress: 75 });
     } else {

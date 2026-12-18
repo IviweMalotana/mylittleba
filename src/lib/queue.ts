@@ -40,7 +40,8 @@ export type JobKind =
   | "sync_uml"
   | "sync_stories"
   | "sync_tests"
-  | "sync_release";
+  | "sync_release"
+  | "sync_bugs";
 
 const g = globalThis as unknown as { MyLittleBAWorkerStarted?: boolean };
 
