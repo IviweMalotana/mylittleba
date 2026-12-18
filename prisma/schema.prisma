@@ -101,6 +101,7 @@ model Company {
   designVersions     DesignVersion[]
   designProposals    DesignProposal[]
   workspaceOutputs   WorkspaceOutput[]
+  outputVersions     WorkspaceOutputVersion[]
   notifications      Notification[]
   repoPreviews       RepoPreview[]
 }
@@ -546,6 +547,22 @@ model WorkspaceOutput {
 
   @@unique([companyId, kind])
   @@index([companyId])
+}
+
+// One completed snapshot of a workspace output, for the History view.
+model WorkspaceOutputVersion {
+  id          String   @id @default(cuid())
+  companyId   String
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  kind        String
+  summary     String   @default("")
+  content     String   @default("")
+  dataJson    String   @default("")
+  changeLabel String   @default("")
+  sourceSha   String   @default("")
+  createdAt   DateTime @default(now())
+
+  @@index([companyId, kind, createdAt])
 }
 
 // Live preview app configuration remembered per connected repository so

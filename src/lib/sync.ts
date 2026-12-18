@@ -2118,10 +2118,11 @@ export async function runSyncJob(companyId: string, kind: SyncKind): Promise<str
       summary = (firstLine ?? meta.label).slice(0, 200);
     }
 
+    const finalContent = content.trim().slice(0, 60000);
     await update({
       status: "done",
       progress: 100,
-      content: content.trim().slice(0, 60000),
+      content: finalContent,
       dataJson,
       summary: summary || meta.label,
       sourceSha: snapshot.sha,
@@ -2130,6 +2131,19 @@ export async function runSyncJob(companyId: string, kind: SyncKind): Promise<str
       error: null,
       finishedAt: new Date(),
     });
+    await db.workspaceOutputVersion
+      .create({
+        data: {
+          companyId,
+          kind,
+          summary: summary || meta.label,
+          content: finalContent,
+          dataJson,
+          changeLabel: "synced",
+          sourceSha: snapshot.sha,
+        },
+      })
+      .catch(() => null);
     await notifyCompany({
       companyId,
       kind: "sync",

@@ -17,7 +17,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   const [company, attentionCount, notificationCount, memberships, notifications] = await Promise.all([
     db.company.findUnique({
       where: { id: user.companyId },
-      select: { name: true, deletionScheduledFor: true, deletionRequestedAt: true },
+      select: { name: true, deletionScheduledFor: true, deletionRequestedAt: true, githubDefaultRepo: true },
     }),
     countAttention(user.companyId),
     unreadNotificationCount(user.companyId),
@@ -54,6 +54,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
         initials: initials(user.name, user.email),
       }}
       companyName={company?.name ?? "Workspace"}
+      defaultRepo={company?.githubDefaultRepo ?? null}
       attentionCount={attentionCount}
       notificationCount={notificationCount}
       workspaces={memberships.map((membership) => ({

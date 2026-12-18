@@ -390,6 +390,15 @@ export default async function Workspace(
     ? promptRuns.filter((run) => selected.roles.includes(run.role))
     : [];
   const canRun = can.runPipeline(user.role);
+  const tileKinds: Array<{ kind: string; label: string }> = [
+    { kind: "design", label: "Design" },
+    { kind: "uml", label: "UMLs" },
+    { kind: "stories", label: "User stories" },
+    { kind: "tests", label: "Tests" },
+    { kind: "release", label: "Release notes" },
+  ];
+  const tileFor = (kind: string) => outputs.find((item) => item.kind === kind);
+  const canSync = canRun || can.manageCompany(user.role);
 
   return (
     <div className="page">
@@ -455,13 +464,142 @@ export default async function Workspace(
               repository before requests and agents unlock.
             </div>
           )}
-          <SyncTask
-            outputs={outputs}
-            canRun={canRun || can.manageCompany(user.role)}
-            githubConnected={githubConnected}
-            githubRepo={githubRepo}
-            headSha={headSha}
-          />
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fill, minmax(235px, 1fr))",
+              gap: 12,
+            }}
+          >
+            <div className="panel" style={{ margin: 0, padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
+              <strong style={{ fontWeight: 550 }}>Add feature</strong>
+              <p className="small muted" style={{ margin: 0 }}>
+                Describe a change or bug in a chat, then review the handover.
+              </p>
+              <div className="row" style={{ gap: 6, marginTop: "auto" }}>
+                <Link
+                  href="/requests/new"
+                  className="btn small"
+                  title="Start a new feature or bug conversation"
+                >
+                  Add feature
+                </Link>
+              </div>
+            </div>
+
+            {(() => {
+              const bugsOut = tileFor("bugs");
+              const synced = Boolean(bugsOut && (bugsOut.isDone || bugsOut.everDone));
+              const running = Boolean(bugsOut?.isRunning);
+              return (
+                <div className="panel" style={{ margin: 0, padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
+                  <strong style={{ fontWeight: 550 }}>Scan for bugs</strong>
+                  <span className="small muted">
+                    {synced && bugsOut?.updatedAt ? `Last synced ${formatCommit(bugsOut.updatedAt)}` : "Not scanned yet"}
+                  </span>
+                  <div className="row" style={{ gap: 6, marginTop: "auto", flexWrap: "wrap" }}>
+                    <Link
+                      href="/workspace/outputs/bugs"
+                      className="btn secondary small"
+                      title={bugsOut?.blurb ?? "View bugs"}
+                    >
+                      View
+                    </Link>
+                    {running ? (
+                      <button className="btn secondary small" type="button" disabled>
+                        Scanning...
+                      </button>
+                    ) : (
+                      <form action="/api/workspace/sync" method="post">
+                        <input type="hidden" name="kind" value="bugs" />
+                        <button
+                          className="btn small"
+                          type="submit"
+                          disabled={!canSync}
+                          title={bugsOut?.blurb ?? "Scan deployment, UX, sync and UAT issues"}
+                        >
+                          {synced ? "Rescan" : "Scan"}
+                        </button>
+                      </form>
+                    )}
+                    <Link
+                      href="/workspace/outputs/bugs/history"
+                      className="btn secondary small"
+                      title="Bug scan history"
+                    >
+                      History
+                    </Link>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {tileKinds.map(({ kind, label }) => {
+              const out = tileFor(kind);
+              const synced = Boolean(out && (out.isDone || out.everDone));
+              const running = Boolean(out?.isRunning);
+              return (
+                <div
+                  key={kind}
+                  className="panel"
+                  style={{ margin: 0, padding: 14, display: "flex", flexDirection: "column", gap: 10 }}
+                >
+                  <strong style={{ fontWeight: 550 }}>{label}</strong>
+                  <span className="small muted">
+                    {synced && out?.updatedAt
+                      ? `Last synced ${formatCommit(out.updatedAt)}`
+                      : running
+                        ? "Syncing..."
+                        : "Not synced yet"}
+                  </span>
+                  {out?.error && (
+                    <span className="small error-text" style={{ overflowWrap: "anywhere" }}>
+                      {out.error}
+                    </span>
+                  )}
+                  <div className="row" style={{ gap: 6, marginTop: "auto", flexWrap: "wrap" }}>
+                    <Link
+                      href={`/workspace/outputs/${kind}`}
+                      className="btn secondary small"
+                      title={out?.blurb ?? `View ${label}`}
+                    >
+                      View
+                    </Link>
+                    {running ? (
+                      <button className="btn secondary small" type="button" disabled>
+                        Syncing...
+                      </button>
+                    ) : (
+                      <form action="/api/workspace/sync" method="post">
+                        <input type="hidden" name="kind" value={kind} />
+                        <button
+                          className="btn small"
+                          type="submit"
+                          disabled={!canSync || !githubConnected || !githubRepo}
+                          title={
+                            !canSync
+                              ? "Your role cannot run sync"
+                              : !githubConnected || !githubRepo
+                                ? "Connect GitHub and choose a repo first"
+                                : out?.blurb ?? `Sync ${label}`
+                          }
+                        >
+                          {synced ? "Resync" : "Sync"}
+                        </button>
+                      </form>
+                    )}
+                    <Link
+                      href={`/workspace/outputs/${kind}/history`}
+                      className="btn secondary small"
+                      title={`${label} history`}
+                    >
+                      History
+                    </Link>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
 
           {requests.length > 0 && (
             <section style={{ marginTop: 26 }}>
