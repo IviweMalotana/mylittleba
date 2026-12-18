@@ -20,6 +20,7 @@ const KIND_LABEL: Record<string, string> = {
   dialog: "Dialog",
   menu: "Menu",
   hover: "Hover",
+  state: "State change",
 };
 
 export function DesignOutput({

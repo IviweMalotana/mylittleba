@@ -8,7 +8,7 @@ export interface DesignState {
   name: string;
   route: string;
   state: string;
-  kind: "page" | "dialog" | "menu" | "hover" | "role" | "auth";
+  kind: "page" | "dialog" | "menu" | "hover" | "state" | "role" | "auth";
   role?: string;
   description?: string;
   screenshot: string;
@@ -224,9 +224,13 @@ export async function captureDesignStates(companyId: string): Promise<{
     role: string | undefined,
     limit: number
   ) => {
-    // 1. Dialogs / menus opened by buttons.
+    const grab = async () =>
+      page.screenshot({ type: "jpeg", quality: JPEG_QUALITY });
+    const toData = (buf: Buffer) => `data:image/jpeg;base64,${buf.toString("base64")}`;
+
+    // 1. Dialogs / menus / visible state changes opened by buttons.
     const buttons = page.locator('button:visible, [role="button"]:visible');
-    const buttonCount = Math.min(await buttons.count().catch(() => 0), 18);
+    const buttonCount = Math.min(await buttons.count().catch(() => 0), 24);
     const candidates: Array<{ index: number; text: string }> = [];
     for (let i = 0; i < buttonCount; i++) {
       const text = (await buttons.nth(i).innerText().catch(() => "")).replace(/\s+/g, " ").trim();
@@ -238,49 +242,46 @@ export async function captureDesignStates(companyId: string): Promise<{
       ) {
         continue;
       }
-      const hasPopup = (await buttons
-        .nth(i)
-        .getAttribute("aria-haspopup")
-        .catch(() => null)) !== null;
+      const hasPopup =
+        (await buttons.nth(i).getAttribute("aria-haspopup").catch(() => null)) !== null;
       const expanded = await buttons.nth(i).getAttribute("aria-expanded").catch(() => null);
       if (
         hasPopup ||
         expanded !== null ||
-        /(new|add|create|edit|delete|remove|archive|invite|upload|share|menu|options|more|filter|sort|account|profile|settings|help|plan|upgrade|billing|manage|export|disconnect|connect|open|view|show|reset|confirm|cancel)/i.test(
+        /(new|add|create|edit|delete|remove|archive|invite|upload|share|menu|options|more|filter|sort|account|profile|settings|help|plan|upgrade|billing|manage|export|disconnect|connect|open|view|show|reset|confirm|cancel|toggle|switch|tab|theme|dark|light|copy|clear|select|apply)/i.test(
           text
         )
       ) {
         candidates.push({ index: i, text });
       }
     }
-    // Try non-destructive controls first, destructive confirmations afterwards.
     candidates.sort(
       (a, b) =>
         Number(/delete|remove|archive|reset|disconnect/i.test(a.text)) -
         Number(/delete|remove|archive|reset|disconnect/i.test(b.text))
     );
-    for (const candidate of candidates.slice(0, limit)) {
+    for (const candidate of candidates.slice(0, limit + 1)) {
       if (states.length >= MAX_STATES) break;
-      // Block non-GET traffic while probing so a destructive button can open
-      // its confirmation dialog without mutating the demo database.
-      const guard = async (route: import("playwright-core").Route) => {
-        const method = route.request().method();
+      const guard = async (r: import("playwright-core").Route) => {
+        const method = r.request().method();
         if (method === "GET" || method === "HEAD" || method === "OPTIONS") {
-          await route.continue().catch(() => null);
+          await r.continue().catch(() => null);
         } else {
-          await route.abort().catch(() => null);
+          await r.abort().catch(() => null);
         }
       };
       try {
         const button = buttons.nth(candidate.index);
         if (!(await button.isVisible().catch(() => false))) continue;
-        const before = await page.locator(OVERLAY_SELECTOR).count().catch(() => 0);
+        const beforeBuf = await grab();
+        const beforeOverlay = await page.locator(OVERLAY_SELECTOR).count().catch(() => 0);
         await page.route("**/*", guard);
         await button.click({ timeout: 2000 }).catch(() => null);
         await page.waitForTimeout(450);
-        const after = await page.locator(OVERLAY_SELECTOR).count().catch(() => 0);
+        const afterBuf = await grab();
+        const afterOverlay = await page.locator(OVERLAY_SELECTOR).count().catch(() => 0);
         const changedUrl = routePath(page.url(), baseUrl) !== route;
-        if (!changedUrl && after > before && (await visibleOverlay(page))) {
+        if (!changedUrl && afterOverlay > beforeOverlay && (await visibleOverlay(page))) {
           const heading = await page
             .locator('[role="dialog"] h2, [role="dialog"] h3, [role="dialog"] [role="heading"], dialog h2, [role="menu"] [role="menuitem"]')
             .first()
@@ -293,25 +294,50 @@ export async function captureDesignStates(companyId: string): Promise<{
             kind: "dialog",
             role,
             description: "Opened from " + candidate.text,
-            screenshot: await screenshotData(page),
+            screenshot: toData(afterBuf),
           });
           await closeOverlay(page);
+        } else if (
+          !changedUrl &&
+          !beforeBuf.equals(afterBuf) &&
+          !(await visibleOverlay(page))
+        ) {
+          // Any visible state change (colour, toggled classes, tabs, validation
+          // message) is recorded as its own screen state.
+          addState({
+            name: "State change - " + candidate.text,
+            route,
+            state: "Action - " + candidate.text,
+            kind: "state",
+            role,
+            description: "Visible result after clicking " + candidate.text,
+            screenshot: toData(afterBuf),
+          });
         }
         await page.unroute("**/*", guard).catch(() => null);
         if (changedUrl) {
-          await page.goto(`${baseUrl}${route}`, { waitUntil: "domcontentloaded", timeout: 15000 }).catch(() => null);
+          await page.goto(`${baseUrl}${route}`, {
+            waitUntil: "domcontentloaded",
+            timeout: 15000,
+          }).catch(() => null);
         } else if (await visibleOverlay(page)) {
           await closeOverlay(page);
         }
         await page.waitForTimeout(200);
       } catch {
         await page.unroute("**/*", guard).catch(() => null);
-        await page.goto(`${baseUrl}${route}`, { waitUntil: "domcontentloaded", timeout: 15000 }).catch(() => null);
+        await page.goto(`${baseUrl}${route}`, {
+          waitUntil: "domcontentloaded",
+          timeout: 15000,
+        }).catch(() => null);
       }
     }
-    // 2. Hover popovers / tooltips / menus.
-    const hoverables = page.locator(HOVER_TRIGGER_SELECTOR);
-    const hoverCount = Math.min(await hoverables.count().catch(() => 0), 16);
+
+    // 2. Hover states: overlays, tooltips, or any computed-style change.
+    const hoverables = page.locator(
+      HOVER_TRIGGER_SELECTOR + ', button:visible, a:visible, [role="button"]:visible'
+    );
+    const hoverCount = Math.min(await hoverables.count().catch(() => 0), 14);
     let hovered = 0;
     for (let i = 0; i < hoverCount && hovered < 3; i++) {
       if (states.length >= MAX_STATES) break;
@@ -327,30 +353,65 @@ export async function captureDesignStates(companyId: string): Promise<{
           .trim()
           .slice(0, 50);
         if (!label) continue;
-        const before = await page.locator(OVERLAY_SELECTOR).count().catch(() => 0);
+        const styleBefore = await target
+          .evaluate((el) => {
+            const s = getComputedStyle(el);
+            return [
+              s.backgroundColor,
+              s.color,
+              s.borderColor,
+              s.boxShadow,
+              s.transform,
+              s.opacity,
+              s.textDecorationLine,
+              s.outlineColor,
+              s.cursor,
+            ].join("|");
+          })
+          .catch(() => "");
+        const beforeBuf = await grab();
+        const beforeOverlay = await page.locator(OVERLAY_SELECTOR).count().catch(() => 0);
         await target.hover({ timeout: 1500 }).catch(() => null);
-        await page.waitForTimeout(500);
-        const after = await page.locator(OVERLAY_SELECTOR).count().catch(() => 0);
-        if (after > before && (await visibleOverlay(page))) {
+        await page.waitForTimeout(400);
+        const styleAfter = await target
+          .evaluate((el) => {
+            const s = getComputedStyle(el);
+            return [
+              s.backgroundColor,
+              s.color,
+              s.borderColor,
+              s.boxShadow,
+              s.transform,
+              s.opacity,
+              s.textDecorationLine,
+              s.outlineColor,
+              s.cursor,
+            ].join("|");
+          })
+          .catch(() => "");
+        const afterBuf = await grab();
+        const afterOverlay = await page.locator(OVERLAY_SELECTOR).count().catch(() => 0);
+        const overlay = afterOverlay > beforeOverlay && (await visibleOverlay(page));
+        const styleChanged = styleBefore !== styleAfter && Boolean(styleBefore);
+        if ((overlay || styleChanged) && !beforeBuf.equals(afterBuf)) {
           addState({
-            name: `Hover · ${label}`,
+            name: "Hover - " + label,
             route,
-            state: `Hover · ${label}`,
+            state: "Hover - " + label,
             kind: "hover",
             role,
-            description: "Hover state/popover",
-            screenshot: await screenshotData(page),
+            description: overlay ? "Hover popover/tooltip" : "Hover style state",
+            screenshot: toData(afterBuf),
           });
           hovered++;
-          await page.mouse.move(2, 2).catch(() => null);
-          await page.waitForTimeout(200);
         }
+        await page.mouse.move(2, 2).catch(() => null);
+        await page.waitForTimeout(150);
       } catch {
         // ignore hover failures
       }
     }
   };
-
   const crawlContext = async (
     label: string | undefined,
     kindDefault: DesignState["kind"],
