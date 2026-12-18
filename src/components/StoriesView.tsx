@@ -47,7 +47,7 @@ export function StoriesView({ content }: { content: string }) {
   const [query, setQuery] = useState("");
   const [role, setRole] = useState("all");
   const [criteriaOnly, setCriteriaOnly] = useState(false);
-  const [openIndex, setOpenIndex] = useState<number | null>(null);
+  const [openIndexes, setOpenIndexes] = useState<Set<number>>(() => new Set([0]));
 
   const roles = useMemo(() => {
     const set = new Set<string>();
@@ -66,8 +66,13 @@ export function StoriesView({ content }: { content: string }) {
     });
   }, [stories, query, role, criteriaOnly]);
 
-  const effectiveOpen =
-    openIndex !== null && openIndex < filtered.length ? openIndex : filtered.length > 0 ? 0 : null;
+  const toggleStory = (index: number) =>
+    setOpenIndexes((previous) => {
+      const next = new Set(previous);
+      if (next.has(index)) next.delete(index);
+      else next.add(index);
+      return next;
+    });
 
   return (
     <div className="stack" style={{ gap: 12 }}>
@@ -126,14 +131,14 @@ export function StoriesView({ content }: { content: string }) {
             <button
               type="button"
               className="link-button small"
-              onClick={() => setOpenIndex(null)}
+              onClick={() => setOpenIndexes(new Set())}
             >
               Collapse all
             </button>
             <button
               type="button"
               className="link-button small"
-              onClick={() => setOpenIndex(-1)}
+              onClick={() => setOpenIndexes(new Set(filtered.map((_, index) => index)))}
             >
               Expand all
             </button>
@@ -147,20 +152,19 @@ export function StoriesView({ content }: { content: string }) {
         </p>
       ) : (
         filtered.map((story, index) => {
-          const isOpen = openIndex === -1 || effectiveOpen === index;
+          const isOpen = openIndexes.has(index);
           return (
             <details
               key={`${story.title}-${index}`}
               className="panel"
               style={{ margin: 0, padding: 0 }}
               open={isOpen}
-              onToggle={(event) => {
-                const open = (event.currentTarget as HTMLDetailsElement).open;
-                if (open) setOpenIndex(index);
-                else if (effectiveOpen === index) setOpenIndex(null);
-              }}
             >
               <summary
+                onClick={(event) => {
+                  event.preventDefault();
+                  toggleStory(index);
+                }}
                 style={{
                   cursor: "pointer",
                   padding: "12px 14px",

@@ -145,10 +145,21 @@ export async function clearMfaPending(): Promise<void> {
 
 export async function destroySession(): Promise<void> {
   const store = await cookies();
-  store.delete(SESSION_COOKIE);
-  for (const name of SESSION_COOKIE_LEGACY) store.delete(name);
-  store.delete(ACTIVE_COOKIE);
-  store.delete(WORKSPACE_COOKIE);
+  // Expire every cookie explicitly with the same attributes used when they
+  // were set. `__Host-` cookies (and cookies set with `Secure`) are ignored by
+  // browsers when a deletion omits `Secure`, so delete(name) alone can leave
+  // the session valid in production.
+  const expired = {
+    httpOnly: true,
+    sameSite: "lax" as const,
+    secure: SECURE_COOKIES,
+    path: "/",
+    maxAge: 0,
+  };
+  store.set(SESSION_COOKIE, "", expired);
+  for (const name of SESSION_COOKIE_LEGACY) store.set(name, "", expired);
+  store.set(ACTIVE_COOKIE, "", expired);
+  store.set(WORKSPACE_COOKIE, "", expired);
 }
 
 /** Switch the active workspace for this session (must be a member). */

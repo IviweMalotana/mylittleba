@@ -91,6 +91,7 @@ export default async function SettingsPage(
     : null;
   const figmaKey = typeof searchParams?.figma === "string" ? searchParams.figma : null;
   const figmaMessage = figmaKey ? FIGMA_MESSAGES[figmaKey] ?? null : null;
+  const previewSaved = searchParams?.preview === "saved";
 
   return (
     <div className="page settings-page">
@@ -110,6 +111,11 @@ export default async function SettingsPage(
       {codeMessage && (
         <div className={codeParam === "error" || codeParam === "forbidden" ? "error" : "notice"} style={{ marginBottom: 14 }}>
           {codeMessage}
+        </div>
+      )}
+      {previewSaved && (
+        <div className="notice" style={{ marginBottom: 14 }}>
+          Preview app saved. Sync Design again to capture screens from it.
         </div>
       )}
       {errorMessage && (
