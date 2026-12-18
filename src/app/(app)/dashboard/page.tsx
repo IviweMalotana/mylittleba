@@ -433,173 +433,33 @@ export default async function Workspace(
       <div>
         {/* Left: actions + sync */}
         <section>
-          <div className="panel-head">
-            <h2>Start something</h2>
+          <div className="row" style={{ gap: 10, alignItems: "center", marginBottom: 16 }}>
+            {locked ? (
+              <span
+                className="btn"
+                aria-disabled="true"
+                style={{ opacity: 0.5, cursor: "not-allowed" }}
+                title="Complete Sync first"
+              >
+                Add feature
+              </span>
+            ) : (
+              <Link
+                href="/requests/new"
+                className="btn"
+                title="Describe a change or bug; MyLittleBA checks code, design, UMLs, stories, tests and release notes, then proposes updates"
+              >
+                Add feature
+              </Link>
+            )}
           </div>
-
           {locked && (
-            <div className="notice" style={{ marginBottom: 12 }}>
+            <div className="notice" style={{ marginBottom: 16 }}>
               <strong>Complete Sync first.</strong> The workspace needs its starting
               code, design, UMLs, stories, tests and release notes from your
               repository before requests and agents unlock.
             </div>
           )}
-
-          <div className="agent-grid">
-            {locked ? (
-              <span
-                className="agent-launch"
-                aria-disabled="true"
-                style={{ opacity: 0.55, cursor: "not-allowed" }}
-              >
-                <strong>Start a new request</strong>
-                <span className="small muted">
-                  Describe a change or bug — MyLittleBA interviews you and drafts the brief.
-                </span>
-              </span>
-            ) : (
-              <Link
-                href="/requests/new"
-                className="agent-launch"
-                aria-label="Start a new request"
-              >
-                <strong>Start a new request</strong>
-                <span className="small muted">
-                  Describe a change or bug — MyLittleBA interviews you and drafts the brief.
-                </span>
-              </Link>
-            )}
-            {AGENTS.map((agent) => {
-              const active = selected?.key === agent.key;
-              const busy = running ? agent.roles.includes(running.role) : false;
-              const className = `agent-chip${active ? " active" : ""}${busy ? " busy" : ""}`;
-              const label = (
-                <>
-                  <span className="agent-chip-label">{agent.label}</span>
-                  <span className="agent-chip-blurb small muted">{agent.blurb}</span>
-                </>
-              );
-              if (locked) {
-                return (
-                  <span
-                    key={agent.key}
-                    className={className}
-                    aria-disabled="true"
-                    style={{ opacity: 0.55, cursor: "not-allowed" }}
-                  >
-                    {label}
-                  </span>
-                );
-              }
-              return (
-                <Link
-                  key={agent.key}
-                  href={active ? "/dashboard" : `/dashboard?agent=${agent.key}`}
-                  className={className}
-                  aria-label={`${agent.label}: ${agent.blurb}`}
-                >
-                  {label}
-                </Link>
-              );
-            })}
-          </div>
-
-          {selected && !locked && (
-            <div className="panel" style={{ marginTop: 18 }}>
-              <div className="panel-head">
-                <div>
-                  <h2 style={{ margin: 0, fontSize: 16 }}>Ask {selected.label}</h2>
-                  <p className="muted small" style={{ margin: "4px 0 0" }}>
-                    Edit the task, attach a request for context, then run.
-                  </p>
-                </div>
-              </div>
-              <div className="panel-body stack">
-                {canRun ? (
-                  <form action={runAgentPrompt} className="stack">
-                    <input type="hidden" name="role" value={selected.roles[0]} />
-                    <select name="requestId" className="form-input" defaultValue="">
-                      <option value="">No request context</option>
-                      {requests.map((request) => (
-                        <option key={request.id} value={request.id}>
-                          {request.title.slice(0, 70)}
-                        </option>
-                      ))}
-                    </select>
-                    <textarea
-                      key={selected.key}
-                      name="prompt"
-                      required
-                      defaultValue={selected.prompt}
-                      placeholder={`What should ${selected.label} do?`}
-                      style={{ minHeight: 100 }}
-                    />
-                    <div>
-                      <button className="btn small" type="submit">
-                        Run prompt
-                      </button>
-                    </div>
-                  </form>
-                ) : (
-                  <p className="small muted">Your role cannot run agents.</p>
-                )}
-
-                {selectedPrompts.length > 0 && (
-                  <ul className="agent-log">
-                    {selectedPrompts.map((run) => (
-                      <li key={run.id}>
-                        <span
-                          className={`dot ${
-                            run.status === "done"
-                              ? "done"
-                              : run.status === "error"
-                                ? "error"
-                                : "running"
-                          }`}
-                          aria-hidden
-                        />
-                        <div style={{ width: "100%" }}>
-                          <div className="small">{run.prompt.slice(0, 160)}</div>
-                          <div className="small muted">
-                            {run.status} · {timeAgo(run.createdAt)}
-                          </div>
-                          {run.output && (
-                            <details>
-                              <summary className="small" style={{ cursor: "pointer" }}>
-                                Output
-                              </summary>
-                              <pre style={{ whiteSpace: "pre-wrap" }}>{run.output}</pre>
-                            </details>
-                          )}
-                          {run.error && (
-                            <p className="small" style={{ color: "var(--danger)" }}>
-                              {run.error}
-                            </p>
-                          )}
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-
-                {agentRuns.length > 0 && (
-                  <p className="small muted" style={{ margin: 0 }}>
-                    Recent runs:{" "}
-                    {agentRuns.map((run, index) => (
-                      <span key={run.id}>
-                        {index > 0 ? " · " : ""}
-                        <Link href={`/requests/${run.request.id}`}>
-                          {run.request.title}
-                        </Link>{" "}
-                        ({timeAgo(run.startedAt)})
-                      </span>
-                    ))}
-                  </p>
-                )}
-              </div>
-            </div>
-          )}
-
           <SyncTask
             outputs={outputs}
             canRun={canRun || can.manageCompany(user.role)}

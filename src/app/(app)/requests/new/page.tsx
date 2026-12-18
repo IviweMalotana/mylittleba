@@ -5,7 +5,10 @@ import { NewRequestForm } from "@/components/NewRequestForm";
 
 export const dynamic = "force-dynamic";
 
-export default async function NewRequestPage() {
+export default async function NewRequestPage(props: {
+  searchParams?: Promise<{ title?: string; description?: string; bug?: string }>;
+}) {
+  const searchParams = await props.searchParams;
   const user = await requireUser();
   const company = await db.company.findUnique({ where: { id: user.companyId } });
   if (company?.githubConnected) {
@@ -44,6 +47,8 @@ export default async function NewRequestPage() {
             repos={names}
             defaultRepo={activeRepo}
             projects={projects}
+            initialTitle={searchParams?.title ?? ""}
+            initialDescription={searchParams?.description ?? ""}
           />
         </div>
       </div>

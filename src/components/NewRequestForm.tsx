@@ -16,6 +16,8 @@ export function NewRequestForm({
   repos,
   defaultRepo,
   projects,
+  initialTitle = "",
+  initialDescription = "",
 }: {
   repos: string[];
   defaultRepo: string | null;
@@ -25,13 +27,15 @@ export function NewRequestForm({
     repoFullName: string | null;
     jiraProjectKey: string | null;
   }[];
+  initialTitle?: string;
+  initialDescription?: string;
 }) {
   const [state, action] = useFormState<ReqActionState, FormData>(createRequest, undefined);
 
   return (
     <form action={action}>
       <label htmlFor="title">Title</label>
-      <input id="title" name="title" placeholder="Checkout button does nothing on mobile" required />
+      <input id="title" name="title" placeholder="Checkout button does nothing on mobile" required defaultValue={initialTitle} />
 
       <label htmlFor="description">Description</label>
       <textarea
@@ -39,6 +43,7 @@ export function NewRequestForm({
         name="description"
         placeholder="What did you expect? What happened instead? Steps to see it, if it's a bug."
         required
+        defaultValue={initialDescription}
       />
 
       {repos.length > 0 && (
