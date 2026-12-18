@@ -267,6 +267,6 @@ export async function enterDemo(): Promise<void> {
 }
 
 export async function logout(): Promise<void> {
-  destroySession();
+  await destroySession();
   redirect("/login");
 }

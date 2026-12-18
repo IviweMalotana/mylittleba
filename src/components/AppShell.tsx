@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
-import { logout } from "@/app/actions/auth";
 import { APP_NAME } from "@/lib/brand";
 import { NotificationBell, type BellNotification } from "@/components/NotificationBell";
 
@@ -95,7 +94,7 @@ export function AppShell({
               {user.initials}
             </span>
             <span className="user-email muted small">{companyName}</span>
-            <form action={logout}>
+            <form action="/api/logout" method="post">
               <button className="link-button" type="submit">
                 Sign out
               </button>
