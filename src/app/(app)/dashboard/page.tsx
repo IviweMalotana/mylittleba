@@ -202,18 +202,7 @@ function SyncTask({
 
   return (
     <section className="panel" style={{ marginTop: 22 }} id="sync">
-      <div className="panel-head">
-        <h2>Sync</h2>
-      </div>
-      <div className="panel-body stack">
-        <div>
-          <div className="row" style={{ justifyContent: "space-between", marginBottom: 6 }}>
-            <span className="small">Overall progress</span>
-            <span className="small mono">{overall}%</span>
-          </div>
-          <ProgressBar value={overall} />
-        </div>
-
+      <div className="panel-body">
         <ul className="knowledge-list" style={{ margin: 0 }}>
           {outputs.map((output, index) => {
             const previous = index > 0 ? outputs[index - 1] : null;
@@ -242,11 +231,6 @@ function SyncTask({
                         </span>
                       )}
                     </div>
-                    {(!synced || output.isRunning) && (
-                      <div style={{ marginTop: 6 }}>
-                        <ProgressBar value={output.isRunning ? output.progress : 0} />
-                      </div>
-                    )}
                     {output.error && (
                       <p className="small error-text" style={{ margin: "4px 0 0" }}>
                         {output.error}
@@ -412,8 +396,29 @@ export default async function Workspace(
       {(prompting || anyRunning) && <AutoRefresh />}
       <header className="page-head">
         <div>
-          <p className="eyebrow">{company?.name ?? "Workspace"}</p>
-          <h1>Workspace</h1>
+          <p className="eyebrow">Workspace</p>
+          <h1 style={{ margin: "6px 0 0" }}>
+            <form action="/api/workspace/rename" method="post" style={{ display: "inline-flex", alignItems: "center", gap: 6, maxWidth: "100%" }}>
+              <input type="hidden" name="next" value="/dashboard" />
+              <input
+                name="name"
+                defaultValue={company?.name ?? "Workspace"}
+                aria-label="Workspace name"
+                title="Edit workspace name and press Enter to save"
+                style={{
+                  font: "inherit",
+                  letterSpacing: "inherit",
+                  color: "inherit",
+                  background: "transparent",
+                  border: "1px solid transparent",
+                  borderBottom: "1px dashed #c9c6bd",
+                  padding: "0 2px",
+                  minWidth: 120,
+                  width: `${Math.min(34, Math.max(8, (company?.name ?? "Workspace").length + 2))}ch`,
+                }}
+              />
+            </form>
+          </h1>
         </div>
         <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
           <Link href="/requests" className="btn secondary">
@@ -494,14 +499,6 @@ export default async function Workspace(
 
       </div>
 
-      <footer className="agent-foot small muted">
-        <Link href="/activity">Activity</Link>
-        <Link href="/requests">Requests</Link>
-        <Link href="/notifications">Notifications</Link>
-        <Link href="/settings">Settings</Link>
-        <Link href="/terms">Terms</Link>
-        <Link href="/security">Security</Link>
-      </footer>
     </div>
   );
 }

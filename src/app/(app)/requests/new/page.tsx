@@ -1,7 +1,8 @@
 import { requireUser } from "@/lib/guards";
 import { db } from "@/lib/db";
 import { ensureReposBackfilled, listCompanyRepos } from "@/lib/repos";
-import { NewRequestForm } from "@/components/NewRequestForm";
+import { NewRequestChat } from "@/components/NewRequestChat";
+import { features } from "@/lib/env";
 
 export const dynamic = "force-dynamic";
 
@@ -32,26 +33,22 @@ export default async function NewRequestPage(props: {
     <div>
       <header className="page-head">
         <div>
-          <p className="eyebrow">Request</p>
+          <p className="eyebrow">Add feature</p>
           <h1>What are we changing?</h1>
           <p className="lede">
-            Describe the problem. MyLittleBA captures the stakeholder conversation, asks
-            until the brief is confirmed, then drafts the requirements.
+            A simple conversation: tell MyLittleBA what you need, by text or voice,
+            then refine the brief together on the next screen before anything changes.
           </p>
         </div>
       </header>
 
-      <div className="panel">
-        <div className="panel-body">
-          <NewRequestForm
-            repos={names}
-            defaultRepo={activeRepo}
-            projects={projects}
-            initialTitle={searchParams?.title ?? ""}
-            initialDescription={searchParams?.description ?? ""}
-          />
-        </div>
-      </div>
+      <NewRequestChat
+        defaultRepo={activeRepo}
+        deepgramEnabled={features.deepgram}
+        initialMessage={[searchParams?.title, searchParams?.description]
+          .filter(Boolean)
+          .join("\n\n")}
+      />
     </div>
   );
 }

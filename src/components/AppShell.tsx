@@ -6,7 +6,7 @@ import { useState, type ReactNode } from "react";
 import { APP_NAME } from "@/lib/brand";
 import { NotificationBell, type BellNotification } from "@/components/NotificationBell";
 
-const NAV = [{ href: "/dashboard", label: "Home" }] as const;
+const NAV: ReadonlyArray<{ href: string; label: string }> = [];
 
 export function AppShell({
   user,
@@ -185,10 +185,6 @@ export function AppShell({
               unreadCount={notificationCount}
               items={notifications}
             />
-            <span className="avatar" aria-hidden>
-              {user.initials}
-            </span>
-            <span className="user-email muted small">{companyName}</span>
             <form action="/api/logout" method="post">
               <button className="link-button" type="submit">
                 Sign out
