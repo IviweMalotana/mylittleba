@@ -20,7 +20,7 @@ interface RoleAccount {
   password: string;
 }
 
-const MAX_PAGES = 18;
+const MAX_PAGES = 22;
 const MAX_STATES = 64;
 const JPEG_QUALITY = 45;
 
@@ -84,21 +84,38 @@ async function discoverLinks(page: Page, baseUrl: string): Promise<string[]> {
   return out;
 }
 
+const OVERLAY_SELECTOR = [
+  '[role="dialog"]',
+  '[role="alertdialog"]',
+  '[role="menu"]',
+  '[role="listbox"]',
+  '[role="tooltip"]',
+  "dialog[open]",
+  '[aria-modal="true"]',
+  '[data-radix-popper-content-wrapper]',
+  '[data-state="open"]',
+  ".modal",
+  ".dialog",
+  ".popover",
+  ".dropdown-menu",
+  ".drawer",
+].join(":visible, ") + ":visible";
+
+const HOVER_TRIGGER_SELECTOR = [
+  '[aria-haspopup]',
+  '[title]',
+  '[data-tooltip]',
+  "[data-tip]",
+  "summary",
+  '[aria-expanded]',
+  '[class*="tooltip"]',
+  '[class*="popover"]',
+  '[class*="dropdown"]',
+  '[class*="menu-trigger"]',
+].join(":visible, ") + ":visible";
+
 async function visibleOverlay(page: Page): Promise<boolean> {
-  const selectors = [
-    '[role="dialog"]:visible',
-    '[role="alertdialog"]:visible',
-    '[role="menu"]:visible',
-    '[role="tooltip"]:visible',
-    "dialog[open]:visible",
-    '[aria-modal="true"]:visible',
-    '[data-radix-popper-content-wrapper]:visible',
-    '[data-state="open"]:visible',
-  ];
-  for (const selector of selectors) {
-    if ((await page.locator(selector).count().catch(() => 0)) > 0) return true;
-  }
-  return false;
+  return (await page.locator(OVERLAY_SELECTOR).count().catch(() => 0)) > 0;
 }
 
 async function closeOverlay(page: Page): Promise<void> {
@@ -174,11 +191,8 @@ export async function captureDesignStates(companyId: string): Promise<{
   ) {
     roles.push({ role: "Owner", email: company.appTestEmail, password });
   }
-  if (roles.length === 0) {
-    throw new Error(
-      "Live preview has no demo login configured. Add a demo test account in Workspace → Live preview app."
-    );
-  }
+  // Public apps may have no login at all; only require an account when the
+  // signed-out crawl turns out to be limited to auth screens (checked below).
 
   const states: DesignState[] = [];
   const seen = new Set<string>();
@@ -224,7 +238,14 @@ export async function captureDesignStates(companyId: string): Promise<{
       ) {
         continue;
       }
+      const hasPopup = (await buttons
+        .nth(i)
+        .getAttribute("aria-haspopup")
+        .catch(() => null)) !== null;
+      const expanded = await buttons.nth(i).getAttribute("aria-expanded").catch(() => null);
       if (
+        hasPopup ||
+        expanded !== null ||
         /(new|add|create|edit|delete|remove|archive|invite|upload|share|menu|options|more|filter|sort|account|profile|settings|help|plan|upgrade|billing|manage|export|disconnect|connect|open|view|show|reset|confirm|cancel)/i.test(
           text
         )
@@ -232,15 +253,32 @@ export async function captureDesignStates(companyId: string): Promise<{
         candidates.push({ index: i, text });
       }
     }
+    // Try non-destructive controls first, destructive confirmations afterwards.
+    candidates.sort(
+      (a, b) =>
+        Number(/delete|remove|archive|reset|disconnect/i.test(a.text)) -
+        Number(/delete|remove|archive|reset|disconnect/i.test(b.text))
+    );
     for (const candidate of candidates.slice(0, limit)) {
       if (states.length >= MAX_STATES) break;
+      // Block non-GET traffic while probing so a destructive button can open
+      // its confirmation dialog without mutating the demo database.
+      const guard = async (route: import("playwright-core").Route) => {
+        const method = route.request().method();
+        if (method === "GET" || method === "HEAD" || method === "OPTIONS") {
+          await route.continue().catch(() => null);
+        } else {
+          await route.abort().catch(() => null);
+        }
+      };
       try {
         const button = buttons.nth(candidate.index);
         if (!(await button.isVisible().catch(() => false))) continue;
-        const before = await page.locator('[role="dialog"]:visible, [role="menu"]:visible').count().catch(() => 0);
+        const before = await page.locator(OVERLAY_SELECTOR).count().catch(() => 0);
+        await page.route("**/*", guard);
         await button.click({ timeout: 2000 }).catch(() => null);
-        await page.waitForTimeout(350);
-        const after = await page.locator('[role="dialog"]:visible, [role="menu"]:visible').count().catch(() => 0);
+        await page.waitForTimeout(450);
+        const after = await page.locator(OVERLAY_SELECTOR).count().catch(() => 0);
         const changedUrl = routePath(page.url(), baseUrl) !== route;
         if (!changedUrl && after > before && (await visibleOverlay(page))) {
           const heading = await page
@@ -251,14 +289,15 @@ export async function captureDesignStates(companyId: string): Promise<{
           addState({
             name: (heading || candidate.text).replace(/\s+/g, " ").slice(0, 70),
             route,
-            state: `Dialog · ${candidate.text}`,
+            state: "Dialog - " + candidate.text,
             kind: "dialog",
             role,
-            description: `Opened from “${candidate.text}”`,
+            description: "Opened from " + candidate.text,
             screenshot: await screenshotData(page),
           });
           await closeOverlay(page);
         }
+        await page.unroute("**/*", guard).catch(() => null);
         if (changedUrl) {
           await page.goto(`${baseUrl}${route}`, { waitUntil: "domcontentloaded", timeout: 15000 }).catch(() => null);
         } else if (await visibleOverlay(page)) {
@@ -266,17 +305,15 @@ export async function captureDesignStates(companyId: string): Promise<{
         }
         await page.waitForTimeout(200);
       } catch {
+        await page.unroute("**/*", guard).catch(() => null);
         await page.goto(`${baseUrl}${route}`, { waitUntil: "domcontentloaded", timeout: 15000 }).catch(() => null);
       }
     }
-
     // 2. Hover popovers / tooltips / menus.
-    const hoverables = page.locator(
-      '[aria-haspopup]:visible, [title]:visible, [data-tooltip]:visible, summary:visible, nav [aria-expanded]:visible'
-    );
-    const hoverCount = Math.min(await hoverables.count().catch(() => 0), 10);
+    const hoverables = page.locator(HOVER_TRIGGER_SELECTOR);
+    const hoverCount = Math.min(await hoverables.count().catch(() => 0), 16);
     let hovered = 0;
-    for (let i = 0; i < hoverCount && hovered < 2; i++) {
+    for (let i = 0; i < hoverCount && hovered < 3; i++) {
       if (states.length >= MAX_STATES) break;
       try {
         const target = hoverables.nth(i);
@@ -290,10 +327,10 @@ export async function captureDesignStates(companyId: string): Promise<{
           .trim()
           .slice(0, 50);
         if (!label) continue;
-        const before = await page.locator('[role="tooltip"]:visible, [role="menu"]:visible').count().catch(() => 0);
+        const before = await page.locator(OVERLAY_SELECTOR).count().catch(() => 0);
         await target.hover({ timeout: 1500 }).catch(() => null);
-        await page.waitForTimeout(450);
-        const after = await page.locator('[role="tooltip"]:visible, [role="menu"]:visible').count().catch(() => 0);
+        await page.waitForTimeout(500);
+        const after = await page.locator(OVERLAY_SELECTOR).count().catch(() => 0);
         if (after > before && (await visibleOverlay(page))) {
           addState({
             name: `Hover · ${label}`,
@@ -350,7 +387,10 @@ export async function captureDesignStates(companyId: string): Promise<{
             timeout: 15000,
           });
           if (res && res.status() >= 400) continue;
-          await page.waitForTimeout(650);
+          await page
+            .waitForLoadState("networkidle", { timeout: 2500 })
+            .catch(() => null);
+          await page.waitForTimeout(700);
           const finalRoute = routePath(page.url(), baseUrl) || route;
           if (/^\/(login|register)\b/i.test(finalRoute) && login) continue;
           if (visited.has(finalRoute) && finalRoute !== route) continue;
@@ -421,6 +461,16 @@ export async function captureDesignStates(companyId: string): Promise<{
   if (states.length === 0) {
     throw new Error(
       "The live preview app was reachable but no real screens could be captured. Check the preview URL and demo login."
+    );
+  }
+  if (
+    roles.length === 0 &&
+    states.every((state) =>
+      /^\/(login|signin|sign-in|register|signup|forgot|reset|verify|auth)(\/|$)/i.test(state.route)
+    )
+  ) {
+    throw new Error(
+      "The preview app only exposed sign-in screens. Add a demo test account in Workspace → Live preview app so Design can capture the signed-in screens."
     );
   }
 
