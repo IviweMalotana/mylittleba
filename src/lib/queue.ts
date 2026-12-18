@@ -201,10 +201,15 @@ async function loop(): Promise<void> {
           else if (job.kind === "validate") result = await runValidationRun(job.payload ?? "");
           else if (job.kind === "prompt") result = await runPromptRun(job.payload ?? "");
           else if (job.kind.startsWith("sync_")) {
-            const { isSyncKind, runSyncJob } = await import("./sync");
+            const { isSyncKind, runSyncJob, runCodeSync } = await import("./sync");
             const kind = job.kind.slice(5);
             if (!job.companyId) throw new Error(`${job.kind} job has no companyId`);
-            if (isSyncKind(kind)) result = await runSyncJob(job.companyId, kind);
+            if (kind === "code") {
+              const done = await runCodeSync(job.companyId);
+              result = JSON.stringify(done);
+            } else if (isSyncKind(kind)) {
+              result = await runSyncJob(job.companyId, kind);
+            }
           }
           }
         )

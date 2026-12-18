@@ -1926,6 +1926,79 @@ const OUTPUT_PROMPTS: Record<SyncKind, string> = {
   bugs: `List bugs and issues found across deployment, preview, UX and tests.`,
 };
 
+/**
+ * Code sync lives in Settings (attached to the GitHub repo connection) rather
+ * than as a Workspace tile. It snapshots the repo tree, branch and commit.
+ */
+export async function runCodeSync(companyId: string): Promise<{
+  summary: string;
+  sha: string;
+  files: number;
+}> {
+  const { snapshot } = await readRepoSnapshot(companyId);
+  if (!snapshot.repo) {
+    throw new Error("Connect GitHub and choose a repository in Settings first.");
+  }
+  const summary = `${snapshot.repo} · ${snapshot.paths.length} files`;
+  const content = [
+    `# Code snapshot - ${snapshot.repo}`,
+    "",
+    `Branch: \`${snapshot.branch}\` · commit: \`${snapshot.sha || "unknown"}\` · ${snapshot.paths.length} files.`,
+    "",
+  ].join("\n");
+  const dataJson = JSON.stringify({
+    repo: snapshot.repo,
+    branch: snapshot.branch,
+    sha: snapshot.sha,
+    fileCount: snapshot.paths.length,
+  });
+  const now = new Date();
+  await db.workspaceOutput.upsert({
+    where: { companyId_kind: { companyId, kind: "code" } },
+    create: {
+      companyId,
+      kind: "code",
+      status: "done",
+      progress: 100,
+      summary,
+      content,
+      dataJson,
+      sourceSha: snapshot.sha,
+      changeLabel: "synced",
+      model: "scan",
+      startedAt: now,
+      finishedAt: now,
+    },
+    update: {
+      status: "done",
+      progress: 100,
+      summary,
+      content,
+      dataJson,
+      sourceSha: snapshot.sha,
+      changeLabel: "synced",
+      model: "scan",
+      error: null,
+      startedAt: now,
+      finishedAt: now,
+    },
+  });
+  await db.workspaceOutputVersion
+    .create({
+      data: {
+        companyId,
+        kind: "code",
+        summary,
+        content,
+        dataJson,
+        changeLabel: "synced",
+        sourceSha: snapshot.sha,
+      },
+    })
+    .catch(() => null);
+  return { summary, sha: snapshot.sha, files: snapshot.paths.length };
+}
+
 export async function runSyncJob(companyId: string, kind: SyncKind): Promise<string> {
   await ensureWorkspaceOutputs(companyId);
   const meta = stepMeta(kind);

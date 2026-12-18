@@ -46,9 +46,15 @@ export default async function SettingsPage(
     where: { id: user.companyId },
   });
 
-  const [jira, figma] = await Promise.all([
+  const [jira, figma, codeOutput] = await Promise.all([
     db.jiraConnection.findUnique({ where: { companyId: user.companyId } }),
     db.figmaConnection.findUnique({ where: { companyId: user.companyId } }),
+    db.workspaceOutput
+      .findUnique({
+        where: { companyId_kind: { companyId: user.companyId, kind: "code" } },
+        select: { status: true, summary: true, updatedAt: true, error: true },
+      })
+      .catch(() => null),
   ]);
 
   const connected = Boolean(company?.githubConnected);
@@ -67,6 +73,15 @@ export default async function SettingsPage(
       repoSuggestions = [];
     }
   }
+  const codeParam = typeof searchParams?.code === "string" ? searchParams.code : null;
+  const codeMessage =
+    codeParam === "synced"
+      ? "Code sync complete."
+      : codeParam === "error"
+        ? "Code sync failed. Check the GitHub connection and repository."
+        : codeParam === "forbidden"
+          ? "Only owners and admins can sync code."
+          : null;
   const connectedParam =
     typeof searchParams?.connected === "string" ? searchParams.connected : null;
   const errorKey =
@@ -90,6 +105,11 @@ export default async function SettingsPage(
       {connectedParam && (
         <div className="notice" style={{ marginBottom: 14 }}>
           GitHub connected{company?.githubLogin ? ` as @${company.githubLogin}` : ""}.
+        </div>
+      )}
+      {codeMessage && (
+        <div className={codeParam === "error" || codeParam === "forbidden" ? "error" : "notice"} style={{ marginBottom: 14 }}>
+          {codeMessage}
         </div>
       )}
       {errorMessage && (
@@ -198,6 +218,34 @@ export default async function SettingsPage(
                     outputs so you can Sync the new repo.
                   </span>
                 </form>
+              )}
+              {manage && connected && (
+                <div className="row" style={{ gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+                  <span className="small muted">
+                    Code:{" "}
+                    {codeOutput?.status === "done" && codeOutput.updatedAt
+                      ? `Last synced ${codeOutput.updatedAt.toLocaleString("en-GB", {
+                          day: "numeric",
+                          month: "short",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })} · ${codeOutput.summary}`
+                      : codeOutput?.status === "error"
+                        ? `Failed${codeOutput.error ? `: ${codeOutput.error}` : ""}`
+                        : "Not synced yet"}
+                  </span>
+                  <form action="/api/workspace/code-sync" method="post">
+                    <input type="hidden" name="next" value="/settings" />
+                    <button
+                      className="btn secondary small"
+                      type="submit"
+                      disabled={!company?.githubDefaultRepo}
+                      title="Read the connected repository and save its code snapshot"
+                    >
+                      {codeOutput?.status === "done" ? "Resync code" : "Sync code"}
+                    </button>
+                  </form>
+                </div>
               )}
             </>
           ) : (
