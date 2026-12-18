@@ -7,6 +7,7 @@ import { isSyncKind, stepMeta } from "@/lib/sync";
 import { UmlViewer, type UmlDiagramView } from "@/components/UmlViewer";
 import { DesignOutput } from "@/components/DesignOutput";
 import { DesignSystemView } from "@/components/DesignSystemView";
+import { MarkdownView, prettyHeading } from "@/components/MarkdownView";
 import type { DesignSystemTokens } from "@/lib/design-system";
 
 export const dynamic = "force-dynamic";
@@ -286,25 +287,16 @@ export default async function WorkspaceOutputPage(props: {
                   fontWeight: 500,
                   fontSize: 13.5,
                   listStyle: "none",
+                  textTransform: "none",
                 }}
               >
                 <span className="mono muted small" style={{ marginRight: 8 }}>
                   {String(index + 1).padStart(2, "0")}
                 </span>
-                {story.title}
+                {prettyHeading(story.title)}
               </summary>
-              <div style={{ padding: "0 14px 14px" }}>
-                <pre
-                  style={{
-                    whiteSpace: "pre-wrap",
-                    margin: 0,
-                    fontFamily: "inherit",
-                    fontSize: 13.5,
-                    lineHeight: 1.65,
-                  }}
-                >
-                  {story.body}
-                </pre>
+              <div style={{ padding: "2px 16px 16px", maxWidth: 820 }}>
+                <MarkdownView content={story.body} />
               </div>
             </details>
           ))}
@@ -326,18 +318,8 @@ export default async function WorkspaceOutputPage(props: {
               </p>
             </div>
           </div>
-          <div className="panel-body">
-            <pre
-              style={{
-                whiteSpace: "pre-wrap",
-                margin: 0,
-                fontFamily: "inherit",
-                fontSize: 14,
-                lineHeight: 1.65,
-              }}
-            >
-              {output.content}
-            </pre>
+          <div className="panel-body" style={{ maxWidth: 860 }}>
+            <MarkdownView content={output.content} />
           </div>
         </div>
       )}
