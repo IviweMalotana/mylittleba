@@ -21,15 +21,10 @@ const KIND_LABEL: Record<string, string> = {
   menu: "Menu",
   hover: "Hover",
   state: "State change",
+  scroll: "Scroll",
 };
 
-export function DesignOutput({
-  states,
-  previewUrl,
-}: {
-  states: DesignStateView[];
-  previewUrl: string | null;
-}) {
+export function DesignOutput({ states }: { states: DesignStateView[] }) {
   const [zoomed, setZoomed] = useState<number | null>(null);
   const [filter, setFilter] = useState<string>("all");
 
@@ -46,24 +41,6 @@ export function DesignOutput({
 
   return (
     <>
-      <section className="panel" style={{ marginBottom: 14 }}>
-        <div className="panel-body" style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
-          <div>
-            <p className="eyebrow" style={{ margin: 0 }}>Live prototype</p>
-            <p className="small muted" style={{ margin: "4px 0 0" }}>
-              {previewUrl ? (
-                <>
-                  Running rebuilt app at <span className="mono">{previewUrl}</span>. Use{" "}
-                  <strong>Live app ↗</strong> above to open and test it with the demo roles.
-                </>
-              ) : (
-                "No preview URL is attached to this design snapshot."
-              )}
-            </p>
-          </div>
-        </div>
-      </section>
-
       <section className="panel">
         <div className="panel-head">
           <div>
@@ -96,8 +73,8 @@ export function DesignOutput({
             <div
               style={{
                 display: "grid",
-                gridTemplateColumns: "repeat(auto-fill, minmax(250px, 1fr))",
-                gap: 16,
+                gridTemplateColumns: "repeat(auto-fill, minmax(330px, 1fr))",
+                gap: 18,
               }}
             >
               {visible.map((state) => {
@@ -125,7 +102,6 @@ export function DesignOutput({
                         border: "1px solid #dfdcd3",
                         background: "#fff",
                         overflow: "hidden",
-                        aspectRatio: "16 / 10",
                         width: "100%",
                         boxShadow: "0 1px 2px rgba(0,0,0,.04)",
                       }}
@@ -136,9 +112,7 @@ export function DesignOutput({
                         alt={`${state.name} — ${state.state}`}
                         style={{
                           width: "100%",
-                          height: "100%",
-                          objectFit: "cover",
-                          objectPosition: "top left",
+                          height: "auto",
                           display: "block",
                         }}
                       />
@@ -177,7 +151,7 @@ export function DesignOutput({
           <div
             onClick={(event) => event.stopPropagation()}
             style={{
-              width: "min(940px, 100%)",
+              width: "min(1120px, 100%)",
               maxHeight: "calc(100vh - 40px)",
               overflowY: "auto",
               background: "#fff",

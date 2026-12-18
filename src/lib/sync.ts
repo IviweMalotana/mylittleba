@@ -1680,6 +1680,7 @@ export async function runSyncJob(companyId: string, kind: SyncKind): Promise<str
         css: cssTexts,
         components: componentNames,
         source: snapshot.repo,
+        live: captured.observations,
       });
 
       const states = captured.states;

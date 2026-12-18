@@ -161,6 +161,7 @@ export default async function WorkspaceOutputPage(props: {
                   target="_blank"
                   rel="noreferrer"
                   className="btn small"
+                  title={previewUrl}
                 >
                   Live app ↗
                 </a>
@@ -177,16 +178,6 @@ export default async function WorkspaceOutputPage(props: {
         </div>
       </header>
 
-      {done && kind === "design" && !previewUrl && (
-        <div className="notice" style={{ marginBottom: 14 }}>
-          <span className="small">
-            Live prototype is not configured yet — derived previews are shown. Set
-            the live app URL and demo role accounts in the Workspace connection card
-            “Live preview app”, then Resync design to capture the real app.
-          </span>
-        </div>
-      )}
-
       {!output || !done ? (
         <div className="panel">
           <div className="panel-body">
@@ -198,15 +189,6 @@ export default async function WorkspaceOutputPage(props: {
         </div>
       ) : kind === "design" && design ? (
         <>
-          <div className="small muted" style={{ marginBottom: 12 }}>
-            {output.summary} · Last synced{" "}
-            {output.updatedAt.toLocaleString("en-GB", {
-              day: "numeric",
-              month: "short",
-              hour: "2-digit",
-              minute: "2-digit",
-            })}
-          </div>
           {view === "system" ? (
             design.designSystem ? (
               <DesignSystemView ds={design.designSystem} />
@@ -225,7 +207,6 @@ export default async function WorkspaceOutputPage(props: {
               <DesignOutput
                 key={output.updatedAt.toISOString()}
                 states={design.states}
-                previewUrl={design.previewUrl ?? previewUrl}
               />
               {previewUrl && previewRoles.length > 0 && (
                 <section className="panel" style={{ marginTop: 14 }}>

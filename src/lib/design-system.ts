@@ -6,6 +6,8 @@ export interface DesignSystemColor {
   textOn: string;
 }
 
+import type { LiveDesignObservations } from "./design-capture";
+
 export interface DesignSystemTokens {
   brandName: string;
   tagline: string;
@@ -18,6 +20,59 @@ export interface DesignSystemTokens {
   spacing: number[];
   components: string[];
   voice: string[];
+}
+
+function friendlyColor(value: string, roles: Record<string, number>): {
+  name: string;
+  role: string;
+  usage: string;
+  priority: number;
+} {
+  const ranked = Object.entries(roles).sort((a, b) => b[1] - a[1]);
+  const top = ranked.map(([role]) => role).join(" ");
+  if (/Canvas/i.test(top)) {
+    return { name: "Canvas", role: "Surface", usage: "Page background behind every screen.", priority: 10 };
+  }
+  if (/Button selected bg|Nav selected bg/i.test(top)) {
+    return { name: "Selected / primary action", role: "Primary", usage: "Selected controls and primary buttons.", priority: 12 };
+  }
+  if (/Button unselected bg/i.test(top)) {
+    return { name: "Button — unselected", role: "Secondary", usage: "Unselected and secondary buttons.", priority: 11 };
+  }
+  if (/Button selected text|Nav selected text/i.test(top)) {
+    return { name: "On selected", role: "Text", usage: "Text and icons on selected controls.", priority: 9 };
+  }
+  if (/Button unselected text/i.test(top)) {
+    return { name: "Button text — unselected", role: "Text", usage: "Label colour on unselected buttons.", priority: 8 };
+  }
+  if (/Link text/i.test(top)) {
+    return { name: "Link", role: "Accent", usage: "Links and interactive text.", priority: 8 };
+  }
+  if (/Heading text/i.test(top)) {
+    return { name: "Heading", role: "Text", usage: "Headings and primary copy.", priority: 9 };
+  }
+  if (/Surface|Input background/i.test(top)) {
+    return { name: "Surface", role: "Surface", usage: "Cards, panels and input surfaces.", priority: 9 };
+  }
+  if (/Border|Input border/i.test(top)) {
+    return { name: "Border", role: "Border", usage: "Dividers, outlines and card borders.", priority: 7 };
+  }
+  if (/Badge background/i.test(top)) {
+    return { name: "Chip / badge surface", role: "Surface", usage: "Badges, chips and status pills.", priority: 6 };
+  }
+  if (/Danger/i.test(top)) {
+    return { name: "Danger", role: "Danger", usage: "Errors and destructive actions.", priority: 8 };
+  }
+  if (/Success/i.test(top)) {
+    return { name: "Success", role: "Success", usage: "Completed and positive states.", priority: 8 };
+  }
+  if (/Warning/i.test(top)) {
+    return { name: "Warning", role: "Warning", usage: "Pending and caution states.", priority: 8 };
+  }
+  if (/Text/i.test(top)) {
+    return { name: "Text", role: "Text", usage: "Body copy and labels.", priority: 6 };
+  }
+  return { name: "Accent", role: "Accent", usage: "Supporting accent.", priority: 3 };
 }
 
 function normalizeHex(raw: string): string | null {
@@ -110,6 +165,7 @@ export function buildDesignSystem(args: {
   css: string[];
   components: string[];
   source: string;
+  live?: LiveDesignObservations | null;
 }): DesignSystemTokens {
   const css = args.css.join("\n");
   const brandName = args.brandName || "App";
@@ -129,62 +185,112 @@ export function buildDesignSystem(args: {
     counts.set(hex, (counts.get(hex) ?? 0) + 1);
   }
 
-  const primaryCandidate =
-    [...named.entries()].find(([name, value]) =>
-      /primary|brand|accent|action/i.test(name) && saturation(value) > 0.15
-    )?.[1] ??
-    [...counts.entries()]
-      .filter(([value]) => saturation(value) > 0.2 && luminance(value) < 0.85)
-      .sort((a, b) => b[1] - a[1])[0]?.[0] ??
-    "#151514";
-
   const colors: DesignSystemColor[] = [];
   const used = new Set<string>();
-  const pushColor = (name: string, value: string) => {
-    if (used.has(value.toUpperCase())) return;
-    used.add(value.toUpperCase());
-    const role = roleFor(name, value, primaryCandidate);
-    colors.push({
-      name: prettyTokenName(name) || `Color ${colors.length + 1}`,
-      value: value.toUpperCase(),
-      role,
-      usage: usageFor(role),
-      textOn: contrastText(value),
-    });
-  };
-  for (const [name, value] of named) {
-    if (colors.length >= 12) break;
-    if (/radius|shadow|font|size|space|duration|z-|width|height|max-|min-|breakpoint/i.test(name)) continue;
-    pushColor(name, value);
-  }
-  for (const [value] of [...counts.entries()].sort((a, b) => b[1] - a[1])) {
-    if (colors.length >= 12) break;
-    pushColor(`token${colors.length + 1}`, value);
-  }
-  if (colors.length === 0) {
-    pushColor("ink", "#151514");
-    pushColor("surface", "#F7F5F0");
-    pushColor("muted", "#6F6C64");
-    pushColor("primary", "#151514");
-  }
-  // Ensure the primary colour appears even if only extracted via frequency.
-  if (!used.has(primaryCandidate.toUpperCase()) && colors.length < 14) {
-    pushColor("primary", primaryCandidate);
+  let primaryCandidate = "#151514";
+
+  const live = args.live && args.live.palette.length > 0 ? args.live : null;
+  if (live) {
+    // Prefer colours actually rendered on the live screens. This avoids
+    // listing stale CSS tokens, unused themes or colours no screen shows.
+    const ranked = live.palette
+      .map((item) => {
+        const friendly = friendlyColor(item.value, item.roles);
+        return { ...item, ...friendly, total: item.count + friendly.priority * 2 };
+      })
+      .sort((a, b) => b.total - a.total);
+    const chosen: typeof ranked = [];
+    const ensure = (selector: (item: (typeof ranked)[number]) => boolean) => {
+      const found = ranked.find((item) => selector(item) && !chosen.includes(item));
+      if (found) chosen.push(found);
+    };
+    // Always include the key semantic UI shades first.
+    ensure((item) => /Selected \/ primary/.test(item.name));
+    ensure((item) => /unselected/.test(item.name) && /Button/.test(item.name));
+    ensure((item) => /Canvas/.test(item.name));
+    ensure((item) => /^Surface$/.test(item.name));
+    ensure((item) => /Heading|^Text$|On selected/.test(item.name));
+    ensure((item) => /Link/.test(item.name));
+    ensure((item) => /Border/.test(item.name));
+    ensure((item) => /Danger|Success|Warning/.test(item.name));
+    for (const item of ranked) {
+      if (chosen.length >= 10) break;
+      if (!chosen.includes(item)) chosen.push(item);
+    }
+    const primaryItem =
+      chosen.find((item) => /Selected \/ primary/.test(item.name) && saturation(item.value) > 0.08) ??
+      chosen.find((item) => /Selected \/ primary/.test(item.name)) ??
+      chosen.find((item) => saturation(item.value) > 0.25 && luminance(item.value) < 0.8) ??
+      chosen[0];
+    primaryCandidate = primaryItem?.value ?? primaryCandidate;
+    for (const item of chosen.slice(0, 10)) {
+      const value = item.value.toUpperCase();
+      if (used.has(value)) continue;
+      used.add(value);
+      colors.push({
+        name: item.name,
+        value,
+        role: item.role,
+        usage: item.usage,
+        textOn: contrastText(value),
+      });
+    }
   }
 
-  const fonts = [
-    ...new Set(
-      [...css.matchAll(/font-family\s*:\s*([^;}\n]+)/gi)]
-        .map((m) =>
-          m[1]
-            .replace(/!important/gi, "")
-            .replace(/["']/g, "")
-            .split(",")[0]
-            .trim()
-        )
-        .filter((f) => f && f.length < 50)
-    ),
-  ].slice(0, 5);
+  if (colors.length === 0) {
+    primaryCandidate =
+      [...named.entries()].find(([name, value]) =>
+        /primary|brand|accent|action/i.test(name) && saturation(value) > 0.15
+      )?.[1] ??
+      [...counts.entries()]
+        .filter(([value]) => saturation(value) > 0.2 && luminance(value) < 0.85)
+        .sort((a, b) => b[1] - a[1])[0]?.[0] ??
+      "#151514";
+    const pushColor = (name: string, value: string) => {
+      if (used.has(value.toUpperCase())) return;
+      used.add(value.toUpperCase());
+      const role = roleFor(name, value, primaryCandidate);
+      colors.push({
+        name: prettyTokenName(name) || `Color ${colors.length + 1}`,
+        value: value.toUpperCase(),
+        role,
+        usage: usageFor(role),
+        textOn: contrastText(value),
+      });
+    };
+    for (const [name, value] of named) {
+      if (colors.length >= 10) break;
+      if (/radius|shadow|font|size|space|duration|z-|width|height|max-|min-|breakpoint/i.test(name)) continue;
+      pushColor(name, value);
+    }
+    for (const [value] of [...counts.entries()].sort((a, b) => b[1] - a[1])) {
+      if (colors.length >= 10) break;
+      pushColor(`token${colors.length + 1}`, value);
+    }
+    if (colors.length === 0) {
+      pushColor("ink", "#151514");
+      pushColor("surface", "#F7F5F0");
+      pushColor("muted", "#6F6C64");
+      pushColor("primary", "#151514");
+    }
+  }
+
+  const fonts =
+    live && live.fonts.length > 0
+      ? live.fonts
+      : [
+          ...new Set(
+            [...css.matchAll(/font-family\s*:\s*([^;}\n]+)/gi)]
+              .map((m) =>
+                m[1]
+                  .replace(/!important/gi, "")
+                  .replace(/["']/g, "")
+                  .split(",")[0]
+                  .trim()
+              )
+              .filter((f) => f && f.length < 50)
+          ),
+        ].slice(0, 5);
   if (fonts.length === 0) fonts.push("ui-sans-serif, system-ui, sans-serif");
 
   const actualSizes = [
@@ -194,12 +300,17 @@ export function buildDesignSystem(args: {
         .filter((n) => n >= 10 && n <= 72)
     ),
   ].sort((a, b) => a - b);
-  const typeScale = actualSizes.length >= 3 ? actualSizes.slice(0, 8) : [12, 14, 16, 20, 24, 32, 44];
+  const typeScale =
+    live && live.typeScale.length >= 3
+      ? live.typeScale.slice(0, 8)
+      : actualSizes.length >= 3
+        ? actualSizes.slice(0, 8)
+        : [12, 14, 16, 20, 24, 32, 44];
 
   const radiusMatch = [...css.matchAll(/border-radius\s*:\s*([0-9.]+(?:px|rem))/gi)]
     .map((m) => m[1])
     .find(Boolean);
-  const radius = radiusMatch ?? "8px";
+  const radius = live?.radius || radiusMatch || "8px";
 
   const spacing = [4, 8, 12, 16, 24, 32, 48, 64];
 

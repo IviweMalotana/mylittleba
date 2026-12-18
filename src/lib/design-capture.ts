@@ -8,7 +8,7 @@ export interface DesignState {
   name: string;
   route: string;
   state: string;
-  kind: "page" | "dialog" | "menu" | "hover" | "state" | "role" | "auth";
+  kind: "page" | "dialog" | "menu" | "hover" | "state" | "role" | "auth" | "scroll";
   role?: string;
   description?: string;
   screenshot: string;
@@ -21,8 +21,9 @@ interface RoleAccount {
 }
 
 const MAX_PAGES = 22;
-const MAX_STATES = 64;
-const JPEG_QUALITY = 45;
+const MAX_STATES = 96;
+const MAX_SCROLL_STATES = 3;
+const JPEG_QUALITY = 42;
 
 function routePath(url: string, baseUrl: string): string {
   try {
@@ -35,8 +36,12 @@ function routePath(url: string, baseUrl: string): string {
   }
 }
 
-async function screenshotData(page: Page): Promise<string> {
-  const buffer = await page.screenshot({ type: "jpeg", quality: JPEG_QUALITY });
+async function screenshotData(page: Page, fullPage = false): Promise<string> {
+  const buffer = await page.screenshot({
+    type: "jpeg",
+    quality: JPEG_QUALITY,
+    fullPage,
+  });
   return `data:image/jpeg;base64,${buffer.toString("base64")}`;
 }
 
@@ -135,11 +140,26 @@ async function closeOverlay(page: Page): Promise<void> {
  * pages, auth screens, dialogs/menus opened by actions, hover popovers, and
  * role-specific landings. No generated or file-tree screens are produced.
  */
+export interface LivePaletteColor {
+  value: string;
+  count: number;
+  roles: Record<string, number>;
+  samples: string[];
+}
+
+export interface LiveDesignObservations {
+  palette: LivePaletteColor[];
+  fonts: string[];
+  typeScale: number[];
+  radius: string | null;
+}
+
 export async function captureDesignStates(companyId: string): Promise<{
   states: DesignState[];
   previewUrl: string;
   signedOutPages: number;
   rolePages: number;
+  observations: LiveDesignObservations;
 }> {
   const company = await db.company.findUnique({
     where: { id: companyId },
@@ -217,6 +237,135 @@ export async function captureDesignStates(companyId: string): Promise<{
 
   let signedOutPages = 0;
   let rolePages = 0;
+  const paletteMap = new Map<string, LivePaletteColor>();
+  const fontSet = new Set<string>();
+  const sizeSet = new Set<number>();
+  const radiusCounts = new Map<string, number>();
+
+  const collectObservations = async (page: Page) => {
+    try {
+      const obs = await page.evaluate(() => {
+        const out: Array<{ value: string; role: string; sample: string }> = [];
+        const norm = (raw: string): string | null => {
+          if (!raw) return null;
+          const m = raw.match(/rgba?\(([^)]+)\)/i);
+          if (!m) {
+            if (/^#[0-9a-f]{3,8}$/i.test(raw.trim())) return raw.trim().toUpperCase();
+            return null;
+          }
+          const parts = m[1].split(",").map((v) => parseFloat(v.trim()));
+          if (parts.length >= 4 && parts[3] < 0.55) return null;
+          const hex = parts
+            .slice(0, 3)
+            .map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0"))
+            .join("");
+          return `#${hex.toUpperCase()}`;
+        };
+        const add = (raw: string, role: string, sample: string) => {
+          const value = norm(raw);
+          if (!value) return;
+          out.push({ value, role, sample });
+        };
+        const elements = document.querySelectorAll(
+          'body, header, nav, aside, main, button, a, input, select, textarea, h1, h2, h3, h4, p, label, th, td, [role="button"], [role="tab"], [class*="card"], [class*="badge"], [class*="btn"], [class*="active"], [class*="selected"], [class*="primary"]'
+        );
+        let count = 0;
+        for (const el of Array.from(elements)) {
+          if (count >= 650) break;
+          const html = el as HTMLElement;
+          const rect = html.getBoundingClientRect();
+          if (rect.width <= 0 || rect.height <= 0) continue;
+          const s = getComputedStyle(html);
+          if (s.display === "none" || s.visibility === "hidden") continue;
+          count++;
+          const tag = html.tagName.toLowerCase();
+          const cls = typeof html.className === "string" ? html.className : "";
+          const sample = (html.innerText || html.getAttribute("aria-label") || "")
+            .replace(/\s+/g, " ")
+            .trim()
+            .slice(0, 32);
+          const isButton =
+            tag === "button" ||
+            html.getAttribute("role") === "button" ||
+            /(^|\s)(btn|button)(\s|$)/i.test(cls);
+          const isSecondaryButton =
+            /(^|\s)(secondary|ghost|outline|tertiary|btn-secondary|btn-ghost|btn-outline|link-button)(\s|$)/i.test(
+              cls
+            );
+          const selected =
+            html.getAttribute("aria-pressed") === "true" ||
+            html.getAttribute("aria-selected") === "true" ||
+            html.getAttribute("aria-current") !== null ||
+            /(^|\s)(active|selected|current|btn-primary|primary)(\s|$)/i.test(cls) ||
+            (isButton && !isSecondaryButton);
+          const isCard = /(^|\s)(card|panel)(\s|$)/i.test(cls) || tag === "main" || tag === "aside";
+          const isBadge = /(^|\s)(badge|pill|chip|tag)(\s|$)/i.test(cls);
+
+          if (tag === "body" || tag === "html") {
+            add(s.backgroundColor, "Canvas", "page");
+            add(s.color, "Text", "body");
+          } else if (isButton) {
+            add(s.backgroundColor, selected ? "Button selected bg" : "Button unselected bg", sample);
+            add(s.color, selected ? "Button selected text" : "Button unselected text", sample);
+            add(s.borderTopColor, selected ? "Button selected border" : "Button unselected border", sample);
+          } else if (tag === "a") {
+            add(s.color, selected ? "Nav selected text" : "Link text", sample);
+            if (selected) add(s.backgroundColor, "Nav selected bg", sample);
+          } else if (tag === "input" || tag === "select" || tag === "textarea") {
+            add(s.backgroundColor, "Input background", sample);
+            add(s.color, "Input text", sample);
+            add(s.borderTopColor, "Input border", sample);
+          } else if (/^h[1-4]$/.test(tag)) {
+            add(s.color, "Heading text", sample);
+          } else if (isBadge) {
+            add(s.backgroundColor, "Badge background", sample);
+            add(s.color, "Badge text", sample);
+          } else if (isCard) {
+            add(s.backgroundColor, "Surface", sample);
+            add(s.borderTopColor, "Border", sample);
+          } else if (tag === "p" || tag === "label" || tag === "span" || tag === "td" || tag === "th") {
+            if (sample) add(s.color, "Text", sample);
+          }
+        }
+        const fonts: string[] = [];
+        const sizes: number[] = [];
+        const radii: string[] = [];
+        const bodyStyle = getComputedStyle(document.body);
+        if (bodyStyle.fontFamily) fonts.push(bodyStyle.fontFamily.split(",")[0].replace(/["']/g, "").trim());
+        for (const h of Array.from(document.querySelectorAll("h1, h2, h3, p, button"))) {
+          const hs = getComputedStyle(h as Element);
+          const fam = hs.fontFamily.split(",")[0].replace(/["']/g, "").trim();
+          if (fam && !fonts.includes(fam)) fonts.push(fam);
+          const px = Math.round(parseFloat(hs.fontSize));
+          if (Number.isFinite(px) && px >= 10 && px <= 72) sizes.push(px);
+        }
+        for (const el of Array.from(document.querySelectorAll("button, input, [class*='card'], [class*='panel']"))) {
+          const r = getComputedStyle(el as Element).borderTopLeftRadius;
+          if (r && r !== "0px") radii.push(r);
+        }
+        return { colors: out, fonts, sizes, radii };
+      });
+      for (const item of obs.colors) {
+        let entry = paletteMap.get(item.value);
+        if (!entry) {
+          entry = { value: item.value, count: 0, roles: {}, samples: [] };
+          paletteMap.set(item.value, entry);
+        }
+        entry.count++;
+        entry.roles[item.role] = (entry.roles[item.role] ?? 0) + 1;
+        if (entry.samples.length < 4 && item.sample && !entry.samples.includes(item.sample)) {
+          entry.samples.push(item.sample);
+        }
+      }
+      for (const font of obs.fonts) if (font) fontSet.add(font);
+      for (const size of obs.sizes) if (size) sizeSet.add(size);
+      for (const radius of obs.radii) {
+        radiusCounts.set(radius, (radiusCounts.get(radius) ?? 0) + 1);
+      }
+    } catch {
+      // observation failures must never break capture
+    }
+  };
 
   const captureInteractive = async (
     page: Page,
@@ -456,6 +605,7 @@ export async function captureDesignStates(companyId: string): Promise<{
           if (/^\/(login|register)\b/i.test(finalRoute) && login) continue;
           if (visited.has(finalRoute) && finalRoute !== route) continue;
           visited.add(finalRoute);
+          await collectObservations(page);
           const heading = await pageHeading(page);
           addState({
             name: heading,
@@ -464,11 +614,50 @@ export async function captureDesignStates(companyId: string): Promise<{
             kind: login ? (count === 0 ? "role" : kindDefault) : kindDefault,
             role: login?.role ?? "Signed out",
             description: finalRoute,
-            screenshot: await screenshotData(page),
+            screenshot: await screenshotData(page, true),
           });
           count++;
           if (login) rolePages++;
           else signedOutPages++;
+
+          // Scroll states: long pages are captured below the fold too, as
+          // separate viewport states alongside the full-page default.
+          const scrollInfo = await page
+            .evaluate(() => ({
+              height: document.documentElement.scrollHeight,
+              viewport: window.innerHeight,
+              width: document.documentElement.scrollWidth,
+              clientWidth: window.innerWidth,
+            }))
+            .catch(() => ({ height: 0, viewport: 0, width: 0, clientWidth: 0 }));
+          if (
+            scrollInfo.height > scrollInfo.viewport * 1.18 &&
+            scrollInfo.viewport > 0
+          ) {
+            const maxSteps = Math.min(
+              MAX_SCROLL_STATES,
+              Math.ceil((scrollInfo.height - scrollInfo.viewport) / (scrollInfo.viewport * 0.8))
+            );
+            for (let step = 1; step <= maxSteps && states.length < MAX_STATES; step++) {
+              const y = Math.min(
+                scrollInfo.height - scrollInfo.viewport,
+                Math.round(step * scrollInfo.viewport * 0.8)
+              );
+              await page.evaluate((top) => window.scrollTo(0, top), y).catch(() => null);
+              await page.waitForTimeout(250);
+              addState({
+                name: `${heading} - scroll ${step + 1}`,
+                route: finalRoute,
+                state: `Scroll ${step + 1} · ${login?.role ?? "Signed out"}`,
+                kind: "scroll",
+                role: login?.role ?? "Signed out",
+                description: `Scrolled section at ${Math.round((y / Math.max(1, scrollInfo.height - scrollInfo.viewport)) * 100)}%`,
+                screenshot: await screenshotData(page),
+              });
+            }
+            await page.evaluate(() => window.scrollTo(0, 0)).catch(() => null);
+            await page.waitForTimeout(150);
+          }
 
           await captureInteractive(page, finalRoute, login?.role, 3);
 
@@ -535,5 +724,17 @@ export async function captureDesignStates(companyId: string): Promise<{
     );
   }
 
-  return { states, previewUrl: baseUrl, signedOutPages, rolePages };
+  const radiusTop = [...radiusCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+  return {
+    states,
+    previewUrl: baseUrl,
+    signedOutPages,
+    rolePages,
+    observations: {
+      palette: [...paletteMap.values()].sort((a, b) => b.count - a.count),
+      fonts: [...fontSet].slice(0, 4),
+      typeScale: [...sizeSet].sort((a, b) => a - b).slice(0, 10),
+      radius: radiusTop,
+    },
+  };
 }
