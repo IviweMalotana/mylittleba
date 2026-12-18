@@ -35,9 +35,6 @@ export default async function WorkspaceOutputHistoryPage(props: {
           <Link href={`/workspace/outputs/${kind}`} className="btn secondary small">
             Open current
           </Link>
-          <Link href="/dashboard" className="btn secondary small">
-            Back to tiles
-          </Link>
         </div>
       </header>
 
