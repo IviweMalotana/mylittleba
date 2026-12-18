@@ -66,6 +66,61 @@ function inline(text: string, key: string): ReactNode[] {
   return renderInline(text, key);
 }
 
+/**
+ * Story clauses each start their own line: As a / I want / So that and
+ * Given / When / Then / And / But / Or (case-insensitive after punctuation).
+ */
+function splitStoryClauses(text: string): string[] {
+  // Keywords may be wrapped in markdown emphasis (**When**, *Given*, ...).
+  const MD = "(?:\\*\\*|\\*|__|_)?";
+  // 1. Story role/goal/reason and Gherkin lead-ins always start new lines.
+  const stageOne = text
+    .replace(
+      new RegExp(
+        `\\s+(?=${MD}(?:As an?|I want|So that|Given|When|Then|Scenario)\\b)`,
+        "gi"
+      ),
+      "\n"
+    )
+    .split("\n")
+    .map((part) => part.trim())
+    .filter(Boolean);
+
+  // 2. And/But/Or only start a new line when they introduce a real clause
+  // (capitalised label, or followed by a subject/auxiliary), so phrases like
+  // "email and password" stay intact.
+  const CLAUSE_NEXT =
+    "(?:I|we|you|they|he|she|it|the|this|that|there|my|our|your|a|an|is|are|was|were|has|have|had|can|could|should|would|must|will|does|do|did)";
+  const joined = new RegExp(
+    `\\s+(?=${MD}(?:And|But|Or)(?:\\*\\*|\\*|__|_)?\\s+${CLAUSE_NEXT}\\b)`,
+    "gi"
+  );
+  const capitalised = new RegExp(`\\s+(?=${MD}(?:And|But|Or)\\b)`, "g");
+  const out: string[] = [];
+  for (const line of stageOne) {
+    const split = line.replace(joined, "\n").replace(capitalised, "\n");
+    for (const part of split.split("\n")) {
+      const clean = part.trim();
+      if (clean) out.push(clean);
+    }
+  }
+  return out;
+}
+
+function ClauseLines({ text, keyPrefix }: { text: string; keyPrefix: string }) {
+  const parts = splitStoryClauses(text);
+  return (
+    <>
+      {parts.map((part, index) => (
+        <span key={`${keyPrefix}-${index}`}>
+          {index > 0 && <br />}
+          {inline(part, `${keyPrefix}-c${index}`)}
+        </span>
+      ))}
+    </>
+  );
+}
+
 export function MarkdownView({ content }: { content: string }) {
   const lines = content.replace(/\r\n/g, "\n").split("\n");
   const blocks: ReactNode[] = [];
@@ -196,7 +251,7 @@ export function MarkdownView({ content }: { content: string }) {
         >
           {items.map((item, idx) => (
             <li key={idx} style={{ paddingLeft: 2 }}>
-              {inline(item, `li-${blockKey}-${idx}`)}
+              <ClauseLines text={item} keyPrefix={`li-${blockKey}-${idx}`} />
             </li>
           ))}
         </ul>
@@ -227,7 +282,7 @@ export function MarkdownView({ content }: { content: string }) {
         >
           {items.map((item, idx) => (
             <li key={idx} style={{ paddingLeft: 2 }}>
-              {inline(item, `oli-${blockKey}-${idx}`)}
+              <ClauseLines text={item} keyPrefix={`oli-${blockKey}-${idx}`} />
             </li>
           ))}
         </ol>
@@ -258,7 +313,7 @@ export function MarkdownView({ content }: { content: string }) {
         {paragraph.map((part, idx) => (
           <span key={idx}>
             {idx > 0 && <br />}
-            {inline(part, `p-${blockKey}-${idx}`)}
+            <ClauseLines text={part} keyPrefix={`p-${blockKey}-${idx}`} />
           </span>
         ))}
       </p>
@@ -275,5 +330,5 @@ export function prettyHeading(raw: string): string {
   return title
     .toLowerCase()
     .replace(/(^|\d+\.\s+|—\s+|–\s+|[.!?]\s+)([a-z])/g, (_m, prefix, char) => `${prefix}${char.toUpperCase()}`)
-    .replace(/\bmynextline\b/gi, "MyNextLine");
+    .replace(/mynextline/gi, "MyNextLine");
 }
