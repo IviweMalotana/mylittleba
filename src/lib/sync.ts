@@ -1646,73 +1646,18 @@ export async function runSyncJob(companyId: string, kind: SyncKind): Promise<str
       model = "scan";
       await update({ progress: 75 });
     } else if (kind === "design") {
-      let screens = deriveScreens(snapshot.paths, {
-        repo: snapshot.repo,
-        description: snapshot.description,
-      });
-      if (screens.length === 0) {
-        screens = await deriveGenericScreens(snapshot).catch(() => []);
-      }
-      // Read the actual page files from GitHub so the visuals and prototype
-      // use the repo's real headings, button labels and field hints.
-      if (snapshot.token) {
-        const enriched: WorkspaceScreen[] = [];
-        for (let index = 0; index < screens.length; index += 6) {
-          const chunk = screens.slice(index, index + 6);
-          const results = await Promise.all(
-            chunk.map(async (screen) => {
-              if (!screen.filePath || screen.fromSource) return screen;
-              const source = await readRepoFile(
-                snapshot.token as string,
-                snapshot.repo,
-                screen.filePath,
-                snapshot.branch
-              );
-              if (!source) return screen;
-              return {
-                ...screen,
-                content: enrichScreenFromSource(
-                  screen,
-                  source,
-                  snapshot.repo,
-                  snapshot.description
-                ),
-              };
-            })
-          );
-          enriched.push(...results);
-        }
-        screens = enriched;
-        await update({ progress: 55 });
-      }
-      // Restore preview config remembered for this repository if it was
-      // cleared by a repo switch earlier.
       const { ensurePreviewRestored } = await import("./preview-config");
-      await ensurePreviewRestored(companyId).catch(() => null);
-      // If the workspace has a live app URL configured, capture real
-      // screenshots of the app's static screens for the visuals.
-      const { captureAppScreenshots } = await import("./workspace-screenshots");
-      const shots = await captureAppScreenshots(
-        companyId,
-        screens.map((screen) => screen.route ?? "").filter(Boolean)
-      ).catch(() => new Map<string, string>());
-      if (shots.size > 0) {
-        screens = screens.map((screen) =>
-          screen.route && shots.get(screen.route)
-            ? { ...screen, screenshot: shots.get(screen.route) }
-            : screen
+      const preview = await ensurePreviewRestored(companyId);
+      const previewUrl = (preview?.appBaseUrl ?? "").trim();
+      if (!previewUrl) {
+        throw new Error(
+          "No live preview app is configured. Add the rebuilt preview app URL in Workspace -> Live preview app, then Sync design."
         );
-        await update({ progress: 70 });
       }
-      // Put real captured screens first; dynamic routes without a live
-      // capture stay after them as derived previews.
-      screens = [
-        ...screens.filter((screen) => screen.screenshot),
-        ...screens.filter((screen) => !screen.screenshot),
-      ];
-      const componentNames = fileList(snapshot.paths, /(components?|ui|widgets?)\//i, 24).map(
-        (path) => titleCase(path.split("/").pop() ?? "Component")
-      );
+      const { captureDesignStates } = await import("./design-capture");
+      const captured = await captureDesignStates(companyId);
+      await update({ progress: 55 });
+
       const brandName = titleCase(snapshot.repo.split("/").pop() || snapshot.repo) || "App";
       const cssPaths = snapshot.paths
         .filter((path) => /\.(css|scss|less)$/i.test(path))
@@ -1725,6 +1670,9 @@ export async function runSyncJob(companyId: string, kind: SyncKind): Promise<str
           if (css.trim()) cssTexts.push(css);
         }
       }
+      const componentNames = fileList(snapshot.paths, /(components?|ui|widgets?)\//i, 24).map(
+        (path) => titleCase(path.split("/").pop() ?? "Component")
+      );
       const { buildDesignSystem } = await import("./design-system");
       const designSystem = buildDesignSystem({
         brandName,
@@ -1733,34 +1681,28 @@ export async function runSyncJob(companyId: string, kind: SyncKind): Promise<str
         components: componentNames,
         source: snapshot.repo,
       });
-      const prototypeHtml = buildWorkspacePrototype(
-        brandName,
-        snapshot.description || `Clickable prototype of ${snapshot.repo}.`,
-        screens
-      );
+
+      const states = captured.states;
       dataJson = JSON.stringify({
         repo: snapshot.repo,
         sha: snapshot.sha,
-        screens,
-        components: [...new Set(componentNames)].slice(0, 40),
-        prototypeHtml,
+        previewUrl: captured.previewUrl,
+        states,
         designSystem,
       });
       content = [
         `# Design baseline - ${snapshot.repo}`,
         "",
-        `${screens.length} screen${screens.length === 1 ? "" : "s"} detected, with a clickable prototype and a design system (${designSystem.colors.length} colors, ${designSystem.components.length} components).`,
+        `${states.length} real screen states captured from ${captured.previewUrl} (${captured.signedOutPages} signed-out, ${captured.rolePages} signed-in).`,
         "",
-        ...screens.slice(0, 40).map((screen) => `- **${screen.name}** ${screen.route ? `(\`${screen.route}\`)` : ""}`),
+        ...states
+          .slice(0, 60)
+          .map((state) => `- **${state.name}** - ${state.state} (\`${state.route}\`)`),
         "",
       ].join("\n");
-      summary =
-        shots.size > 0
-          ? `${screens.length} screens · ${shots.size} live captures · design system · prototype`
-          : `${screens.length} screens · design system · clickable prototype`;
-      model = "scan";
-      await update({ progress: 75 });
-    } else if (kind === "uml") {
+      summary = `${states.length} live states · design system`;
+      model = "capture";
+      await update({ progress: 80 });    } else if (kind === "uml") {
       const diagrams = buildSystemDiagrams(snapshot);
       dataJson = JSON.stringify({ repo: snapshot.repo, sha: snapshot.sha, diagrams });
       content = diagrams

@@ -3,7 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { requireUser } from "@/lib/guards";
 import { db } from "@/lib/db";
 import { decryptSecret } from "@/lib/crypto";
-import { isSyncKind, stepMeta, type WorkspaceScreen } from "@/lib/sync";
+import { isSyncKind, stepMeta } from "@/lib/sync";
 import { UmlViewer, type UmlDiagramView } from "@/components/UmlViewer";
 import { DesignOutput } from "@/components/DesignOutput";
 import { DesignSystemView } from "@/components/DesignSystemView";
@@ -12,47 +12,57 @@ import type { DesignSystemTokens } from "@/lib/design-system";
 export const dynamic = "force-dynamic";
 
 function parseDesign(dataJson: string): {
-  screens: WorkspaceScreen[];
-  prototypeHtml: string;
-  components: string[];
-  appTitle: string;
+  states: Array<{
+    id: string;
+    name: string;
+    route: string;
+    state: string;
+    kind: string;
+    role?: string;
+    description?: string;
+    screenshot: string;
+  }>;
+  previewUrl: string | null;
   designSystem: DesignSystemTokens | null;
 } {
   try {
     const data = JSON.parse(dataJson || "{}") as {
-      repo?: string;
-      screens?: WorkspaceScreen[];
-      prototypeHtml?: string;
-      components?: string[];
+      states?: unknown;
+      previewUrl?: unknown;
       designSystem?: DesignSystemTokens;
     };
-    const repoName = (data.repo ?? "").split("/").pop() ?? "";
-    const appTitle = repoName
-      ? repoName.replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())
-      : "App";
+    const states = Array.isArray(data.states)
+      ? data.states
+          .filter(
+            (item): item is Record<string, unknown> =>
+              Boolean(item) &&
+              typeof (item as { screenshot?: unknown }).screenshot === "string" &&
+              (item as { screenshot: string }).screenshot.startsWith("data:image/")
+          )
+          .map((item, index) => ({
+            id: String(item.id ?? `state-${index + 1}`),
+            name: String(item.name ?? "Screen"),
+            route: String(item.route ?? "/"),
+            state: String(item.state ?? "Default"),
+            kind: String(item.kind ?? "page"),
+            role: typeof item.role === "string" ? item.role : undefined,
+            description:
+              typeof item.description === "string" ? item.description : undefined,
+            screenshot: String(item.screenshot),
+          }))
+      : [];
     return {
-      screens: Array.isArray(data.screens)
-        ? data.screens.filter((screen) => screen && typeof screen.name === "string")
-        : [],
-      prototypeHtml: typeof data.prototypeHtml === "string" ? data.prototypeHtml : "",
-      components: Array.isArray(data.components) ? data.components : [],
-      appTitle,
+      states,
+      previewUrl: typeof data.previewUrl === "string" ? data.previewUrl : null,
       designSystem:
         data.designSystem && Array.isArray(data.designSystem.colors)
           ? data.designSystem
           : null,
     };
   } catch {
-    return {
-      screens: [],
-      prototypeHtml: "",
-      components: [],
-      appTitle: "App",
-      designSystem: null,
-    };
+    return { states: [], previewUrl: null, designSystem: null };
   }
 }
-
 function parseUml(dataJson: string): UmlDiagramView[] {
   try {
     const data = JSON.parse(dataJson || "{}") as { diagrams?: UmlDiagramView[] };
@@ -210,16 +220,12 @@ export default async function WorkspaceOutputPage(props: {
                 </div>
               </div>
             )
-          ) : design.prototypeHtml ? (
+          ) : (
             <>
               <DesignOutput
                 key={output.updatedAt.toISOString()}
-                screens={design.screens}
-                components={design.components}
-                appTitle={design.appTitle}
-                prototypeSrc={`/api/workspace/prototype?v=${encodeURIComponent(
-                  output.updatedAt.toISOString()
-                )}`}
+                states={design.states}
+                previewUrl={design.previewUrl ?? previewUrl}
               />
               {previewUrl && previewRoles.length > 0 && (
                 <section className="panel" style={{ marginTop: 14 }}>
@@ -256,17 +262,7 @@ export default async function WorkspaceOutputPage(props: {
                 </section>
               )}
             </>
-          ) : (
-            <div className="panel">
-              <div className="panel-body">
-                <p className="small muted" style={{ margin: 0 }}>
-                  No visual prototype was stored for this design sync yet. Resync
-                  design to build the screens and clickable prototype.
-                </p>
-              </div>
-            </div>
-          )}
-        </>
+          )}        </>
       ) : kind === "uml" ? (
         <UmlViewer diagrams={uml} />
       ) : (
