@@ -35,6 +35,7 @@ export type JobKind =
   | "design_proposal"
   | "design_refresh"
   | "feature_qa"
+  | "demo_build"
   | "validate"
   | "prompt"
   | "sync_all"
@@ -50,6 +51,14 @@ const g = globalThis as unknown as { MyLittleBAWorkerStarted?: boolean };
 
 export async function enqueue(kind: JobKind, requestId: string): Promise<void> {
   await db.job.create({ data: { kind, requestId, status: "queued" } });
+  ensureWorker();
+}
+
+/** Queue a click-to-start demo branch build + PR. */
+export async function enqueueDemoBuild(buildId: string, requestId: string): Promise<void> {
+  await db.job.create({
+    data: { kind: "demo_build", requestId, payload: buildId, status: "queued" },
+  });
   ensureWorker();
 }
 
@@ -200,6 +209,10 @@ async function loop(): Promise<void> {
             const { runFeatureQa } = await import("./feature-qa");
             result = await runFeatureQa(job.payload ?? "");
           }
+          else if (job.kind === "demo_build") {
+            const { runDemoBuild } = await import("./demo-build");
+            result = await runDemoBuild(job.payload ?? "");
+          }
           else if (job.kind === "design_refresh") {
             const payload = job.payload
               ? (JSON.parse(job.payload) as { companyId?: string; repo?: string })
@@ -246,6 +259,7 @@ async function loop(): Promise<void> {
       if (companyId && !job.kind.startsWith("sync_")) {
         const { notifyCompany } = await import("./notifications");
         const labels: Record<string, string> = {
+          demo_build: "Demo branch + PR ready",
           feature_qa: "Demo QA run finished",
           proposal: "Proposed changes ready",
           to_approval: "BRD ready for review",

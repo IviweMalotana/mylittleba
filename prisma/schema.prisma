@@ -105,6 +105,7 @@ model Company {
   featureChanges     FeatureChange[]
   featureDemos       FeatureDemo[]
   featureQaRuns      FeatureQaRun[]
+  demoBuilds         DemoBuild[]
   baselineDemos      BaselineDemo[]
   notifications      Notification[]
   repoPreviews       RepoPreview[]
@@ -507,6 +508,7 @@ model Request {
   featureChanges      FeatureChange[]
   featureDemos        FeatureDemo[]
   featureQaRuns       FeatureQaRun[]
+  demoBuilds          DemoBuild[]
 
   @@index([companyId])
   @@index([status])
@@ -592,6 +594,30 @@ model FeatureQaRun {
   startedAt    DateTime?
   finishedAt   DateTime?
   createdAt    DateTime  @default(now())
+
+  @@index([requestId, createdAt])
+  @@index([companyId, requestId])
+}
+
+// Click-to-start demo branch build: writes the proposed change to a separate
+// branch on GitHub and opens a PR for review.
+model DemoBuild {
+  id          String    @id @default(cuid())
+  companyId   String
+  company     Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  requestId   String
+  request     Request   @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  status      String    @default("queued") // queued | running | pushed | error
+  branch      String    @default("")
+  prUrl       String    @default("")
+  prNumber    Int?
+  previewUrl  String    @default("")
+  summary     String    @default("")
+  filesJson   String    @default("[]")
+  error       String?
+  startedAt   DateTime?
+  finishedAt  DateTime?
+  createdAt   DateTime  @default(now())
 
   @@index([requestId, createdAt])
   @@index([companyId, requestId])

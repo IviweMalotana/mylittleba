@@ -9,6 +9,7 @@ import { UmlViewer } from "@/components/UmlViewer";
 import { CopyButton } from "@/components/CopyButton";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { startFeatureQa } from "@/app/actions/feature-qa";
+import { startDemoBuild } from "@/app/actions/demo-build";
 import {
   FEATURE_CHANGE_KINDS,
   featureChangeKindLabel,
@@ -92,6 +93,16 @@ export default async function RequestChangePage(props: {
   const requestedDemoVersion = Number(searchParams?.demoVersion ?? "");
   const selectedDemo =
     demoVersions.find((demo) => demo.version === requestedDemoVersion) ?? demoVersions[0] ?? null;
+  const demoBuild =
+    kind === "design"
+      ? await db.demoBuild.findFirst({
+          where: { requestId: request.id, companyId: user.companyId },
+          orderBy: { createdAt: "desc" },
+        })
+      : null;
+  const demoBuildBusy = Boolean(
+    demoBuild && (demoBuild.status === "queued" || demoBuild.status === "running")
+  );
 
   const change = await db.featureChange.findUnique({
     where: { requestId_kind: { requestId: request.id, kind } },
@@ -437,7 +448,7 @@ export default async function RequestChangePage(props: {
 
   return (
     <div className="settings-page ws-change-detail">
-      {qaBusy && <AutoRefresh intervalMs={2000} />}
+      {(qaBusy || demoBuildBusy) && <AutoRefresh intervalMs={2500} />}
       <div className="row" style={{ marginBottom: 10 }}>
         <Link href={`/requests/${request.id}`} className="small muted">
           ← {request.title}
@@ -681,6 +692,67 @@ export default async function RequestChangePage(props: {
                         <span className="small muted">
                           latest 12 of {demoVersions.length} versions
                         </span>
+                      )}
+                    </div>
+                    <div id="demo-build" className="stack" style={{ gap: 8 }}>
+                      <div className="row" style={{ gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+                        <form action={startDemoBuild}>
+                          <input type="hidden" name="requestId" value={request.id} />
+                          <button className="btn secondary small" type="submit" disabled={demoBuildBusy}>
+                            {demoBuildBusy
+                              ? "Building branch + PR..."
+                              : demoBuild
+                                ? "Rebuild branch + PR"
+                                : "Push demo branch + open PR"}
+                          </button>
+                        </form>
+                        {demoBuildBusy && (
+                          <span className="small muted">
+                            Writing the change to a separate branch and opening a pull request…
+                          </span>
+                        )}
+                        {demoBuild && (demoBuild.branch || demoBuild.prUrl) && (
+                          <span className="small muted">
+                            {demoBuild.branch ? (
+                              <>
+                                Branch <span className="mono">{demoBuild.branch}</span>
+                              </>
+                            ) : null}
+                            {demoBuild.prNumber && demoBuild.prUrl ? (
+                              <>
+                                {" "}·{" "}
+                                <a href={demoBuild.prUrl} target="_blank" rel="noreferrer">
+                                  PR #{demoBuild.prNumber} ↗
+                                </a>
+                              </>
+                            ) : demoBuild.prUrl ? (
+                              <>
+                                {" "}·{" "}
+                                <a href={demoBuild.prUrl} target="_blank" rel="noreferrer">
+                                  Review branch ↗
+                                </a>
+                              </>
+                            ) : null}
+                            {demoBuild.previewUrl ? (
+                              <>
+                                {" "}·{" "}
+                                <a href={demoBuild.previewUrl} target="_blank" rel="noreferrer">
+                                  Preview ↗
+                                </a>
+                              </>
+                            ) : null}
+                          </span>
+                        )}
+                      </div>
+                      {demoBuild?.status === "pushed" && demoBuild.summary && (
+                        <p className="small muted" style={{ margin: 0 }}>
+                          {demoBuild.summary}
+                        </p>
+                      )}
+                      {demoBuild?.status === "error" && (
+                        <p className="small error-text" style={{ margin: 0 }}>
+                          {demoBuild.error || demoBuild.summary}
+                        </p>
                       )}
                     </div>
                     <iframe
