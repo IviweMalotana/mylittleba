@@ -811,25 +811,40 @@ async function buildBundleContext(companyId: string, requestId: string): Promise
   const acceptanceCriteria = parseJson<string[]>(request.brd?.acceptanceCriteria, []);
   const narrative = request.brd?.narrative ?? "";
   const gherkin = request.brd?.gherkin ?? "";
-  const keywords = extractKeywords(
-    [
-      request.title,
-      request.description,
-      narrative,
-      gherkin,
-      ...acceptanceCriteria,
-      ...request.stories.map((story) => `${story.title} ${story.iWant} ${story.acceptance}`),
-    ].join(" ")
-  );
+  const keywordSource = [
+    request.title,
+    request.description,
+    narrative,
+    gherkin,
+    ...acceptanceCriteria,
+    ...request.stories.map((story) => `${story.title} ${story.iWant} ${story.acceptance}`),
+  ].join(" ");
+  const baseKeywords = extractKeywords(keywordSource);
+  const lowerSource = keywordSource.toLowerCase();
+  const aliases: string[] = [];
+  if (/\bsign[\s-]*in\b|\bsignin\b|\blogin\b|\bauth\b/.test(lowerSource)) {
+    aliases.push("login", "auth", "signin", "session");
+  }
+  if (/\bdemo\b/.test(lowerSource)) aliases.push("demo", "seed");
+  if (/\bowner\b/.test(lowerSource)) aliases.push("owner", "role", "admin");
+  if (/\bremove\b|\bhide\b|\bdon'?t want\b/.test(lowerSource)) {
+    aliases.push("remove", "hidden", "disable");
+  }
+  const keywords = Array.from(new Set([...baseKeywords, ...aliases]));
 
   const planSteps = parseJson<string[]>(request.plan?.steps, []);
   const planFiles = parseJson<string[]>(request.plan?.files, []);
 
   const fileMap = new Map<string, { path: string; action: "update" | "new"; change: string }>();
   const pathSet = new Set(baselinePaths);
+  // Planners sometimes return prose descriptions instead of file paths; only
+  // accept entries that actually look like repository paths.
+  const looksLikePath = (value: string) =>
+    !/\s/.test(value) && (value.includes("/") || /\.[a-z0-9]{1,6}$/i.test(value));
   for (const raw of planFiles) {
     if (typeof raw !== "string" || !raw.trim()) continue;
-    const path = raw.trim().replace(/^\.\//, "");
+    const path = raw.trim().replace(/^\.\//, "").replace(/^\/+/, "");
+    if (!looksLikePath(path) || path.length > 180) continue;
     fileMap.set(path, {
       path,
       action: pathSet.has(path) ? "update" : "new",
@@ -840,6 +855,7 @@ async function buildBundleContext(companyId: string, requestId: string): Promise
     });
   }
   const matchedPaths = baselinePaths
+    .filter((path) => !/\.(png|jpe?g|gif|webp|svg|mp4|mov|webm|pdf|zip|ico|woff2?|ttf)$/i.test(path))
     .map((path) => ({ path, score: scoreText(path, keywords) }))
     .filter((item) => item.score > 0)
     .sort((a, b) => b.score - a.score)
