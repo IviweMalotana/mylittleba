@@ -1317,3 +1317,65 @@ pre {
 .ws-jira-size { display: block; margin-top: 6px; font-size: 30px; font-weight: 500; letter-spacing: -0.04em; line-height: 1; }
 @media (max-width: 900px) { .ws-jira-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 560px) { .ws-jira-grid { grid-template-columns: 1fr; } }
+
+/* Focused before/after proposed design mock */
+.ws-mock-frame {
+  border: 1px solid #dedbd2; border-radius: 10px; overflow: hidden;
+  background: #ffffff; box-shadow: 0 8px 24px rgba(21,21,20,.06);
+}
+.ws-mock-bar {
+  display: flex; align-items: center; gap: 5px; padding: 7px 10px;
+  border-bottom: 1px solid #ece9e1; background: #faf9f6;
+}
+.ws-mock-dot { width: 7px; height: 7px; border-radius: 99px; background: #d7d3c9; }
+.ws-mock-url {
+  margin-left: 6px; font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 10px; color: #918d83;
+}
+.ws-mock-auth {
+  min-height: 260px; display: flex; align-items: center; justify-content: center;
+  padding: 22px 16px; background: #f4f3ef;
+}
+.ws-mock-card {
+  width: min(280px, 100%); background: #fff; border: 1px solid #e2dfd6;
+  padding: 18px 18px 16px; box-shadow: 0 10px 30px rgba(21,21,20,.07);
+}
+.ws-mock-brand { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #777; }
+.ws-mock-card h4, .ws-mock-app h4 { margin: 8px 0 4px; font-size: 17px; font-weight: 600; letter-spacing: -.03em; }
+.ws-mock-sub { margin: 0 0 12px; font-size: 11.5px; color: #7c7870; line-height: 1.45; }
+.ws-mock-label {
+  display: block; margin: 9px 0 4px; font-size: 9.5px; font-weight: 600;
+  letter-spacing: .1em; text-transform: uppercase; color: #888;
+}
+.ws-mock-input {
+  border: 1px solid #ddd9cf; background: #fff; padding: 8px 10px;
+  font-size: 11.5px; color: #8d897f;
+}
+.ws-mock-submit {
+  margin-top: 13px; padding: 9px 12px; text-align: center;
+  font-size: 12px; font-weight: 600; color: #fff;
+}
+.ws-mock-demo {
+  margin-top: 8px; padding: 8px 12px; text-align: center;
+  font-size: 11.5px; font-weight: 600; border: 1px solid;
+}
+.ws-mock-link { margin-top: 10px; text-align: right; font-size: 10.5px; color: #777; }
+.ws-mock-foot {
+  margin-top: 12px; padding-top: 10px; border-top: 1px solid #eeece5;
+  text-align: center; font-size: 11px; color: #777;
+}
+.ws-mock-app { padding: 16px; min-height: 240px; background: #faf9f6; }
+.ws-mock-top {
+  display: flex; align-items: center; justify-content: space-between;
+  padding-bottom: 10px; margin-bottom: 14px; border-bottom: 1px solid #ebe8e0;
+  font-size: 12px;
+}
+.ws-mock-top span { color: #858177; font-size: 11px; }
+.ws-mock-list { margin: 8px 0 0; padding-left: 16px; font-size: 11.5px; line-height: 1.5; color: #4c4a45; }
+.ws-mock-missing {
+  display: grid; place-items: center; min-height: 160px; color: #999;
+  font-size: 11px; background: #faf9f6; border: 1px dashed #ddd9cf; border-radius: 8px;
+  margin-bottom: 8px; padding: 12px; text-align: center;
+}
+.ws-mock-details { margin-top: 8px; }
+.ws-mock-details summary { cursor: pointer; }

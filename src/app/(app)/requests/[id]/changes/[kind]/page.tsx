@@ -74,7 +74,7 @@ export default async function RequestChangePage(props: {
     where: { requestId_kind: { requestId: request.id, kind } },
   });
   const latestDemo =
-    kind === "demo" || kind === "design"
+    kind === "demo"
       ? await db.featureDemo.findFirst({
           where: { requestId: request.id, companyId: user.companyId },
           orderBy: { version: "desc" },
@@ -85,6 +85,12 @@ export default async function RequestChangePage(props: {
   const data = parseJson<Record<string, unknown>>(change?.dataJson, {});
 
   let baselineShots: BaselineStateShot[] = [];
+  let designTokens: {
+    brandName?: string;
+    primary?: string;
+    fonts?: string[];
+    radius?: string;
+  } = {};
   if (kind === "design") {
     const ids = Array.isArray(data.affectedStateIds)
       ? (data.affectedStateIds as unknown[]).filter((id): id is string => typeof id === "string")
@@ -93,7 +99,16 @@ export default async function RequestChangePage(props: {
       where: { companyId_kind: { companyId: user.companyId, kind: "design" } },
       select: { dataJson: true },
     });
-    const designData = parseJson<{ states?: BaselineStateShot[] }>(designOutput?.dataJson, {});
+    const designData = parseJson<{
+      states?: BaselineStateShot[];
+      designSystem?: {
+        brandName?: string;
+        primary?: string;
+        fonts?: string[];
+        radius?: string;
+        colors?: Array<{ name?: string; role?: string; value?: string }>;
+      };
+    }>(designOutput?.dataJson, {});
     if (ids.length && Array.isArray(designData.states)) {
       const wanted = new Set(ids);
       baselineShots = designData.states.filter(
@@ -103,6 +118,23 @@ export default async function RequestChangePage(props: {
           wanted.has(state.id) &&
           typeof state.screenshot === "string"
       );
+    }
+    const ds = designData.designSystem;
+    if (ds) {
+      const primary =
+        ds.primary ||
+        ds.colors?.find(
+          (c) =>
+            /primary|accent|brand/i.test(`${c.name ?? ""} ${c.role ?? ""}`) &&
+            /^#[0-9a-fA-F]{3,8}$/.test(c.value ?? "")
+        )?.value ||
+        "#0B0B0B";
+      designTokens = {
+        brandName: ds.brandName,
+        primary,
+        fonts: ds.fonts,
+        radius: ds.radius,
+      };
     }
   }
 
@@ -473,46 +505,9 @@ export default async function RequestChangePage(props: {
 
           {kind === "design" && (
             <>
-              {latestDemo && (
-                <section className="panel">
-                  <div className="panel-head">
-                    <div>
-                      <h2>Proposed design preview</h2>
-                      <p className="small muted" style={{ margin: "4px 0 0" }}>
-                        Visual speculative preview of the changed screens built from the
-                        baseline design snapshot. Not deployed code.
-                      </p>
-                    </div>
-                    <a
-                      className="btn small"
-                      href={`/api/feature-demos/${request.id}?v=${latestDemo.version}`}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      Open preview ↗
-                    </a>
-                  </div>
-                  <div className="panel-body">
-                    <iframe
-                      key={latestDemo.version}
-                      title={`Proposed design preview: ${request.title}`}
-                      src={`/api/feature-demos/${request.id}?v=${latestDemo.version}`}
-                      sandbox="allow-scripts"
-                      referrerPolicy="no-referrer"
-                      style={{
-                        width: "100%",
-                        height: 600,
-                        border: "1px solid #e6e6e6",
-                        borderRadius: 8,
-                        background: "#fff",
-                      }}
-                    />
-                  </div>
-                </section>
-              )}
               <section className="panel">
                 <div className="panel-head">
-                  <h2>Before vs proposed screens</h2>
+                  <h2>Before vs proposed design</h2>
                 </div>
                 <div className="panel-body stack">
                   {proposedScreens.length === 0 ? (
@@ -531,10 +526,22 @@ export default async function RequestChangePage(props: {
                         const shot = before?.id
                           ? baselineShots.find((state) => state.id === before.id) ?? null
                           : null;
+                        const screenNameAndRoute = `${screen.name ?? ""} ${screen.route ?? before?.route ?? ""}`.toLowerCase();
+                        const isLogin = /login|sign[ -]?in/.test(screenNameAndRoute);
+                        const reqText = `${request.title} ${request.description}`.toLowerCase();
+                        const removeDemo =
+                          /\b(remove|removing|don'?t want|do not want|hide|no longer|disable|get rid)\b/.test(reqText) &&
+                          /demo/.test(reqText);
+                        const primary = designTokens.primary || "#0B0B0B";
+                        const font = designTokens.fonts?.[0] || "ui-sans-serif, system-ui, sans-serif";
+                        const radius = designTokens.radius || "10px";
+                        const brand = designTokens.brandName || "App";
+                        const innerRadius = `calc(${radius} / 1.4)`;
+                        const screenChanges = Array.isArray(screen.changes) ? screen.changes : [];
                         return (
                           <div key={`${screen.name ?? index}`} className="ws-beforeafter-row">
                             <div className="ws-ba-side">
-                              <span className="ws-ba-label">Before · baseline</span>
+                              <span className="ws-ba-label">Before ? baseline screen</span>
                               {shot?.screenshot ? (
                                 // eslint-disable-next-line @next/next/no-img-element
                                 <img
@@ -542,7 +549,9 @@ export default async function RequestChangePage(props: {
                                   alt={`${before?.name ?? "Baseline screen"} baseline`}
                                   className="ws-ba-shot"
                                 />
-                              ) : null}
+                              ) : (
+                                <div className="ws-ba-shot ws-mock-missing">No baseline screenshot stored</div>
+                              )}
                               <div className="small" style={{ fontWeight: 550 }}>
                                 {before?.name ?? "No matching baseline screen"}
                               </div>
@@ -555,33 +564,84 @@ export default async function RequestChangePage(props: {
                                 </p>
                               )}
                             </div>
-                            <div className="ws-ba-arrow" aria-hidden>→</div>
-                            <div className="ws-ba-side ws-ba-after">
-                              <span className="ws-ba-label">
-                                After · {screen.change === "new" ? "new screen" : "changed screen"}
-                              </span>
-                              <div className="small" style={{ fontWeight: 550 }}>
-                                {screen.name}
+                            <div className="ws-ba-arrow" aria-hidden>
+                              ?
+                            </div>
+                            <div className="ws-ba-side">
+                              <span className="ws-ba-label">After ? proposed design</span>
+                              <div className="ws-mock-frame">
+                                <div className="ws-mock-bar">
+                                  <span className="ws-mock-dot" />
+                                  <span className="ws-mock-dot" />
+                                  <span className="ws-mock-dot" />
+                                  <span className="ws-mock-url">{screen.route || before?.route || "/"}</span>
+                                </div>
+                                {isLogin ? (
+                                  <div className="ws-mock-auth" style={{ fontFamily: font }}>
+                                    <div className="ws-mock-card" style={{ borderRadius: radius }}>
+                                      <div className="ws-mock-brand">{brand}</div>
+                                      <h4>Sign in</h4>
+                                      <p className="ws-mock-sub">Enter your details to continue.</p>
+                                      <span className="ws-mock-label">Email</span>
+                                      <div className="ws-mock-input" style={{ borderRadius: innerRadius }}>
+                                        you@company.com
+                                      </div>
+                                      <span className="ws-mock-label">Password</span>
+                                      <div className="ws-mock-input" style={{ borderRadius: innerRadius }}>
+                                        ????????
+                                      </div>
+                                      <div
+                                        className="ws-mock-submit"
+                                        style={{ background: primary, borderRadius: innerRadius }}
+                                      >
+                                        Sign in
+                                      </div>
+                                      {!removeDemo && (
+                                        <div
+                                          className="ws-mock-demo"
+                                          style={{ borderColor: primary, borderRadius: innerRadius, color: primary }}
+                                        >
+                                          Explore the demo workspace
+                                        </div>
+                                      )}
+                                      <div className="ws-mock-link">Forgot password?</div>
+                                      <div className="ws-mock-foot">
+                                        New here? <u>Create a workspace</u>
+                                      </div>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <div className="ws-mock-app" style={{ fontFamily: font }}>
+                                    <div className="ws-mock-top">
+                                      <strong>{brand}</strong>
+                                      <span>{screen.name}</span>
+                                    </div>
+                                    <h4>{screen.name}</h4>
+                                    <p className="ws-mock-sub">{screen.purpose}</p>
+                                    {screenChanges.length > 0 && (
+                                      <div className="ws-mock-card" style={{ borderRadius: radius }}>
+                                        <span className="ws-mock-label">Proposed change</span>
+                                        <ul className="ws-mock-list">
+                                          {screenChanges.slice(0, 5).map((line, i) => (
+                                            <li key={i}>{line}</li>
+                                          ))}
+                                        </ul>
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
                               </div>
-                              {screen.route && (
-                                <div className="small muted mono">{screen.route}</div>
-                              )}
-                              {screen.purpose && (
-                                <p className="small" style={{ margin: "6px 0 0" }}>
-                                  {screen.purpose}
-                                </p>
-                              )}
-                              {Array.isArray(screen.changes) && screen.changes.length > 0 && (
-                                <ul className="small" style={{ margin: "6px 0 0", paddingLeft: 18 }}>
-                                  {screen.changes.map((line, i) => (
-                                    <li key={i}>{line}</li>
-                                  ))}
-                                </ul>
-                              )}
-                              {Array.isArray(screen.states) && screen.states.length > 0 && (
-                                <p className="small muted" style={{ margin: "6px 0 0" }}>
-                                  States: {screen.states.join(", ")}
-                                </p>
+                              {screenChanges.length > 0 && (
+                                <details className="ws-mock-details">
+                                  <summary className="small muted">
+                                    What changes on this screen
+                                  </summary>
+                                  <ul className="small" style={{ margin: "6px 0 0", paddingLeft: 18 }}>
+                                    {screenChanges.map((line, i) => (
+                                      <li key={i}>{line}</li>
+                                    ))}
+                                  </ul>
+                                </details>
                               )}
                             </div>
                           </div>
@@ -600,7 +660,7 @@ export default async function RequestChangePage(props: {
                   <p className="small" style={{ margin: 0 }}>
                     {designSystem.affected
                       ? "Design-system review is required for this change."
-                      : "No design-system token or component change is expected — the feature reuses the baseline tokens and components."}
+                      : "No design-system token or component change is expected ? the feature reuses the baseline tokens and components."}
                   </p>
                   {Array.isArray(designSystem.components) && designSystem.components.length > 0 && (
                     <p className="small" style={{ margin: 0 }}>
@@ -618,6 +678,7 @@ export default async function RequestChangePage(props: {
               </section>
             </>
           )}
+
 
           {kind === "uml" && (
             <>
