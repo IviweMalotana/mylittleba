@@ -1284,3 +1284,21 @@ pre {
 
 .btn.danger { border-color: #c0392b; background: #c0392b; color: #ffffff; }
 .btn.danger:hover { background: #a33a2f; border-color: #a33a2f; }
+
+/* Concrete before/after code hunks */
+.ws-code-file { padding: 16px 0; border-top: 1px solid #e6e6e6; }
+.ws-code-file:first-child { border-top: 0; padding-top: 0; }
+.ws-code-hunk {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; margin-top: 10px;
+}
+.ws-code-pane { min-width: 0; }
+.ws-code-block {
+  margin: 0; padding: 10px 0; background: #faf9f6; border: 1px solid #e6e6e6; border-radius: 8px;
+  overflow-x: auto; font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; line-height: 1.55;
+}
+.ws-code-after { background: #f4f8f4; border-color: #d8e6d8; }
+.ws-code-line { display: flex; gap: 10px; padding: 0 10px; white-space: pre; }
+.ws-code-line.removed { background: #fbe9e7; color: #a33a2f; text-decoration: line-through; }
+.ws-code-num { flex: 0 0 auto; width: 28px; text-align: right; color: #9a968c; user-select: none; }
+.ws-code-text { min-width: 0; }
+@media (max-width: 820px) { .ws-code-hunk { grid-template-columns: 1fr; } }

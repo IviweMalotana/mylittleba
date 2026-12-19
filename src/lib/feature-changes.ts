@@ -1,5 +1,6 @@
 import { db } from "./db";
 import { decryptSecret } from "./crypto";
+import { getCompanyGithubToken } from "./github-token";
 import {
   buildFeatureDemoHtml,
   type DemoBaselineScreen,
@@ -128,6 +129,152 @@ function parseBaselineDesign(raw: string | undefined): BaselineDesign {
 
 interface ProposedScreen extends DemoProposedScreen {}
 
+export interface CodeHunk {
+  start: number;
+  score: number;
+  blockRemoved: boolean;
+  before: Array<{ line: number; text: string; removed: boolean }>;
+  after: Array<{ line: number; text: string }>;
+}
+
+interface CodeFileContent {
+  path: string;
+  content: string;
+}
+
+/**
+ * Read one baseline file at the pinned commit. Returns "" when the file is
+ * binary, missing, or the token cannot read it, so change generation degrades
+ * to the path-only view instead of failing.
+ */
+async function readBaselineSource(
+  token: string,
+  repo: string,
+  path: string,
+  ref: string
+): Promise<string> {
+  try {
+    const encoded = path.split("/").map(encodeURIComponent).join("/");
+    const res = await fetch(
+      `https://api.github.com/repos/${repo}/contents/${encoded}?ref=${encodeURIComponent(ref)}`,
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: "application/vnd.github.raw+json",
+          "User-Agent": "MyLittleBA",
+        },
+      }
+    );
+    if (!res.ok) return "";
+    const text = await res.text();
+    return /\u0000/.test(text.slice(0, 2000)) ? "" : text.slice(0, 120000);
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Turn a request's intent into concrete before/after code hunks. We locate the
+ * strongest matching lines in the real baseline files, show the surrounding
+ * code before, and for removal/hide requests show the exact lines that would
+ * be taken out. Nothing is written to the repository.
+ */
+function buildCodeHunks(args: {
+  content: string;
+  fileKeywords: string[];
+  removalIntent: boolean;
+  changeCopy: string;
+}): CodeHunk[] {
+  const lines = args.content.split(/\r?\n/);
+  if (lines.length === 0) return [];
+  const lowerKeywords = args.fileKeywords
+    .map((k) => k.toLowerCase())
+    .filter((k) => k.length >= 3);
+  if (lowerKeywords.length === 0) return [];
+  const scored = lines.map((text, index) => {
+    const lower = text.toLowerCase();
+    let score = 0;
+    for (const keyword of lowerKeywords) {
+      if (lower.includes(keyword)) score += keyword.length >= 6 ? 2 : 1;
+    }
+    if (/\bdemo owner\b/i.test(text)) score += 3;
+    if (/\bsign in as demo\b/i.test(text)) score += 3;
+    return { line: index + 1, text, score };
+  });
+  const top = Math.max(...scored.map((item) => item.score));
+  if (top <= 0) return [];
+  // Keep only the strongest-matching lines; this filters out incidental
+  // mentions in unrelated files (READMEs, seed data, docs).
+  const threshold = Math.max(3, Math.ceil(top * 0.75));
+  const hitIndexes = scored
+    .filter((item) => item.score >= threshold)
+    .map((item) => item.line - 1);
+  if (hitIndexes.length === 0) return [];
+
+  // Merge nearby hit lines into clusters.
+  const clusters: Array<{ start: number; end: number }> = [];
+  for (const idx of hitIndexes) {
+    const last = clusters[clusters.length - 1];
+    if (last && idx <= last.end + 4) last.end = Math.max(last.end, idx);
+    else clusters.push({ start: idx, end: idx });
+  }
+
+  const hunks: CodeHunk[] = [];
+  for (const cluster of clusters.slice(0, 3)) {
+    const removedIdx = new Set(
+      scored
+        .filter(
+          (item) =>
+            item.line - 1 >= cluster.start &&
+            item.line - 1 <= cluster.end &&
+            item.score >= threshold
+        )
+        .map((item) => item.line - 1)
+    );
+    let blockRemoved = false;
+    // If the matching option lives inside a <form> block, remove the whole
+    // block rather than only the text line.
+    if (args.removalIntent) {
+      let formStart = -1;
+      for (let i = cluster.start; i >= Math.max(0, cluster.start - 8); i--) {
+        if (/<form\b/i.test(lines[i])) {
+          formStart = i;
+          break;
+        }
+      }
+      if (formStart >= 0) {
+        let formEnd = -1;
+        for (let i = cluster.end; i <= Math.min(lines.length - 1, cluster.end + 14); i++) {
+          if (/<\/form>/i.test(lines[i])) {
+            formEnd = i;
+            break;
+          }
+        }
+        if (formEnd >= 0) {
+          cluster.start = formStart;
+          cluster.end = formEnd;
+          blockRemoved = true;
+          for (let i = formStart; i <= formEnd; i++) removedIdx.add(i);
+        }
+      }
+    }
+    const contextStart = Math.max(0, cluster.start - 2);
+    const contextEnd = Math.min(lines.length - 1, cluster.end + 2);
+    const before: CodeHunk["before"] = [];
+    const after: CodeHunk["after"] = [];
+    for (let i = contextStart; i <= contextEnd; i++) {
+      const item = scored[i];
+      const removed = args.removalIntent && removedIdx.has(i);
+      before.push({ line: item.line, text: item.text, removed });
+      if (!removed) after.push({ line: item.line, text: item.text });
+    }
+    hunks.push({ start: contextStart + 1, score: top, blockRemoved, before, after });
+  }
+  return hunks;
+}
+
+interface ProposedScreen extends DemoProposedScreen {}
+
 interface BundleContext {
   companyId: string;
   requestId: string;
@@ -143,7 +290,12 @@ interface BundleContext {
   design: BaselineDesign;
   proposedScreens: ProposedScreen[];
   affectedStates: DemoBaselineScreen[];
-  affectedFiles: Array<{ path: string; action: "update" | "new"; change: string }>;
+  affectedFiles: Array<{
+    path: string;
+    action: "update" | "new";
+    change: string;
+    hunks?: CodeHunk[];
+  }>;
   baselineDesignNotes: string[];
   planSteps: string[];
   stories: Array<{
@@ -308,19 +460,28 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
 
   if (kind === "code") {
     const files = ctx.affectedFiles;
+    const withDiffs = files.filter((file) => (file.hunks ?? []).length > 0);
+    const shown = withDiffs.length > 0 ? withDiffs : files;
     const lines = [
-      `# Code changes — ${ctx.title}`,
+      `# Code changes - ${ctx.title}`,
       "",
       baselineNote,
       "This is the expected code change for review. MyLittleBA is preparation-only and has not edited, committed or pushed the repository.",
       "",
       "## Affected files",
       "",
-      ...(files.length
-        ? files.map(
-            (file) =>
-              `- \`${file.path}\` — **${file.action === "new" ? "new file" : "update"}**: ${file.change}`
-          )
+      ...(shown.length
+        ? shown.flatMap((file) => [
+            `- \`${file.path}\` - **${file.action === "new" ? "new file" : "update"}**: ${file.change}`,
+            ...(file.hunks ?? []).flatMap((hunk) => [
+              "",
+              "```diff",
+              ...hunk.before.map(
+                (line) => `${line.removed ? "-" : " "}${line.text}`
+              ),
+              "```",
+            ]),
+          ])
         : ["- No matching baseline file paths were found. Re-sync code so the workspace stores the repository tree, or refine the request wording."]),
       "",
       ...(ctx.planSteps.length
@@ -328,14 +489,16 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
         : []),
     ];
     return {
-      summary: files.length
-        ? `${files.length} affected file${files.length === 1 ? "" : "s"}`
-        : "No matched files",
+      summary: withDiffs.length
+        ? `${withDiffs.length} file${withDiffs.length === 1 ? "" : "s"} with proposed edits`
+        : files.length
+          ? `${files.length} affected file${files.length === 1 ? "" : "s"}`
+          : "No matched files",
       content: lines.join("\n"),
       dataJson: JSON.stringify({
         baseSha: ctx.baseSha,
         repo: ctx.repo,
-        files,
+        files: shown,
         steps: ctx.planSteps,
       }),
     };
@@ -840,7 +1003,7 @@ async function buildBundleContext(companyId: string, requestId: string): Promise
     200
   );
 
-  const fileMap = new Map<string, { path: string; action: "update" | "new"; change: string }>();
+  const fileMap = new Map<string, BundleContext["affectedFiles"][number]>();
   const pathSet = new Set(baselinePaths);
   // Planners sometimes return prose descriptions instead of file paths; only
   // accept entries that actually look like repository paths.
@@ -862,7 +1025,7 @@ async function buildBundleContext(companyId: string, requestId: string): Promise
     });
   }
   const matchedPaths = baselinePaths
-    .filter((path) => !/\.(png|jpe?g|gif|webp|svg|mp4|mov|webm|pdf|zip|ico|woff2?|ttf)$/i.test(path))
+    .filter((path) => !/\.(md|txt|png|jpe?g|gif|webp|svg|mp4|mov|webm|pdf|zip|ico|woff2?|ttf)$/i.test(path))
     .map((path) => ({ path, score: scoreText(path, fileKeywords) }))
     .filter((item) => item.score > 0)
     .sort((a, b) => b.score - a.score)
@@ -876,6 +1039,56 @@ async function buildBundleContext(companyId: string, requestId: string): Promise
     });
   }
   const affectedFiles = Array.from(fileMap.values()).slice(0, 14);
+
+  // Read the strongest candidate files from the pinned baseline commit and
+  // turn the request into real before/after hunks (not just file names).
+  const removalIntent = /\b(remove|removing|don'?t want|do not want|hide|no longer|get rid|disable)\b/i.test(
+    scopeSource
+  );
+  if (affectedFiles.length > 0 && repo) {
+    const ref = baseSha || "HEAD";
+    const token = await getCompanyGithubToken(companyId).catch(() => null);
+    if (token) {
+      const candidates = affectedFiles
+        .filter((file) => file.action === "update")
+        .slice(0, 8);
+      for (const file of candidates) {
+        const content = await readBaselineSource(token, repo, file.path, ref);
+        if (!content) continue;
+        file.hunks = buildCodeHunks({
+          content,
+          fileKeywords,
+          removalIntent,
+          changeCopy,
+        });
+      }
+      const withHunks = affectedFiles.filter(
+        (file) => file.hunks && file.hunks.length > 0
+      );
+      const maxHunkScore = withHunks.reduce(
+        (max, file) => Math.max(max, ...(file.hunks ?? []).map((hunk) => hunk.score)),
+        0
+      );
+      const strongest = withHunks.filter((file) => {
+        const best = Math.max(0, ...(file.hunks ?? []).map((hunk) => hunk.score));
+        return best >= Math.max(3, Math.ceil(maxHunkScore * 0.75));
+      });
+      // When real code matches exist, show only those files — otherwise the
+      // list is noise from keyword-only path matches.
+      if (strongest.length > 0) {
+        affectedFiles.splice(
+          0,
+          affectedFiles.length,
+          ...strongest.slice(0, 6)
+        );
+        for (const file of affectedFiles) {
+          file.change = removalIntent
+            ? truncate(`Remove the matched lines for: ${changeCopy}`, 200)
+            : changeCopy;
+        }
+      }
+    }
+  }
 
   const designProposalRow = request.designProposals[0] ?? null;
   const proposal = designProposalRow
