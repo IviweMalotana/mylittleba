@@ -252,10 +252,6 @@ export default async function SettingsPage(
                       {company?.githubDefaultRepo ? "Change repository" : "Use repository"}
                     </button>
                   </div>
-                  <span className="muted small">
-                    One repository per workspace. Changing it resets all Sync
-                    outputs so you can Sync the new repo.
-                  </span>
                 </form>
               )}
               {manage && connected && (
@@ -271,11 +267,6 @@ export default async function SettingsPage(
                       Unsync workspace
                     </button>
                   </form>
-                  <span className="small muted">
-                    {workspaceSynced
-                      ? "Unsyncing clears Sync outputs, output history, feature demos, preview setup and queued Sync jobs; requests and stories are kept."
-                      : "Workspace is unsynced — Sync outputs, history, feature demos and preview setup are cleared."}
-                  </span>
                 </div>
                 </>
               )}
@@ -467,9 +458,7 @@ export default async function SettingsPage(
                 </>
               ) : (
                 <p className="small muted" style={{ margin: 0 }}>
-                  No Sync outputs. The workspace is unsynced — outputs, history,
-                  feature demos and preview setup are cleared. Requests and stories
-                  are kept.
+                  Not synced yet.
                 </p>
               )}
             </>
