@@ -689,7 +689,7 @@ export default async function RequestChangePage(props: {
                     <iframe
                       key={selectedDemo.version}
                       title={`Feature demo v${selectedDemo.version}: ${request.title}`}
-                      src={`/api/feature-demos/${request.id}?v=${selectedDemo.version}`}
+                      src={`/api/feature-demos/${request.id}?v=${selectedDemo.version}&embed=1`}
                       sandbox="allow-scripts"
                       referrerPolicy="no-referrer"
                       style={{
@@ -971,7 +971,7 @@ export default async function RequestChangePage(props: {
                 <iframe
                   key={latestDemo.version}
                   title={`Feature demo v${latestDemo.version}: ${request.title}`}
-                  src={`/api/feature-demos/${request.id}?v=${latestDemo.version}`}
+                  src={`/api/feature-demos/${request.id}?v=${latestDemo.version}&embed=1`}
                   sandbox="allow-scripts"
                   referrerPolicy="no-referrer"
                   style={{

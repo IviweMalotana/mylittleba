@@ -19,7 +19,9 @@ export async function GET(
   const params = await props.params;
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  const v = Number(new URL(req.url).searchParams.get("v") ?? "");
+  const url = new URL(req.url);
+  const v = Number(url.searchParams.get("v") ?? "");
+  const embed = url.searchParams.get("embed") === "1";
 
   const demo = await db.featureDemo.findFirst({
     where: {
@@ -34,7 +36,16 @@ export async function GET(
     return NextResponse.json({ error: "No feature demo has been generated for this request yet." }, { status: 404 });
   }
 
-  return new NextResponse(demo.html, {
+  let html = demo.html;
+  if (embed && !html.includes("body.embed")) {
+    const embedStyle =
+      "body.embed .app{grid-template-columns:1fr}body.embed aside{display:none}body.embed main{padding:0}body.embed .frame{border:0;border-radius:0;box-shadow:none}body.embed .frame-bar{display:none}";
+    const cleanup = `<script>(function(){document.body.classList.add("embed");var s=document.createElement("style");s.textContent=${JSON.stringify(embedStyle)};document.head.appendChild(s);document.querySelectorAll("aside,.topline,.banner,.info-grid").forEach(function(el){el.remove();});})();</script>`;
+    html = html.replace("</head>", `<style>${embedStyle}</style></head>`);
+    html = html.replace("</body>", `${cleanup}</body>`);
+  }
+
+  return new NextResponse(html, {
     status: 200,
     headers: {
       "content-type": "text/html; charset=utf-8",

@@ -229,6 +229,11 @@ export function buildFeatureDemoHtml(input: FeatureDemoInput): string {
   html, body { margin: 0; height: 100%; font-family: var(--font); color: var(--ink); background: var(--surface); }
   button { font: inherit; cursor: pointer; }
   .app { display: grid; grid-template-columns: 270px 1fr; height: 100%; min-height: 100vh; }
+  body.embed .app { grid-template-columns: 1fr; }
+  body.embed aside { display: none; }
+  body.embed main { padding: 0; }
+  body.embed .frame { border: 0; border-radius: 0; box-shadow: none; }
+  body.embed .frame-bar { display: none; }
   aside { border-right: 1px solid rgba(0,0,0,.1); padding: 18px 14px; overflow: auto; background: rgba(255,255,255,.72); }
   .brand { font-weight: 700; font-size: 16px; margin: 0 0 4px; }
   .demo-meta { font-size: 11px; opacity: .65; line-height: 1.45; margin-bottom: 14px; word-break: break-word; }
@@ -297,6 +302,9 @@ export function buildFeatureDemoHtml(input: FeatureDemoInput): string {
   var data;
   try { data = JSON.parse(document.getElementById("demo-data").textContent || "{}"); } catch (e) { data = null; }
   if (!data) return;
+  var embed = false;
+  try { embed = new URLSearchParams(window.location.search).get("embed") === "1"; } catch (e) { embed = false; }
+  if (embed) document.body.classList.add("embed");
   function el(tag, attrs, children) {
     var node = document.createElement(tag);
     if (attrs) Object.keys(attrs).forEach(function (k) {
@@ -500,8 +508,15 @@ export function buildFeatureDemoHtml(input: FeatureDemoInput): string {
   }
 
   function render() {
-    renderList();
     main.innerHTML = "";
+    if (embed) {
+      var focused = data.screens[activeIndex];
+      if (!focused) return;
+      if (focused.kind === "proposed") main.appendChild(proposedCard(focused, false));
+      else main.appendChild(screenFrame(focused, null));
+      return;
+    }
+    renderList();
     var screen = data.screens[activeIndex];
     if (!screen) {
       main.appendChild(el("div", { class: "banner", text: "Run Sync on the baseline workspace and regenerate this request's changes to build the demo." }));
