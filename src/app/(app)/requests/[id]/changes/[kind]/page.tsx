@@ -658,7 +658,7 @@ export default async function RequestChangePage(props: {
                   <p className="small" style={{ margin: 0 }}>
                     {designSystem.affected
                       ? "Design-system review is required for this change."
-                      : "No design-system token or component change is expected ? the feature reuses the baseline tokens and components."}
+                      : "No design-system token or component change is expected - the feature reuses the baseline tokens and components."}
                   </p>
                   {Array.isArray(designSystem.components) && designSystem.components.length > 0 && (
                     <p className="small" style={{ margin: 0 }}>
