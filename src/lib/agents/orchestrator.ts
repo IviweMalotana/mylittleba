@@ -215,6 +215,80 @@ export async function runToApproval(requestId: string): Promise<void> {
 }
 
 /** Phase 2: after approval â†’ plan â†’ team sprint â†’ BA validation â†’ build â†’ test â†’ PR. */
+/**
+ * One-shot proposal path used by the "Add feature" chat: draft the BRD, accept
+ * it on the requester's behalf, then run the planning/change-bundle stages so
+ * the request page can show a proposed code/design/UML change list without
+ * making the user walk through discovery and approval screens.
+ */
+export async function runProposal(requestId: string): Promise<void> {
+  let request = await db.request.findUnique({
+    where: { id: requestId },
+    select: {
+      id: true,
+      status: true,
+      createdById: true,
+      brd: { select: { id: true } },
+    },
+  });
+  if (!request) return;
+
+  const earlier = [
+    "INTAKE",
+    "DISCOVERY",
+    "QUESTIONS",
+    "UX_CHECK",
+    "BRD_DRAFTING",
+  ];
+  if (earlier.includes(request.status) || (request.status === "AWAITING_APPROVAL" && !request.brd)) {
+    await db.request.update({
+      where: { id: requestId },
+      data: { discoveryState: "confirmed" },
+    });
+    await runToApproval(requestId);
+  }
+
+  request = await db.request.findUnique({
+    where: { id: requestId },
+    select: {
+      id: true,
+      status: true,
+      createdById: true,
+      brd: { select: { id: true } },
+    },
+  });
+  if (!request || !request.brd) return;
+  if (request.status === "FAILED" || request.status === "REJECTED") return;
+
+  if (request.status === "AWAITING_APPROVAL") {
+    const accepted = await db.approval.findFirst({
+      where: { requestId, decision: "ACCEPTED" },
+      select: { id: true },
+    });
+    if (!accepted) {
+      await db.approval.create({
+        data: {
+          requestId,
+          userId: request.createdById,
+          decision: "ACCEPTED",
+          note: "Auto-accepted so the proposed changes can be generated.",
+        },
+      });
+      await logEvent(
+        requestId,
+        "approval",
+        "BRD accepted automatically to generate the proposed changes."
+      );
+    }
+    await runAfterApproval(requestId);
+    return;
+  }
+
+  if (request.status === "PLANNING" || request.status === "TEAM_PLANNING") {
+    await runAfterApproval(requestId);
+  }
+}
+
 export async function runAfterApproval(requestId: string): Promise<void> {
   let request = await db.request.findUniqueOrThrow({ where: { id: requestId } });
   const brdRow = await db.brd.findUnique({ where: { requestId } });
@@ -258,6 +332,25 @@ export async function runAfterApproval(requestId: string): Promise<void> {
           files: JSON.stringify(plan.files),
         },
       });
+    }
+
+    // Generate the first proposed-change bundle as soon as the plan exists so
+    // the request page can show code/design/UML deltas while the team drafts.
+    try {
+      await generateFeatureChanges(request.companyId, requestId);
+      await logEvent(
+        requestId,
+        "changes",
+        "Initial proposed changes generated from the baseline snapshots."
+      );
+    } catch (err) {
+      await logEvent(
+        requestId,
+        "changes",
+        `Initial proposed changes could not be generated: ${(err as Error).message}`,
+        undefined,
+        "warn"
+      );
     }
 
     // --- Delivery-team gate. After approval MyLittleBA runs the product owner and

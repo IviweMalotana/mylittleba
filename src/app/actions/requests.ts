@@ -10,6 +10,7 @@ import { logEvent } from "@/lib/agents/orchestrator";
 import { enqueue } from "@/lib/queue";
 import { listCompanyRepos } from "@/lib/repos";
 import { deletionBlockMessage } from "@/lib/company-deletion";
+import { startProposal } from "@/lib/proposal";
 
 const createSchema = z.object({
   title: z.string().min(4, "Give the request a clear title"),
@@ -97,18 +98,36 @@ export async function createRequest(
       companyId: user.companyId,
       createdById: user.id,
       status: "DISCOVERY",
-      discoveryState: "capturing",
+      discoveryState: "confirmed",
     },
   });
   await logEvent(request.id, "intake", `Request filed by ${user.name ?? user.email}.`);
   await logEvent(
     request.id,
-    "discovery",
-    "Discovery opened. Capture the stakeholder conversation, then interview them until the brief is confirmed."
+    "changes",
+    "Generating proposed code, design, UML, story, test and release changes from the baseline snapshot."
   );
 
-  // The pipeline does not run yet: discovery must be confirmed first.
+  // Start the proposal run immediately: the request page shows a loading state
+  // until the affected-change list is ready.
+  await startProposal(request.id);
   redirect(`/requests/${request.id}`);
+}
+
+/** Retry a failed proposal run from the simplified request page. */
+export async function retryProposal(formData: FormData): Promise<void> {
+  const user = await requireUser();
+  const requestId = String(formData.get("requestId") ?? "");
+  const request = await db.request.findFirst({
+    where: { id: requestId, companyId: user.companyId },
+    select: { id: true },
+  });
+  if (!request) redirect("/dashboard");
+  if (!can.runPipeline(user.role)) redirect(`/requests/${requestId}`);
+  await logEvent(requestId, "changes", "Proposal generation retried.");
+  await startProposal(requestId, { force: true });
+  revalidatePath(`/requests/${requestId}`);
+  redirect(`/requests/${requestId}`);
 }
 
 /** Human decision on the drafted BRD. */

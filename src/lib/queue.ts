@@ -1,7 +1,7 @@
 import { purgeDueCompanies } from "./company-deletion";
 import { runRetentionSweep } from "./retention";
 import { db } from "./db";
-import { runAfterApproval, runToApproval } from "./agents/orchestrator";
+import { runAfterApproval, runProposal, runToApproval } from "./agents/orchestrator";
 import { seedRequirementsForCompany } from "./requirements/seed";
 import { extractDesignSystem } from "./agents/design";
 import { runValidationRun } from "./agents/validation";
@@ -26,6 +26,7 @@ import { withAiUsage } from "./ai/usage";
  */
 
 export type JobKind =
+  | "proposal"
   | "to_approval"
   | "after_approval"
   | "seed_requirements"
@@ -172,7 +173,8 @@ async function loop(): Promise<void> {
         withAiUsage(
           { companyId, requestId: job.requestId || null, kind: job.kind },
           async () => {
-          if (job.kind === "to_approval") await runToApproval(job.requestId);
+          if (job.kind === "proposal") await runProposal(job.requestId);
+          else if (job.kind === "to_approval") await runToApproval(job.requestId);
           else if (job.kind === "after_approval") await runAfterApproval(job.requestId);
           else if (job.kind === "seed_requirements") result = await runSeedJob(job.companyId);
           else if (job.kind === "extract_design") result = await runDesignJob(job.companyId);
@@ -231,6 +233,7 @@ async function loop(): Promise<void> {
       if (companyId && !job.kind.startsWith("sync_")) {
         const { notifyCompany } = await import("./notifications");
         const labels: Record<string, string> = {
+          proposal: "Proposed changes ready",
           to_approval: "BRD ready for review",
           after_approval: "Delivery team ready for validation",
           validate: "Validation run finished",

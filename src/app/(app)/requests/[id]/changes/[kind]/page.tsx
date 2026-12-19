@@ -4,6 +4,7 @@ import { requireUser } from "@/lib/guards";
 import { db } from "@/lib/db";
 import { can } from "@/lib/auth";
 import { MarkdownView } from "@/components/MarkdownView";
+import { UmlViewer } from "@/components/UmlViewer";
 import { regenerateFeatureChanges } from "@/app/actions/feature-changes";
 import {
   FEATURE_CHANGE_KINDS,
@@ -32,7 +33,18 @@ interface BaselineStateShot {
   route?: string;
   state?: string;
   kind?: string;
+  description?: string;
   screenshot?: string;
+}
+
+interface ProposedScreen {
+  name?: string;
+  route?: string;
+  change?: string;
+  purpose?: string;
+  changes?: string[];
+  states?: string[];
+  baselineId?: string;
 }
 
 export default async function RequestChangePage(props: {
@@ -52,16 +64,16 @@ export default async function RequestChangePage(props: {
   const change = await db.featureChange.findUnique({
     where: { requestId_kind: { requestId: request.id, kind } },
   });
-  const latestDemo = kind === "demo"
-    ? await db.featureDemo.findFirst({
-        where: { requestId: request.id, companyId: user.companyId },
-        orderBy: { version: "desc" },
-        select: { version: true, createdAt: true, sourceSha: true, summary: true },
-      })
-    : null;
+  const latestDemo =
+    kind === "demo"
+      ? await db.featureDemo.findFirst({
+          where: { requestId: request.id, companyId: user.companyId },
+          orderBy: { version: "desc" },
+          select: { version: true, createdAt: true, sourceSha: true, summary: true },
+        })
+      : null;
 
   const data = parseJson<Record<string, unknown>>(change?.dataJson, {});
-  const schemaNoun = kind === "code" ? "files" : "areas";
 
   let baselineShots: BaselineStateShot[] = [];
   if (kind === "design") {
@@ -76,39 +88,69 @@ export default async function RequestChangePage(props: {
     if (ids.length && Array.isArray(designData.states)) {
       const wanted = new Set(ids);
       baselineShots = designData.states.filter(
-        (state) => state && typeof state.id === "string" && wanted.has(state.id) && typeof state.screenshot === "string"
+        (state) =>
+          state &&
+          typeof state.id === "string" &&
+          wanted.has(state.id) &&
+          typeof state.screenshot === "string"
       );
     }
   }
 
   const canRegenerate = can.runPipeline(user.role);
-  const versionLabel = kind === "demo" && latestDemo
-    ? `v${latestDemo.version}`
-    : change
-      ? `v${change.version}`
-      : "not generated";
+  const sourceSha = change?.sourceSha || latestDemo?.sourceSha || "";
+  const versionLabel =
+    kind === "demo" && latestDemo
+      ? `v${latestDemo.version}`
+      : change
+        ? `v${change.version}`
+        : "not generated";
+
+  const codeFiles = Array.isArray(data.files)
+    ? (data.files as Array<{ path?: string; action?: string; change?: string }>)
+    : [];
+  const codeSteps = Array.isArray(data.steps) ? (data.steps as unknown[]).map(String) : [];
+
+  const baselineStates = Array.isArray(data.baselineStates)
+    ? (data.baselineStates as BaselineStateShot[])
+    : [];
+  const proposedScreens = Array.isArray(data.proposedScreens)
+    ? (data.proposedScreens as ProposedScreen[])
+    : [];
+  const designSystem = (data.designSystem ?? {}) as {
+    affected?: boolean;
+    components?: string[];
+    tokens?: string[];
+  };
+
+  const newDiagrams = Array.isArray(data.newDiagrams)
+    ? (data.newDiagrams as Array<{ kind?: string; title?: string; source?: string; notes?: string }>)
+    : [];
+  const affectedBaseline = Array.isArray(data.affectedBaseline)
+    ? (data.affectedBaseline as Array<{ label?: string; source?: string }>)
+    : [];
 
   return (
-    <div className="settings-page">
-      <div className="row" style={{ marginBottom: 8 }}>
+    <div className="settings-page ws-change-detail">
+      <div className="row" style={{ marginBottom: 10 }}>
         <Link href={`/requests/${request.id}`} className="small muted">
           ← {request.title}
         </Link>
         <div className="spacer" />
-        <Link href="/" className="small muted">
-          ← Workspace
+        <Link href="/dashboard" className="small muted">
+          Workspace
         </Link>
       </div>
 
-      <header className="page-head">
-        <div className="row">
+      <header className="page-head" style={{ marginBottom: 24 }}>
+        <div className="row" style={{ gap: 12 }}>
           <div>
-            <h1>{featureChangeKindLabel(kind)}</h1>
-            <p className="lede">
-              {request.title} · {versionLabel}
-              {change?.sourceSha || latestDemo?.sourceSha
-                ? ` · baseline ${String(change?.sourceSha || latestDemo?.sourceSha).slice(0, 7)}`
-                : ""}
+            <p className="eyebrow" style={{ margin: 0 }}>Proposed change</p>
+            <h1 style={{ margin: "4px 0 0" }}>{featureChangeKindLabel(kind)}</h1>
+            <p className="small muted" style={{ margin: "6px 0 0" }}>
+              {versionLabel}
+              {sourceSha ? ` · base commit ${sourceSha.slice(0, 7)}` : ""}
+              {" "}· nothing has been written to the repository
             </p>
           </div>
           <div className="spacer" />
@@ -117,14 +159,14 @@ export default async function RequestChangePage(props: {
               <input type="hidden" name="requestId" value={request.id} />
               <input type="hidden" name="kind" value={kind} />
               <button className="btn secondary small" type="submit">
-                Regenerate changes
+                Regenerate
               </button>
             </form>
           )}
         </div>
       </header>
 
-      <div className="row" style={{ gap: 8, flexWrap: "wrap", marginBottom: 14 }}>
+      <div className="row" style={{ gap: 8, flexWrap: "wrap", marginBottom: 20 }}>
         {FEATURE_CHANGE_KINDS.map((item) => (
           <Link
             key={item}
@@ -140,21 +182,223 @@ export default async function RequestChangePage(props: {
         <section className="panel">
           <div className="panel-body">
             <p className="small muted" style={{ margin: 0 }}>
-              No {featureChangeKindLabel(kind).toLowerCase()} have been generated for this
-              request yet. They are produced automatically after the plan and stories
-              exist, or you can generate them now from the latest baseline Sync
-              snapshots.
+              Nothing was generated for this change yet.
             </p>
           </div>
         </section>
       ) : (
         <>
-          {change?.summary && (
-            <p className="small muted" style={{ marginTop: 0 }}>
-              {change.summary}
-              {change.generatedAt ? ` · generated ${change.generatedAt.toISOString().slice(0, 16).replace("T", " ")} UTC` : ""}
-              {" "}· {schemaNoun} are relative to the baseline snapshot; nothing in the repository was changed.
-            </p>
+          {kind === "code" && (
+            <section className="panel">
+              <div className="panel-head">
+                <h2>Before vs proposed</h2>
+              </div>
+              <div className="panel-body stack">
+                {codeFiles.length === 0 ? (
+                  <p className="small muted" style={{ margin: 0 }}>
+                    No matching baseline file paths were found for this request.
+                  </p>
+                ) : (
+                  <div className="ws-beforeafter-list">
+                    {codeFiles.map((file, index) => {
+                      const isNew = file.action === "new";
+                      return (
+                        <div key={`${file.path ?? index}`} className="ws-beforeafter-row">
+                          <div className="ws-ba-side">
+                            <span className="ws-ba-label">Before</span>
+                            <div className="mono small" style={{ overflowWrap: "anywhere" }}>
+                              {file.path}
+                            </div>
+                            <p className="small muted" style={{ margin: "4px 0 0" }}>
+                              {isNew
+                                ? "File does not exist in the baseline snapshot."
+                                : `Existing file in the baseline snapshot${sourceSha ? ` (${sourceSha.slice(0, 7)})` : ""}.`}
+                            </p>
+                          </div>
+                          <div className="ws-ba-arrow" aria-hidden>→</div>
+                          <div className="ws-ba-side ws-ba-after">
+                            <span className="ws-ba-label">
+                              After · {isNew ? "new file" : "update"}
+                            </span>
+                            <p className="small" style={{ margin: 0 }}>
+                              {file.change || "Update this file for the requested change."}
+                            </p>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+                {codeSteps.length > 0 && (
+                  <div>
+                    <h3 className="ws-detail-subhead">Implementation steps</h3>
+                    <ol className="small" style={{ margin: 0, paddingLeft: 18 }}>
+                      {codeSteps.slice(0, 12).map((step, index) => (
+                        <li key={index}>{step}</li>
+                      ))}
+                    </ol>
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
+
+          {kind === "design" && (
+            <>
+              <section className="panel">
+                <div className="panel-head">
+                  <h2>Before vs proposed screens</h2>
+                </div>
+                <div className="panel-body stack">
+                  {proposedScreens.length === 0 ? (
+                    <p className="small muted" style={{ margin: 0 }}>
+                      No screen changes were proposed.
+                    </p>
+                  ) : (
+                    <div className="ws-beforeafter-list">
+                      {proposedScreens.map((screen, index) => {
+                        const before =
+                          baselineStates.find(
+                            (state) =>
+                              (screen.baselineId && state.id === screen.baselineId) ||
+                              (Boolean(screen.route) && state.route === screen.route)
+                          ) ?? null;
+                        const shot = before?.id
+                          ? baselineShots.find((state) => state.id === before.id) ?? null
+                          : null;
+                        return (
+                          <div key={`${screen.name ?? index}`} className="ws-beforeafter-row">
+                            <div className="ws-ba-side">
+                              <span className="ws-ba-label">Before · baseline</span>
+                              {shot?.screenshot ? (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img
+                                  src={shot.screenshot}
+                                  alt={`${before?.name ?? "Baseline screen"} baseline`}
+                                  className="ws-ba-shot"
+                                />
+                              ) : null}
+                              <div className="small" style={{ fontWeight: 550 }}>
+                                {before?.name ?? "No matching baseline screen"}
+                              </div>
+                              {before?.route && (
+                                <div className="small muted mono">{before.route}</div>
+                              )}
+                              {before?.state && (
+                                <p className="small muted" style={{ margin: "2px 0 0" }}>
+                                  State: {before.state}
+                                </p>
+                              )}
+                            </div>
+                            <div className="ws-ba-arrow" aria-hidden>→</div>
+                            <div className="ws-ba-side ws-ba-after">
+                              <span className="ws-ba-label">
+                                After · {screen.change === "new" ? "new screen" : "changed screen"}
+                              </span>
+                              <div className="small" style={{ fontWeight: 550 }}>
+                                {screen.name}
+                              </div>
+                              {screen.route && (
+                                <div className="small muted mono">{screen.route}</div>
+                              )}
+                              {screen.purpose && (
+                                <p className="small" style={{ margin: "6px 0 0" }}>
+                                  {screen.purpose}
+                                </p>
+                              )}
+                              {Array.isArray(screen.changes) && screen.changes.length > 0 && (
+                                <ul className="small" style={{ margin: "6px 0 0", paddingLeft: 18 }}>
+                                  {screen.changes.map((line, i) => (
+                                    <li key={i}>{line}</li>
+                                  ))}
+                                </ul>
+                              )}
+                              {Array.isArray(screen.states) && screen.states.length > 0 && (
+                                <p className="small muted" style={{ margin: "6px 0 0" }}>
+                                  States: {screen.states.join(", ")}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </section>
+
+              <section className="panel">
+                <div className="panel-head">
+                  <h2>Design system impact</h2>
+                </div>
+                <div className="panel-body stack">
+                  <p className="small" style={{ margin: 0 }}>
+                    {designSystem.affected
+                      ? "Design-system review is required for this change."
+                      : "No design-system token or component change is expected — the feature reuses the baseline tokens and components."}
+                  </p>
+                  {Array.isArray(designSystem.components) && designSystem.components.length > 0 && (
+                    <p className="small" style={{ margin: 0 }}>
+                      <strong>Components:</strong> {designSystem.components.join(", ")}
+                    </p>
+                  )}
+                  {Array.isArray(designSystem.tokens) && designSystem.tokens.length > 0 && (
+                    <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>
+                      {designSystem.tokens.map((token, i) => (
+                        <li key={i}>{token}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </section>
+            </>
+          )}
+
+          {kind === "uml" && (
+            <>
+              <section className="panel">
+                <div className="panel-head">
+                  <h2>Before · baseline diagrams affected</h2>
+                </div>
+                <div className="panel-body">
+                  {affectedBaseline.length > 0 ? (
+                    <UmlViewer
+                      diagrams={affectedBaseline.map((diagram, index) => ({
+                        kind: `baseline-${index}`,
+                        label: diagram.label || `Baseline diagram ${index + 1}`,
+                        source: diagram.source || "",
+                        notes: "Baseline diagram from the last Sync.",
+                      }))}
+                    />
+                  ) : (
+                    <p className="small muted" style={{ margin: 0 }}>
+                      No baseline UML matched this request by keyword; review the system diagrams for new entities.
+                    </p>
+                  )}
+                </div>
+              </section>
+              <section className="panel">
+                <div className="panel-head">
+                  <h2>After · new and updated diagrams</h2>
+                </div>
+                <div className="panel-body">
+                  {newDiagrams.length > 0 ? (
+                    <UmlViewer
+                      diagrams={newDiagrams.map((diagram, index) => ({
+                        kind: diagram.kind || `new-${index}`,
+                        label: diagram.title || `Proposed diagram ${index + 1}`,
+                        source: diagram.source || "",
+                        notes: diagram.notes || "",
+                      }))}
+                    />
+                  ) : (
+                    <p className="small muted" style={{ margin: 0 }}>
+                      No new diagrams were proposed.
+                    </p>
+                  )}
+                </div>
+              </section>
+            </>
           )}
 
           {kind === "demo" && latestDemo && (
@@ -163,8 +407,8 @@ export default async function RequestChangePage(props: {
                 <div>
                   <h2>Feature demo · v{latestDemo.version}</h2>
                   <p className="small muted" style={{ margin: 0 }}>
-                    Speculative app preview built from the baseline design snapshot plus this
-                    request&apos;s intended changes. Not deployed code.
+                    Speculative app preview built from the baseline design snapshot plus
+                    this request&apos;s intended changes. Not deployed code.
                   </p>
                 </div>
                 <a
@@ -173,7 +417,7 @@ export default async function RequestChangePage(props: {
                   target="_blank"
                   rel="noreferrer"
                 >
-                  Open demo URL ↗
+                  Open demo ↗
                 </a>
               </div>
               <div className="panel-body" style={{ paddingTop: 0 }}>
@@ -186,7 +430,7 @@ export default async function RequestChangePage(props: {
                   style={{
                     width: "100%",
                     height: 680,
-                    border: "1px solid var(--line, #e5e5e5)",
+                    border: "1px solid #e6e6e6",
                     borderRadius: 8,
                     background: "#fff",
                   }}
@@ -195,47 +439,7 @@ export default async function RequestChangePage(props: {
             </section>
           )}
 
-          {kind === "design" && baselineShots.length > 0 && (
-            <section className="panel" style={{ marginBottom: 14 }}>
-              <div className="panel-head">
-                <div>
-                  <h2>Affected baseline screens</h2>
-                  <p className="small muted" style={{ margin: 0 }}>
-                    Real screens captured from the baseline snapshot at sync time.
-                  </p>
-                </div>
-              </div>
-              <div
-                className="panel-body"
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))",
-                  gap: 12,
-                  paddingTop: 0,
-                }}
-              >
-                {baselineShots.slice(0, 8).map((state, index) => (
-                  <figure key={state.id ?? index} style={{ margin: 0 }}>
-                    <img
-                      src={state.screenshot}
-                      alt={`${state.name ?? "Screen"} baseline`}
-                      style={{
-                        width: "100%",
-                        display: "block",
-                        borderRadius: 6,
-                        border: "1px solid var(--line, #e5e5e5)",
-                      }}
-                    />
-                    <figcaption className="small muted" style={{ marginTop: 4 }}>
-                      {state.name} · <span className="mono">{state.route}</span> · {state.state}
-                    </figcaption>
-                  </figure>
-                ))}
-              </div>
-            </section>
-          )}
-
-          {change?.content && (
+          {["stories", "tests", "release", "bugs"].includes(kind) && change?.content && (
             <section className="panel">
               <div className="panel-body">
                 <MarkdownView content={change.content} />

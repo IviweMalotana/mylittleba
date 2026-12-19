@@ -1216,3 +1216,55 @@ pre {
   .ws-side-scroll { max-height: 150px; }
   .ws-chat-main { padding: 22px 0 32px; }
 }
+
+/* Simplified request change list + before/after detail */
+.ws-generating { padding-top: 18px; padding-bottom: 18px; }
+.ws-spinner {
+  width: 18px; height: 18px; flex: 0 0 auto; border-radius: 50%;
+  border: 2px solid #e6e6e6; border-top-color: #151514;
+  animation: ws-spin .8s linear infinite;
+}
+@keyframes ws-spin { to { transform: rotate(360deg); } }
+.ws-indeterminate {
+  position: relative; height: 3px; margin-top: 14px; overflow: hidden; background: #efefef;
+}
+.ws-indeterminate span {
+  position: absolute; top: 0; bottom: 0; width: 35%;
+  background: #151514; animation: ws-slide 1.25s ease-in-out infinite;
+}
+@keyframes ws-slide {
+  0% { left: -35%; }
+  100% { left: 100%; }
+}
+.ws-change-list { margin-top: 8px; }
+.ws-change-list li { padding: 14px 0; border-top: 1px solid #e6e6e6; }
+.ws-change-list li:first-child { border-top: 0; }
+.ws-change-row {
+  display: flex; gap: 16px; align-items: center; justify-content: space-between; flex-wrap: wrap;
+}
+.ws-change-actions { display: flex; gap: 10px; align-items: center; flex: 0 0 auto; }
+.ws-beforeafter-list { display: flex; flex-direction: column; gap: 14px; }
+.ws-beforeafter-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) 24px minmax(0, 1fr);
+  gap: 12px; align-items: start; padding: 14px 0; border-top: 1px solid #e6e6e6;
+}
+.ws-beforeafter-row:first-child { border-top: 0; padding-top: 0; }
+.ws-ba-side { min-width: 0; }
+.ws-ba-after { background: #faf9f6; padding: 12px; border-radius: 8px; }
+.ws-ba-label {
+  display: block; margin-bottom: 6px; color: #888888; font-size: 9px; font-weight: 600;
+  letter-spacing: 0.14em; text-transform: uppercase;
+}
+.ws-ba-arrow { color: #b9b5aa; font-size: 16px; text-align: center; padding-top: 22px; }
+.ws-ba-shot {
+  display: block; width: 100%; max-height: 220px; object-fit: cover; object-position: top;
+  border: 1px solid #e6e6e6; border-radius: 6px; margin-bottom: 8px; background: #fff;
+}
+.ws-detail-subhead {
+  margin: 0 0 8px; font-size: 11px; font-weight: 650; letter-spacing: 0.14em; text-transform: uppercase;
+}
+.ws-change-detail .page-head h1 { font-size: clamp(26px, 4vw, 40px); }
+@media (max-width: 700px) {
+  .ws-beforeafter-row { grid-template-columns: 1fr; }
+  .ws-ba-arrow { display: none; }
+}
