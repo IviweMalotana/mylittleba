@@ -647,8 +647,20 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
   }
 
   if (kind === "uml") {
-    const newDiagrams = ctx.diagrams.length
-      ? ctx.diagrams.map((d) => ({ kind: d.kind, title: d.title, source: d.source, notes: d.notes }))
+    const diagramPriority = (diagramKind: string) => {
+      const value = diagramKind.toLowerCase();
+      if (/sequence|flow/.test(value)) return 0;
+      if (/usecase|use case/.test(value)) return 1;
+      if (/component|context|architecture|api|deployment/.test(value)) return 2;
+      if (/state|workflow|process|journey/.test(value)) return 3;
+      if (/data|erd|class/.test(value)) return 4;
+      return 5;
+    };
+    const focusedDiagrams = [...ctx.diagrams]
+      .sort((a, b) => diagramPriority(a.kind) - diagramPriority(b.kind))
+      .slice(0, 4);
+    const newDiagrams = focusedDiagrams.length
+      ? focusedDiagrams.map((d) => ({ kind: d.kind, title: d.title, source: d.source, notes: d.notes }))
       : [
           {
             kind: "flow",
@@ -877,12 +889,13 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
       ? ctx.acceptanceCriteria
       : ctx.stories.map((story) => story.title);
     const content = [
-      `# Release notes — Unreleased`,
+      `# Release notes - Unreleased`,
       "",
       `## ${ctx.title}`,
       "",
-      truncate(ctx.description || ctx.title, 320),
-      "",
+      ...(ctx.description.trim().toLowerCase() !== ctx.title.trim().toLowerCase()
+        ? [truncate(ctx.description, 320), ""]
+        : []),
       "### What changes for users",
       "",
       ...(highlights.length ? highlights.slice(0, 10).map((h) => `- ${h}`) : [`- ${ctx.title}`]),
