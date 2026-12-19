@@ -97,6 +97,13 @@ export default async function SettingsPage(
     <div className="page settings-page">
       <header className="page-head">
         <div>
+          <Link
+            href="/dashboard"
+            className="small muted"
+            style={{ display: "inline-block", marginBottom: 10 }}
+          >
+            ← Workspace
+          </Link>
           <p className="eyebrow">Settings</p>
           <h1>Connect</h1>
           <p className="lede">GitHub, Jira and Figma for this workspace.</p>
