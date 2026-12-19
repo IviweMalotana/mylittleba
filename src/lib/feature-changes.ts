@@ -370,13 +370,21 @@ function buildProposedScreens(args: {
   const baselinePages = args.baselineStates.filter(
     (state) => state.kind === "page" || state.kind === "role" || state.kind === "dialog" || state.kind === "auth"
   );
-  const scored = baselinePages
-    .map((state) => ({
-      state,
-      score: scoreText(`${state.name} ${state.route} ${state.state} ${state.description ?? ""}`, args.keywords),
-    }))
+  const rawScored = baselinePages
+    .map((state) => {
+      const main = scoreText(`${state.name} ${state.route} ${state.state}`, args.keywords);
+      const description = scoreText(state.description ?? "", args.keywords);
+      return { state, score: main * 3 + description };
+    })
     .filter((item) => item.score > 0)
     .sort((a, b) => b.score - a.score);
+  // Only keep screens close to the strongest match; incidental keyword hits in
+  // page descriptions (e.g. a "Sign in" link in the footer of every page) must
+  // not pull unrelated screens into the change.
+  const topScreenScore = rawScored[0]?.score ?? 0;
+  const scored = rawScored.filter(
+    (item) => item.score >= Math.max(1, Math.ceil(topScreenScore * 0.5))
+  );
   const affected: DemoBaselineScreen[] = [];
   const seenRoutes = new Set<string>();
   for (const item of scored) {
