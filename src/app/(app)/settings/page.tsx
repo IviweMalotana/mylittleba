@@ -3,7 +3,6 @@ import { requireUser } from "@/lib/guards";
 import { db } from "@/lib/db";
 import { can } from "@/lib/auth";
 import { features } from "@/lib/env";
-import { disconnectGithub, unsyncGithubWorkspace } from "@/app/actions/company";
 import { chooseWorkspaceRepo } from "@/app/actions/workspace";
 import { listUserRepos } from "@/lib/github";
 import {
@@ -65,6 +64,9 @@ export default async function SettingsPage(
   const activeStep = outputs.find((output) => output.status === "running") ?? null;
   const anyDone = outputs.some((output) => output.isDone || output.everDone);
   const allDone = outputs.every((output) => output.isDone || output.everDone);
+  const hasOutputs = outputs.some(
+    (output) => output.isDone || output.everDone || output.status === "error"
+  );
   const failedStep = [...outputs].reverse().find((output) => output.status === "error") ?? null;
   const syncPercent = overallProgress(outputs);
   const manage = can.manageCompany(user.role);
@@ -204,7 +206,7 @@ export default async function SettingsPage(
                   </a>
                 )}
                 {manage && (
-                  <form action={disconnectGithub}>
+                  <form action="/api/workspace/disconnect" method="post">
                     <button
                       className="btn danger small"
                       type="submit"
@@ -259,7 +261,7 @@ export default async function SettingsPage(
               {manage && connected && (
                 <>
                 <div className="row" style={{ gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-                  <form action={unsyncGithubWorkspace}>
+                  <form action="/api/workspace/unsync" method="post">
                     <button
                       className="btn secondary small"
                       type="submit"
@@ -269,14 +271,12 @@ export default async function SettingsPage(
                       Unsync workspace
                     </button>
                   </form>
+                  <span className="small muted">
+                    {workspaceSynced
+                      ? "Unsyncing clears Sync outputs, output history, feature demos, preview setup and queued Sync jobs; requests and stories are kept."
+                      : "Workspace is unsynced — Sync outputs, history, feature demos and preview setup are cleared."}
+                  </span>
                 </div>
-                {workspaceSynced && (
-                  <p className="small muted" style={{ margin: 0 }}>
-                    Unsync the workspace before disconnecting GitHub. Unsync clears
-                    Sync outputs, output history, feature demos, preview setup and
-                    queued Sync jobs; requests and stories are kept.
-                  </p>
-                )}
                 </>
               )}
             </>
@@ -362,6 +362,8 @@ export default async function SettingsPage(
                   One commit · code → design → UMLs → stories → tests → release → bugs
                 </span>
               </div>
+              {hasOutputs || syncRunning ? (
+                <>
               <div>
                 <div className="row" style={{ gap: 10, alignItems: "center", marginBottom: 8 }}>
                   <strong style={{ fontSize: 13, fontWeight: 600 }}>
@@ -462,6 +464,14 @@ export default async function SettingsPage(
                   );
                 })}
               </ul>
+                </>
+              ) : (
+                <p className="small muted" style={{ margin: 0 }}>
+                  No Sync outputs. The workspace is unsynced — outputs, history,
+                  feature demos and preview setup are cleared. Requests and stories
+                  are kept.
+                </p>
+              )}
             </>
           )}
         </div>
