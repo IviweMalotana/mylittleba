@@ -83,7 +83,39 @@ export interface SyncOutputView {
  * Forget every synced output. Called whenever the connected repository changes
  * or GitHub is disconnected, so a new repo must go through Sync again.
  */
+const SYNC_JOB_KINDS = [
+  "sync_code",
+  "sync_design",
+  "sync_uml",
+  "sync_stories",
+  "sync_tests",
+  "sync_release",
+  "sync_bugs",
+  "baseline",
+  "design_refresh",
+];
+
+/**
+ * Cancel queued/running repo-derived jobs for a workspace and clear every
+ * snapshot derived from the previously synced repository: current outputs,
+ * output history, per-request feature changes and feature demos. Preview
+ * configuration is handled by the callers (switching repos restores the new
+ * repo's saved preview; Unsync wipes previews completely).
+ */
 export async function resetWorkspaceOutputs(companyId: string): Promise<void> {
+  await db.job
+    .updateMany({
+      where: {
+        companyId,
+        kind: { in: SYNC_JOB_KINDS },
+        status: { in: ["queued", "running"] },
+      },
+      data: { status: "error", error: "Cancelled: workspace was unsynced." },
+    })
+    .catch(() => null);
+  await db.workspaceOutputVersion.deleteMany({ where: { companyId } }).catch(() => null);
+  await db.featureDemo.deleteMany({ where: { companyId } }).catch(() => null);
+  await db.featureChange.deleteMany({ where: { companyId } }).catch(() => null);
   await db.workspaceOutput.updateMany({
     where: { companyId },
     data: {
@@ -110,6 +142,72 @@ export async function resetWorkspaceOutputs(companyId: string): Promise<void> {
         appLoginPath: null,
         appTestEmail: null,
         appTestPasswordCipher: null,
+      },
+    })
+    .catch(() => null);
+}
+
+/**
+ * True when the workspace still has any repo/design-derived snapshot or live
+ * preview configuration, i.e. it must be unsynced before Disconnect GitHub.
+ */
+export async function isWorkspaceSynced(companyId: string): Promise<boolean> {
+  const [activeOutputs, versions, changes, demos, previews, company] = await Promise.all([
+    db.workspaceOutput.count({
+      where: {
+        companyId,
+        OR: [
+          { status: { in: ["queued", "running", "done"] } },
+          { sourceSha: { not: "" } },
+          { content: { not: "" } },
+          { dataJson: { not: "" } },
+        ],
+      },
+    }),
+    db.workspaceOutputVersion.count({ where: { companyId } }).catch(() => 0),
+    db.featureChange.count({ where: { companyId } }).catch(() => 0),
+    db.featureDemo.count({ where: { companyId } }).catch(() => 0),
+    db.repoPreview.count({ where: { companyId } }).catch(() => 0),
+    db.company.findUnique({
+      where: { id: companyId },
+      select: {
+        appBaseUrl: true,
+        previewRolesCipher: true,
+        previewUrlTemplate: true,
+        appTestEmail: true,
+        appTestPasswordCipher: true,
+      },
+    }),
+  ]);
+  if (activeOutputs > 0 || versions > 0 || changes > 0 || demos > 0 || previews > 0) return true;
+  return Boolean(
+    company?.appBaseUrl ||
+      company?.previewRolesCipher ||
+      company?.previewUrlTemplate ||
+      company?.appTestEmail ||
+      company?.appTestPasswordCipher
+  );
+}
+
+/**
+ * Unsync the workspace completely: cancel repo jobs, delete sync output
+ * history, feature change bundles and feature demos, clear live preview config
+ * and saved repo previews. User-authored requests/stories are preserved.
+ */
+export async function unsyncWorkspace(companyId: string): Promise<void> {
+  await resetWorkspaceOutputs(companyId);
+  await db.repoPreview.deleteMany({ where: { companyId } }).catch(() => null);
+  await db.company
+    .update({
+      where: { id: companyId },
+      data: {
+        appBaseUrl: null,
+        appLoginPath: null,
+        appTestEmail: null,
+        appTestPasswordCipher: null,
+        previewRolesCipher: null,
+        previewUrlTemplate: null,
+        previewDevice: "desktop",
       },
     })
     .catch(() => null);

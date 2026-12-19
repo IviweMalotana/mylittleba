@@ -312,21 +312,37 @@ export async function saveWritingStyleSettings(
 }
 
 /**
- * Unlink GitHub. The OAuth identity and token are cleared, along with the
- * default-repo mirror on Company. Attached repos are kept (they're not
- * secrets) but their default flag is dropped so nothing points at a target we
- * can no longer reach; reconnecting + adding a repo picks a default again.
+ * Unsync wipes every repository/design-derived snapshot for this workspace:
+ * current Sync outputs, output history versions, per-request feature change
+ * bundles and demos, queued sync jobs, live preview config and saved repo
+ * previews. User-authored requests and stories remain.
+ */
+export async function unsyncGithubWorkspace(): Promise<void> {
+  const user = await requireUser();
+  if (!can.manageCompany(user.role)) return;
+  const { unsyncWorkspace } = await import("@/lib/sync");
+  await unsyncWorkspace(user.companyId);
+  revalidatePath("/settings");
+  revalidatePath("/dashboard");
+  revalidatePath("/requests");
+  redirect("/settings?code=unsynced");
+}
+
+/**
+ * Unlink GitHub. Requires the workspace to be unsynced first so no stale
+ * snapshot, feature demo or preview config from the old repo remains. Clears
+ * the OAuth identity and token plus the default-repo mirror; repo rows are
+ * kept but lose their default flag.
  */
 export async function disconnectGithub(): Promise<void> {
   const user = await requireUser();
   if (!can.manageCompany(user.role)) return;
 
-  const beforeDisconnect = await db.company.findUnique({
-    where: { id: user.companyId },
-    select: { githubDefaultRepo: true },
-  });
-  const { savePreviewForRepo } = await import("@/lib/preview-config");
-  await savePreviewForRepo(user.companyId, beforeDisconnect?.githubDefaultRepo ?? null);
+  const { isWorkspaceSynced, resetWorkspaceOutputs } = await import("@/lib/sync");
+  if (await isWorkspaceSynced(user.companyId)) {
+    redirect("/settings?code=unsync-first");
+  }
+
   await db.company.update({
     where: { id: user.companyId },
     data: {
@@ -343,14 +359,14 @@ export async function disconnectGithub(): Promise<void> {
     where: { companyId: user.companyId },
     data: { isDefault: false },
   });
-  // Disconnecting GitHub invalidates every synced output from the old repo.
-  const { resetWorkspaceOutputs } = await import("@/lib/sync");
+  await db.repoPreview.deleteMany({ where: { companyId: user.companyId } }).catch(() => null);
   await resetWorkspaceOutputs(user.companyId);
 
   revalidatePath("/settings");
   revalidatePath("/dashboard");
   revalidatePath("/integrations");
   revalidatePath("/requests");
+  redirect("/settings?code=disconnected");
 }
 
 /** Attach an `owner/name` repository; the first one becomes the default. */

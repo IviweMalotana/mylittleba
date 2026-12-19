@@ -3,7 +3,7 @@ import { requireUser } from "@/lib/guards";
 import { db } from "@/lib/db";
 import { can } from "@/lib/auth";
 import { features } from "@/lib/env";
-import { disconnectGithub } from "@/app/actions/company";
+import { disconnectGithub, unsyncGithubWorkspace } from "@/app/actions/company";
 import { connectFigma, disconnectFigma } from "@/app/actions/figma";
 import { chooseWorkspaceRepo } from "@/app/actions/workspace";
 import { listUserRepos } from "@/lib/github";
@@ -58,6 +58,8 @@ export default async function SettingsPage(
   ]);
 
   const connected = Boolean(company?.githubConnected);
+  const { isWorkspaceSynced } = await import("@/lib/sync");
+  const workspaceSynced = await isWorkspaceSynced(user.companyId);
   let repoSuggestions: string[] = [];
   if (connected) {
     try {
@@ -77,11 +79,17 @@ export default async function SettingsPage(
   const codeMessage =
     codeParam === "synced"
       ? "Code sync complete."
-      : codeParam === "error"
-        ? "Code sync failed. Check the GitHub connection and repository."
-        : codeParam === "forbidden"
-          ? "Only owners and admins can sync code."
-          : null;
+      : codeParam === "unsynced"
+        ? "Workspace unsynced. Sync outputs, output history, feature demos, preview setup and queued Sync jobs were cleared."
+        : codeParam === "disconnected"
+          ? "GitHub disconnected."
+          : codeParam === "unsync-first"
+            ? "Unsync the workspace before disconnecting GitHub."
+            : codeParam === "error"
+              ? "Code sync failed. Check the GitHub connection and repository."
+              : codeParam === "forbidden"
+                ? "Only owners and admins can sync code."
+                : null;
   const connectedParam =
     typeof searchParams?.connected === "string" ? searchParams.connected : null;
   const errorKey =
@@ -116,7 +124,7 @@ export default async function SettingsPage(
         </div>
       )}
       {codeMessage && (
-        <div className={codeParam === "error" || codeParam === "forbidden" ? "error" : "notice"} style={{ marginBottom: 14 }}>
+        <div className={codeParam === "error" || codeParam === "forbidden" || codeParam === "unsync-first" ? "error" : "notice"} style={{ marginBottom: 14 }}>
           {codeMessage}
         </div>
       )}
@@ -190,7 +198,16 @@ export default async function SettingsPage(
                 )}
                 {manage && (
                   <form action={disconnectGithub}>
-                    <button className="btn danger small" type="submit">
+                    <button
+                      className="btn danger small"
+                      type="submit"
+                      disabled={workspaceSynced}
+                      title={
+                        workspaceSynced
+                          ? "Unsync the workspace before disconnecting GitHub"
+                          : "Disconnect GitHub"
+                      }
+                    >
                       Disconnect GitHub
                     </button>
                   </form>
@@ -233,6 +250,7 @@ export default async function SettingsPage(
                 </form>
               )}
               {manage && connected && (
+                <>
                 <div className="row" style={{ gap: 10, alignItems: "center", flexWrap: "wrap" }}>
                   <span className="small muted">
                     Code:{" "}
@@ -258,7 +276,27 @@ export default async function SettingsPage(
                       {codeOutput?.status === "done" ? "Resync code" : "Sync code"}
                     </button>
                   </form>
+                  {manage && (
+                    <form action={unsyncGithubWorkspace}>
+                      <button
+                        className="btn secondary small"
+                        type="submit"
+                        disabled={!workspaceSynced}
+                        title="Wipe Sync outputs, history, feature demos, preview setup and queued Sync jobs"
+                      >
+                        Unsync workspace
+                      </button>
+                    </form>
+                  )}
                 </div>
+                {workspaceSynced && (
+                  <p className="small muted" style={{ margin: 0 }}>
+                    Unsync the workspace before disconnecting GitHub. Unsync clears
+                    Sync outputs, output history, feature demos, preview setup and
+                    queued Sync jobs; requests and stories are kept.
+                  </p>
+                )}
+                </>
               )}
             </>
           ) : (
