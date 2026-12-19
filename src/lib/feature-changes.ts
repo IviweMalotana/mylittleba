@@ -261,7 +261,7 @@ function buildCodeHunks(args: {
       }
       if (formStart >= 0) {
         let formEnd = -1;
-        for (let i = Math.max(formStart, s); i <= Math.min(lines.length - 1, e + 6); i++) {
+        for (let i = formStart; i <= Math.min(lines.length - 1, e + 6); i++) {
           if (/<\/form>/i.test(lines[i])) {
             formEnd = i;
             break;
