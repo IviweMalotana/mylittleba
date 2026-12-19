@@ -1302,3 +1302,10 @@ pre {
 .ws-code-num { flex: 0 0 auto; width: 28px; text-align: right; color: #9a968c; user-select: none; }
 .ws-code-text { min-width: 0; }
 @media (max-width: 820px) { .ws-code-hunk { grid-template-columns: 1fr; } }
+
+/* Copyable developer prompt on code change detail */
+.ws-dev-prompt {
+  margin: 0; padding: 16px; background: #faf9f6; border: 1px solid #e6e6e6; border-radius: 8px;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+  font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; line-height: 1.55;
+}

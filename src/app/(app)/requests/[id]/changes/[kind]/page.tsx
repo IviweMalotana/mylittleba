@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { can } from "@/lib/auth";
 import { MarkdownView } from "@/components/MarkdownView";
 import { UmlViewer } from "@/components/UmlViewer";
+import { CopyButton } from "@/components/CopyButton";
 import { regenerateFeatureChanges } from "@/app/actions/feature-changes";
 import {
   FEATURE_CHANGE_KINDS,
@@ -57,7 +58,12 @@ export default async function RequestChangePage(props: {
 
   const request = await db.request.findFirst({
     where: { id: params.id, companyId: user.companyId },
-    select: { id: true, title: true },
+    select: {
+      id: true,
+      title: true,
+      description: true,
+      brd: { select: { acceptanceCriteria: true } },
+    },
   });
   if (!request) notFound();
 
@@ -120,6 +126,53 @@ export default async function RequestChangePage(props: {
       }>)
     : [];
   const codeSteps = Array.isArray(data.steps) ? (data.steps as unknown[]).map(String) : [];
+  const acceptanceCriteria = parseJson<string[]>(request.brd?.acceptanceCriteria, []);
+
+  const developerPrompt = (() => {
+    if (kind !== "code" || codeFiles.length === 0) return "";
+    const lines: string[] = [
+      "Implement the following change in this repository.",
+      "",
+      `Request: ${request.title}`,
+    ];
+    if (request.description.trim() && request.description.trim() !== request.title.trim()) {
+      lines.push(`Details: ${request.description.trim()}`);
+    }
+    lines.push(
+      "",
+      "Scope rules:",
+      "- Change only what is needed for this request; keep unrelated screens, layout and behaviour unchanged.",
+      "- Do not refactor unrelated code or rename things without need.",
+      "- If the proposed patch below is incomplete, inspect the surrounding code and apply the same intent safely.",
+      "",
+      "Proposed changes:"
+    );
+
+    for (const file of codeFiles) {
+      lines.push("", `File: ${file.path ?? "(unknown)"} (${file.action === "new" ? "new file" : "update"})`);
+      if (file.change) lines.push(`Intent: ${file.change}`);
+      const hunks = Array.isArray(file.hunks) ? file.hunks : [];
+      for (const hunk of hunks) {
+        const before = (hunk.before ?? []).map((line) => line.text ?? "");
+        const after = (hunk.after ?? []).map((line) => line.text ?? "");
+        lines.push("", "Before (existing code):", ...before.map((text) => `  ${text}`));
+        lines.push("", "After (expected result):", ...after.map((text) => `  ${text}`));
+      }
+      if (hunks.length === 0) {
+        lines.push(`  ${file.change || "Apply the requested change in this file."}`);
+      }
+    }
+
+    if (acceptanceCriteria.length > 0) {
+      lines.push("", "Acceptance criteria:");
+      acceptanceCriteria.forEach((criterion) => lines.push(`- ${criterion}`));
+    }
+    lines.push(
+      "",
+      "When finished: run the project checks/tests, summarize the files changed, and report anything that could not be completed."
+    );
+    return lines.join("\n");
+  })();
 
   const baselineStates = Array.isArray(data.baselineStates)
     ? (data.baselineStates as BaselineStateShot[])
@@ -288,6 +341,23 @@ export default async function RequestChangePage(props: {
                     })}
                   </div>
                 )}
+              </div>
+            </section>
+          )}
+
+          {kind === "code" && developerPrompt && (
+            <section className="panel" id="developer-prompt">
+              <div className="panel-head">
+                <div>
+                  <h2>Prompt for developer</h2>
+                  <p className="small muted" style={{ margin: "4px 0 0" }}>
+                    Copy this into your coding agent to apply the proposed change.
+                  </p>
+                </div>
+                <CopyButton text={developerPrompt} label="Copy prompt" className="btn small" />
+              </div>
+              <div className="panel-body">
+                <pre className="ws-dev-prompt">{developerPrompt}</pre>
               </div>
             </section>
           )}
