@@ -130,15 +130,35 @@ export default async function RequestChangePage(props: {
 
   const developerPrompt = (() => {
     if (kind !== "code" || codeFiles.length === 0) return "";
+    const slug =
+      request.title
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, 40) || `request-${request.id.slice(0, 6)}`;
+    const branch = `feature/${slug}`;
     const lines: string[] = [
-      "Implement the following change in this repository.",
+      "Implement the following change in this repository and open a pull request for review.",
       "",
       `Request: ${request.title}`,
     ];
     if (request.description.trim() && request.description.trim() !== request.title.trim()) {
       lines.push(`Details: ${request.description.trim()}`);
     }
+    if (sourceSha) lines.push(`Baseline commit: ${sourceSha.slice(0, 7)}`);
     lines.push(
+      "",
+      "Git workflow:",
+      "1. Start from the latest main branch:",
+      "   git checkout main && git pull origin main",
+      `2. Create a new branch for this change:`,
+      `   git checkout -b ${branch}`,
+      "3. Apply the proposed changes below, keeping the diff focused on this request.",
+      "4. Run the project checks/tests (lint, typecheck, tests, build as available) and fix anything your change breaks.",
+      `5. Commit the changes with a clear message describing the request.`,
+      `6. Push the branch: git push -u origin ${branch}`,
+      `7. Open a pull request from ${branch} into main. Use a clear PR title (e.g. "${request.title}") and include in the PR body: what changed, files changed, before/after behaviour, and the checks/tests you ran.`,
+      "8. Do not merge the pull request or deploy — leave it for review.",
       "",
       "Scope rules:",
       "- Change only what is needed for this request; keep unrelated screens, layout and behaviour unchanged.",
@@ -169,7 +189,7 @@ export default async function RequestChangePage(props: {
     }
     lines.push(
       "",
-      "When finished: run the project checks/tests, summarize the files changed, and report anything that could not be completed."
+      `When finished, summarize the files changed, the checks/tests you ran, the pull request link, and anything that could not be completed.`
     );
     return lines.join("\n");
   })();
