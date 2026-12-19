@@ -279,6 +279,11 @@ export default async function RequestChangePage(props: {
   const affectedBaseline = Array.isArray(data.affectedBaseline)
     ? (data.affectedBaseline as Array<{ label?: string; source?: string }>)
     : [];
+  const releaseImages = Array.isArray(data.images)
+    ? (data.images as Array<{ label?: string; caption?: string; src?: string }>).filter(
+        (image) => image && typeof image.src === "string" && image.src.length > 0
+      )
+    : [];
 
   // Jira-style handoff sizing for code changes: estimate development and
   // testing effort, list dependencies and what else is affected.
@@ -338,11 +343,6 @@ export default async function RequestChangePage(props: {
           <div>
             <p className="eyebrow" style={{ margin: 0 }}>Proposed change</p>
             <h1 style={{ margin: "4px 0 0" }}>{featureChangeKindLabel(kind)}</h1>
-            <p className="small muted" style={{ margin: "6px 0 0" }}>
-              {versionLabel}
-              {sourceSha ? ` · base commit ${sourceSha.slice(0, 7)}` : ""}
-              {" "}· nothing has been written to the repository
-            </p>
           </div>
           <div className="spacer" />
           {canRegenerate && (
@@ -822,7 +822,25 @@ export default async function RequestChangePage(props: {
 
           {["stories", "tests", "release", "bugs"].includes(kind) && change?.content && (
             <section className="panel">
-              <div className="panel-body">
+              <div className="panel-body stack">
+                {kind === "release" && releaseImages.length > 0 && (
+                  <div className="ws-release-images">
+                    {releaseImages.map((image, index) => (
+                      <figure key={index} className="ws-release-figure">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={image.src}
+                          alt={image.label || "Release note image"}
+                          className="ws-release-image"
+                        />
+                        <figcaption className="small muted">
+                          {image.label}
+                          {image.caption ? ` - ${image.caption}` : ""}
+                        </figcaption>
+                      </figure>
+                    ))}
+                  </div>
+                )}
                 <MarkdownView content={change.content} />
               </div>
             </section>

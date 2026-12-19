@@ -920,42 +920,119 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
     const highlights = ctx.acceptanceCriteria.length
       ? ctx.acceptanceCriteria
       : ctx.stories.map((story) => story.title);
+    const requestText = `${ctx.title} ${ctx.description}`;
+    const removal = /\b(remove|removing|don'?t want|do not want|hide|no longer|get rid|disable)\b/i.test(requestText);
+    const requestSummary =
+      ctx.description.trim().toLowerCase() !== ctx.title.trim().toLowerCase()
+        ? truncate(ctx.description, 320)
+        : ctx.title;
+    const screenList = ctx.proposedScreens.map(
+      (screen) => `**${screen.name}**${screen.route ? ` (\`${screen.route}\`)` : ""}`
+    );
+    const affectedFiles = ctx.affectedFiles.map((file) => `\`${file.path}\` (${file.action})`);
+    const changeType = /\b(bug|defect|fix|broken|error)\b/i.test(requestText)
+      ? "Defect fix"
+      : removal
+        ? "Change to an existing flow (option removed)"
+        : "Feature update";
+    const whatToDo = removal
+      ? "Continue using the standard flow. The removed option is no longer shown; the related account or feature remains available through the normal route."
+      : "Use the updated flow described above; everything else works as before.";
+    const scenariosCount = ctx.stories.reduce(
+      (total, story) => total + (story.qaRules.length || story.acceptance.length),
+      0
+    );
+    const releaseImages: Array<{ label: string; caption: string; src: string }> = [];
+    for (const screen of ctx.proposedScreens) {
+      const baseState = ctx.design.states.find(
+        (state) =>
+          (screen.baselineId && state.id === screen.baselineId) ||
+          (Boolean(screen.route) && state.route === screen.route)
+      );
+      if (baseState?.screenshot) {
+        releaseImages.push({
+          label: `Before - ${screen.name}${screen.route ? ` (${screen.route})` : ""}`,
+          caption: "Baseline screen",
+          src: baseState.screenshot,
+        });
+      }
+      const afterShot = ctx.designShots[screen.route] || ctx.designShots[screen.name];
+      if (afterShot) {
+        releaseImages.push({
+          label: `After - ${screen.name}${screen.route ? ` (${screen.route})` : ""}`,
+          caption: "Proposed change",
+          src: afterShot,
+        });
+      }
+    }
+    if (releaseImages.length === 0) {
+      for (const state of ctx.design.states.filter((item) => item.screenshot).slice(0, 2)) {
+        releaseImages.push({
+          label: `${state.name}${state.route ? ` (${state.route})` : ""}`,
+          caption: "Baseline screen",
+          src: state.screenshot ?? "",
+        });
+      }
+    }
     const content = [
-      `# Release notes - Unreleased`,
+      "# Release notes - Unreleased",
       "",
       `## ${ctx.title}`,
       "",
-      ...(ctx.description.trim().toLowerCase() !== ctx.title.trim().toLowerCase()
-        ? [truncate(ctx.description, 320), ""]
-        : []),
-      "### What changes for users",
+      requestSummary,
       "",
-      ...(highlights.length ? highlights.slice(0, 10).map((h) => `- ${h}`) : [`- ${ctx.title}`]),
+      "### Customer help article",
       "",
-      "### Affected areas",
+      "**What this means for you**",
       "",
-      ...(ctx.proposedScreens.length
-        ? ctx.proposedScreens.map(
-            (screen) => `- Screen: **${screen.name}**${screen.route ? ` (\`${screen.route}\`)` : ""}`
-          )
-        : []),
-      ...(ctx.affectedFiles.slice(0, 6).map((file) => `- Code: \`${file.path}\` (${file.action})`)),
+      ...(highlights.length
+        ? highlights.slice(0, 8).map((item) => `- ${item}`)
+        : [`- ${ctx.title}`]),
       "",
-      ...(ctx.stories.length
-        ? ["### Stories included", "", ...ctx.stories.map((s) => `- ${s.key} — ${s.title}`), ""]
-        : []),
-      "Status: proposed — not yet implemented or released.",
+      "**Where to find it**",
+      "",
+      ...(screenList.length
+        ? screenList.map((screen) => `- ${screen}`)
+        : ["- Existing screens in the product"]),
+      "",
+      "**What you need to do**",
+      "",
+      `- ${whatToDo}`,
+      "",
+      "### Internal release notes",
+      "",
+      `- **Change type:** ${changeType}`,
+      `- **Affected screens:** ${screenList.length ? screenList.join(", ") : "None identified"}`,
+      `- **Affected code:** ${affectedFiles.length ? affectedFiles.join(", ") : "None identified"}`,
+      `- **Stories included:** ${
+        ctx.stories.length
+          ? ctx.stories.map((story) => `${story.key} - ${story.title}`).join("; ")
+          : "None"
+      }`,
+      `- **Testing:** ${scenariosCount} acceptance scenario${scenariosCount === 1 ? "" : "s"} planned; run the related tests and regression checks before release.`,
+      "",
+      "### Known issues / watch items",
+      "",
+      ...(removal
+        ? [
+            "- Any saved links or bookmarks to removed options should redirect to the standard flow and must not create a signed-in session.",
+            "- Update help articles, tests and docs that still reference the removed option.",
+          ]
+        : ["- No specific watch items identified; monitor the affected screen after release."]),
+      "",
+      "Status: proposed - not yet implemented or released.",
       "",
     ].join("\n");
     return {
-      summary: `${highlights.length} highlight${highlights.length === 1 ? "" : "s"} · pending release`,
+      summary: `${highlights.length} highlight${highlights.length === 1 ? "" : "s"} - pending release`,
       content,
       dataJson: JSON.stringify({
         baseSha: ctx.baseSha,
         title: ctx.title,
         notes: highlights.slice(0, 10),
-        screens: ctx.proposedScreens.map((s) => s.name),
-        files: ctx.affectedFiles.slice(0, 10).map((f) => f.path),
+        screens: ctx.proposedScreens.map((screen) => screen.name),
+        files: ctx.affectedFiles.slice(0, 10).map((file) => file.path),
+        images: releaseImages,
       }),
     };
   }
