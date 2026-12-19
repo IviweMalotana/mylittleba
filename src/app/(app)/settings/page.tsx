@@ -416,9 +416,11 @@ export default async function SettingsPage(
         </div>
         <div className="panel-body stack">
           <p className="muted small" style={{ margin: 0 }}>
-            The rebuilt demo app that Design sync crawls and the{" "}
-            <strong>Live app ↗</strong> button opens. Config is remembered per
-            repository.
+            The rebuilt app that Design sync crawls and the{" "}
+            <strong>Live app ↗</strong> button opens. Use the URL that
+            auto-deploys from the connected repository (not a manually uploaded
+            snapshot) so Design always captures the latest code. Config is
+            remembered per repository.
           </p>
           {manage ? (
             <form action="/api/workspace/preview" method="post" className="stack" style={{ gap: 8 }}>
