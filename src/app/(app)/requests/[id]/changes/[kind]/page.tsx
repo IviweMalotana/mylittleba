@@ -7,6 +7,8 @@ import { env } from "@/lib/env";
 import { MarkdownView } from "@/components/MarkdownView";
 import { UmlViewer } from "@/components/UmlViewer";
 import { CopyButton } from "@/components/CopyButton";
+import { AutoRefresh } from "@/components/AutoRefresh";
+import { startFeatureQa } from "@/app/actions/feature-qa";
 import {
   FEATURE_CHANGE_KINDS,
   featureChangeKindLabel,
@@ -381,6 +383,17 @@ export default async function RequestChangePage(props: {
         (image) => image && typeof image.src === "string" && image.src.length > 0
       )
     : [];
+  const qaRun =
+    kind === "tests"
+      ? await db.featureQaRun.findFirst({
+          where: { requestId: request.id, companyId: user.companyId },
+          orderBy: { createdAt: "desc" },
+        })
+      : null;
+  const qaResults = qaRun
+    ? parseJson<Array<{ name?: string; status?: string; detail?: string }>>(qaRun.resultsJson, [])
+    : [];
+  const qaBusy = Boolean(qaRun && (qaRun.status === "queued" || qaRun.status === "running"));
 
   // Jira-style handoff sizing for code changes: estimate development and
   // testing effort, list dependencies and what else is affected.
@@ -424,6 +437,7 @@ export default async function RequestChangePage(props: {
 
   return (
     <div className="settings-page ws-change-detail">
+      {qaBusy && <AutoRefresh intervalMs={2000} />}
       <div className="row" style={{ marginBottom: 10 }}>
         <Link href={`/requests/${request.id}`} className="small muted">
           ← {request.title}
@@ -968,6 +982,81 @@ export default async function RequestChangePage(props: {
                     background: "#fff",
                   }}
                 />
+              </div>
+            </section>
+          )}
+
+          {kind === "tests" && (
+            <section className="panel" id="qa-run">
+              <div className="panel-head">
+                <div>
+                  <h2>QA on demo</h2>
+                  <p className="small muted" style={{ margin: "4px 0 0" }}>
+                    Run Playwright against the feature demo; results feed the live QA handoff.
+                  </p>
+                </div>
+                <form action={startFeatureQa}>
+                  <input type="hidden" name="requestId" value={request.id} />
+                  <button className="btn small" type="submit" disabled={qaBusy}>
+                    {qaBusy
+                      ? "QA running..."
+                      : qaRun
+                        ? "Run QA again"
+                        : "Start QA on demo"}
+                  </button>
+                </form>
+              </div>
+              <div className="panel-body stack">
+                {qaBusy && (
+                  <p className="small muted" style={{ margin: 0 }}>
+                    Playwright is opening the feature demo in Chromium and running QA checks…
+                  </p>
+                )}
+                {qaRun?.status === "error" && (
+                  <p className="small error-text" style={{ margin: 0 }}>
+                    {qaRun.error || qaRun.summary}
+                  </p>
+                )}
+                {qaRun && (qaRun.status === "passed" || qaRun.status === "failed") && (
+                  <>
+                    <p className="small" style={{ margin: 0, fontWeight: 550 }}>
+                      {qaRun.summary}
+                    </p>
+                    {qaResults.length > 0 && (
+                      <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>
+                        {qaResults.map((check, index) => (
+                          <li key={index}>
+                            [{String(check.status || "").toUpperCase()}] {check.name}
+                            {check.detail ? ` — ${check.detail}` : ""}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {qaRun.screenshot && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={qaRun.screenshot}
+                        alt="Demo QA capture"
+                        className="ws-release-image"
+                        style={{ maxWidth: 520 }}
+                      />
+                    )}
+                    {qaRun.liveQaPrompt && (
+                      <div>
+                        <div className="row" style={{ gap: 10, alignItems: "center", marginBottom: 8 }}>
+                          <strong>Live QA handoff</strong>
+                          <div className="spacer" />
+                          <CopyButton
+                            text={qaRun.liveQaPrompt}
+                            label="Copy live QA prompt"
+                            className="btn secondary small"
+                          />
+                        </div>
+                        <pre className="ws-dev-prompt">{qaRun.liveQaPrompt}</pre>
+                      </div>
+                    )}
+                  </>
+                )}
               </div>
             </section>
           )}

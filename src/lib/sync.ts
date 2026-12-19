@@ -135,6 +135,7 @@ export async function resetWorkspaceOutputs(companyId: string): Promise<void> {
   await db.workspaceOutputVersion.deleteMany({ where: { companyId } }).catch(() => null);
   await db.baselineDemo.deleteMany({ where: { companyId } }).catch(() => null);
   await db.featureDemo.deleteMany({ where: { companyId } }).catch(() => null);
+  await db.featureQaRun.deleteMany({ where: { companyId } }).catch(() => null);
   await db.featureChange.deleteMany({ where: { companyId } }).catch(() => null);
   await db.workspaceOutput.updateMany({
     where: { companyId },

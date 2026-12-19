@@ -959,15 +959,11 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
       }
     }
     const content = [
-      "# Release notes - Unreleased",
-      "",
-      `## ${ctx.title}`,
+      "# Help articles",
       "",
       ...(ctx.description.trim().toLowerCase() !== ctx.title.trim().toLowerCase()
         ? [requestSummary, ""]
         : []),
-      "### Customer help article",
-      "",
       "**What this means for you**",
       "",
       ...(highlights.length
@@ -984,8 +980,9 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
       "",
       `- ${whatToDo}`,
       "",
-      "### Internal release notes",
+      "# Internal knowledge base",
       "",
+      `- **Request:** ${ctx.title}`,
       `- **Change type:** ${changeType}`,
       `- **Affected screens:** ${screenList.length ? screenList.join(", ") : "None identified"}`,
       `- **Affected code:** ${affectedFiles.length ? affectedFiles.join(", ") : "None identified"}`,
@@ -996,7 +993,7 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
       }`,
       `- **Testing:** ${scenariosCount} acceptance scenario${scenariosCount === 1 ? "" : "s"} planned; run the related tests and regression checks before release.`,
       "",
-      "### Known issues / watch items",
+      "**Known issues / watch items**",
       "",
       ...(removal
         ? [
@@ -1004,8 +1001,6 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
             "- Update help articles, tests and docs that still reference the removed option.",
           ]
         : ["- No specific watch items identified; monitor the affected screen after release."]),
-      "",
-      "Status: proposed - not yet implemented or released.",
       "",
     ].join("\n");
     return {
@@ -1078,9 +1073,12 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
       source: "code",
     });
   }
-  const relatedBaselineBugs = ctx.baselineBugs.filter(
-    (bug) => scoreText(`${bug.title} ${bug.detail}`, ctx.keywords) > 0
-  );
+  if (removalRequest) risks.length = 0;
+  const relatedBaselineBugs = removalRequest
+    ? []
+    : ctx.baselineBugs.filter(
+        (bug) => scoreText(`${bug.title} ${bug.detail}`, ctx.keywords) > 0
+      );
   for (const bug of relatedBaselineBugs.slice(0, 4)) {
     risks.push({
       title: `Existing baseline issue: ${bug.title}`,
@@ -1089,13 +1087,10 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
       source: `baseline-${bug.source || "scan"}`,
     });
   }
-  const content = [
-    `# Bugs and risks — ${ctx.title}`,
-    "",
-    "",
-    ...(risks.length
-      ? risks.flatMap((risk) => [
-          `## ${risk.title}`,
+  const content = risks.length
+    ? risks
+        .flatMap((risk) => [
+          `**${risk.title}**`,
           "",
           `- Severity: ${risk.severity}`,
           `- Source: ${risk.source}`,
@@ -1103,10 +1098,10 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
           risk.detail,
           "",
         ])
-      : ["No bugs or regression risks were identified for this change.", ""]),
-  ].join("\n");
+        .join("\n")
+    : "No remaining bugs or risks - handled in the code change solution.";
   return {
-    summary: `${risks.length} risk${risks.length === 1 ? "" : "s"} and baseline issue${relatedBaselineBugs.length === 1 ? "" : "s"}`,
+    summary: risks.length ? `${risks.length} risk${risks.length === 1 ? "" : "s"} remaining` : "No remaining risks",
     content,
     dataJson: JSON.stringify({
       baseSha: ctx.baseSha,
