@@ -6,13 +6,20 @@ import { aiReady, pickModel, runAgentText } from "./ai/providers";
 import { notifyCompany } from "./notifications";
 
 /**
- * Workspace Sync: turn an existing repository into the starting outputs the
- * workspace keeps on the right-hand side — code, design, UMLs, user stories,
- * tests and release notes. Each step runs as a company-scoped queue job and
- * updates its progress row so the Workspace can show live progress bars.
+ * Workspace baseline Sync: turn an existing repository into the starting
+ * outputs the workspace keeps — code, design, UMLs, user stories, tests,
+ * release notes and bugs. One "Sync everything" job runs these in order against
+ * one pinned commit; each step updates its progress row so Settings can show
+ * live progress. Steps remain individually addressable for compatibility.
  */
 
 export const SYNC_STEPS = [
+  {
+    kind: "code",
+    label: "Sync code",
+    blurb: "Snapshot the repository tree, branch and commit.",
+    role: "ba" as const,
+  },
   {
     kind: "design",
     label: "Sync design",
@@ -84,6 +91,7 @@ export interface SyncOutputView {
  * or GitHub is disconnected, so a new repo must go through Sync again.
  */
 const SYNC_JOB_KINDS = [
+  "sync_all",
   "sync_code",
   "sync_design",
   "sync_uml",
@@ -94,6 +102,17 @@ const SYNC_JOB_KINDS = [
   "baseline",
   "design_refresh",
 ];
+
+/** Human activity copy shown while a baseline step is running. */
+export const SYNC_ACTIVITY: Record<SyncKind, string> = {
+  code: "Reading repository tree and README",
+  design: "Syncing design — capturing live screens",
+  uml: "Creating UMLs — drawing system diagrams",
+  stories: "Writing user stories",
+  tests: "Writing tests",
+  release: "Writing release notes",
+  bugs: "Scanning for bugs",
+};
 
 /**
  * Cancel queued/running repo-derived jobs for a workspace and clear every
@@ -282,7 +301,56 @@ export async function syncBlockMessage(companyId: string): Promise<string | null
   return "Complete Sync in the Workspace before filing requests or running agents.";
 }
 
-/** Queue one manual sync step. A completed step can be re-run (Resync). */
+/**
+ * Queue the one baseline action: read the repo at one commit and create/refresh
+ * code, design, UMLs, stories, tests, release notes, then scan for bugs last.
+ * Queued rows are cleared immediately so the progress UI starts from zero while
+ * previous snapshots stay in History.
+ */
+export async function enqueueWorkspaceSync(
+  companyId: string
+): Promise<{ error?: string }> {
+  const company = await db.company.findUnique({
+    where: { id: companyId },
+    select: { githubConnected: true, githubDefaultRepo: true, githubAccessToken: true },
+  });
+  if (!company?.githubConnected || !company.githubDefaultRepo || !company.githubAccessToken) {
+    return { error: "Connect GitHub and choose a repository first." };
+  }
+  const active = await db.job
+    .findFirst({
+      where: {
+        companyId,
+        kind: { in: SYNC_JOB_KINDS },
+        status: { in: ["queued", "running"] },
+      },
+      select: { id: true },
+    })
+    .catch(() => null);
+  if (active) return { error: "A sync is already running." };
+
+  await db.workspaceOutput.updateMany({
+    where: { companyId, kind: { in: [...SYNC_KINDS] } },
+    data: {
+      status: "queued",
+      progress: 0,
+      summary: "",
+      content: "",
+      dataJson: "",
+      sourceSha: "",
+      changeLabel: "",
+      error: null,
+      model: null,
+      startedAt: null,
+      finishedAt: null,
+    },
+  });
+  const { enqueueCompanyJob } = await import("./queue");
+  await enqueueCompanyJob("sync_all", companyId);
+  return {};
+}
+
+/** Queue one manual sync step (legacy endpoint). A completed step can be re-run. */
 export async function enqueueSyncStep(
   companyId: string,
   kind: SyncKind
@@ -2050,6 +2118,7 @@ function fallbackOutput(kind: SyncKind, snapshot: RepoSnapshot): string {
 }
 
 const OUTPUT_PROMPTS: Record<SyncKind, string> = {
+  code: `Snapshot the repository tree.`,
   design: `Write a concise Markdown design baseline: screens and routes, reusable components, layout and spacing rules, typography and colour conventions, and interaction/accessibility rules. Use only what the file list and README support.`,
   uml: `Write a concise Markdown document with 2-3 Mermaid diagrams describing this system: a context/component flow, a data model where entities are detectable, and one key sequence. Keep the Mermaid syntax valid and the whole answer under 900 words.`,
   stories: `Write 6-10 baseline user stories for the capabilities this repository already has. Format each as a heading, "As a ... I want ... so that ...", then 2-4 testable Given/When/Then acceptance criteria. Use only capabilities supported by the file list and README.`,
@@ -2059,80 +2128,149 @@ const OUTPUT_PROMPTS: Record<SyncKind, string> = {
 };
 
 /**
- * Code sync lives in Settings (attached to the GitHub repo connection) rather
- * than as a Workspace tile. It snapshots the repo tree, branch and commit.
+ * Snapshot the repo tree, branch and commit. Part of the unified baseline Sync,
+ * and still callable on its own. A supplied snapshot pins the code step to the
+ * exact commit the rest of the run will read.
  */
-export async function runCodeSync(companyId: string): Promise<{
+export async function runCodeSync(
+  companyId: string,
+  snapshotOverride?: RepoSnapshot,
+  options?: { silent?: boolean }
+): Promise<{
   summary: string;
   sha: string;
   files: number;
 }> {
-  const { snapshot } = await readRepoSnapshot(companyId);
-  if (!snapshot.repo) {
-    throw new Error("Connect GitHub and choose a repository in Settings first.");
-  }
-  const summary = `${snapshot.repo} · ${snapshot.paths.length} files`;
-  const content = [
-    `# Code snapshot - ${snapshot.repo}`,
-    "",
-    `Branch: \`${snapshot.branch}\` · commit: \`${snapshot.sha || "unknown"}\` · ${snapshot.paths.length} files.`,
-    "",
-  ].join("\n");
-  const dataJson = JSON.stringify({
-    repo: snapshot.repo,
-    branch: snapshot.branch,
-    sha: snapshot.sha,
-    fileCount: snapshot.paths.length,
-    paths: snapshot.paths,
-  });
-  const now = new Date();
-  await db.workspaceOutput.upsert({
-    where: { companyId_kind: { companyId, kind: "code" } },
-    create: {
-      companyId,
-      kind: "code",
-      status: "done",
-      progress: 100,
-      summary,
-      content,
-      dataJson,
-      sourceSha: snapshot.sha,
-      changeLabel: "synced",
-      model: "scan",
-      startedAt: now,
-      finishedAt: now,
-    },
-    update: {
-      status: "done",
-      progress: 100,
-      summary,
-      content,
-      dataJson,
-      sourceSha: snapshot.sha,
-      changeLabel: "synced",
-      model: "scan",
-      error: null,
-      startedAt: now,
-      finishedAt: now,
-    },
-  });
-  await db.workspaceOutputVersion
-    .create({
+  await ensureWorkspaceOutputs(companyId);
+  const startedAt = new Date();
+  let snapshot = snapshotOverride;
+  try {
+    if (!snapshot) snapshot = (await readRepoSnapshot(companyId)).snapshot;
+    if (!snapshot.repo || !snapshot.token) {
+      throw new Error("Connect GitHub and choose a repository in Settings first.");
+    }
+    await db.workspaceOutput.update({
+      where: { companyId_kind: { companyId, kind: "code" } },
       data: {
+        status: "running",
+        progress: 35,
+        summary: SYNC_ACTIVITY.code,
+        error: null,
+        startedAt,
+        finishedAt: null,
+      },
+    });
+    const summary = `${snapshot.repo} · ${snapshot.paths.length} files`;
+    const content = [
+      `# Code snapshot - ${snapshot.repo}`,
+      "",
+      `Branch: \`${snapshot.branch}\` · commit: \`${snapshot.sha || "unknown"}\` · ${snapshot.paths.length} files.`,
+      "",
+    ].join("\n");
+    const dataJson = JSON.stringify({
+      repo: snapshot.repo,
+      branch: snapshot.branch,
+      sha: snapshot.sha,
+      fileCount: snapshot.paths.length,
+      paths: snapshot.paths,
+    });
+    const now = new Date();
+    await db.workspaceOutput.upsert({
+      where: { companyId_kind: { companyId, kind: "code" } },
+      create: {
         companyId,
         kind: "code",
+        status: "done",
+        progress: 100,
         summary,
         content,
         dataJson,
-        changeLabel: "synced",
         sourceSha: snapshot.sha,
+        changeLabel: "synced",
+        model: "scan",
+        startedAt,
+        finishedAt: now,
       },
-    })
-    .catch(() => null);
-  return { summary, sha: snapshot.sha, files: snapshot.paths.length };
+      update: {
+        status: "done",
+        progress: 100,
+        summary,
+        content,
+        dataJson,
+        sourceSha: snapshot.sha,
+        changeLabel: "synced",
+        model: "scan",
+        error: null,
+        startedAt,
+        finishedAt: now,
+      },
+    });
+    await db.workspaceOutputVersion
+      .create({
+        data: {
+          companyId,
+          kind: "code",
+          summary,
+          content,
+          dataJson,
+          changeLabel: "synced",
+          sourceSha: snapshot.sha,
+        },
+      })
+      .catch(() => null);
+    if (!options?.silent) {
+      await notifyCompany({
+        companyId,
+        kind: "sync",
+        title: "Code snapshot completed",
+        body: `${summary} at ${(snapshot.sha || "latest").slice(0, 7)}.`,
+        href: "/workspace/outputs/code",
+      });
+    }
+    return { summary, sha: snapshot.sha, files: snapshot.paths.length };
+  } catch (err) {
+    const message = (err as Error).message.slice(0, 400);
+    await db.workspaceOutput
+      .update({
+        where: { companyId_kind: { companyId, kind: "code" } },
+        data: {
+          status: "error",
+          progress: 0,
+          summary: "",
+          error: message,
+          finishedAt: new Date(),
+        },
+      })
+      .catch(() => null);
+    if (!options?.silent) {
+      await notifyCompany({
+        companyId,
+        kind: "sync",
+        title: "Code sync failed",
+        body: message,
+        href: "/settings#sync",
+      }).catch(() => null);
+    }
+    throw err;
+  }
 }
 
-export async function runSyncJob(companyId: string, kind: SyncKind): Promise<string> {
+/**
+ * Run one baseline step. With `options.snapshot`, the step reads exactly the
+ * pinned commit from the unified baseline run; notifications can be silenced so
+ * the unified run raises one completion/failure alert.
+ */
+export async function runSyncJob(
+  companyId: string,
+  kind: SyncKind,
+  options?: { snapshot?: RepoSnapshot; silent?: boolean }
+): Promise<string> {
+  if (kind === "code") {
+    const done = await runCodeSync(companyId, options?.snapshot, {
+      silent: options?.silent,
+    });
+    return JSON.stringify(done);
+  }
   await ensureWorkspaceOutputs(companyId);
   const meta = stepMeta(kind);
   const update = async (data: Record<string, unknown>) => {
@@ -2142,9 +2280,16 @@ export async function runSyncJob(companyId: string, kind: SyncKind): Promise<str
     });
   };
 
-  await update({ status: "running", progress: 10, error: null, startedAt: new Date() });
+  await update({
+    status: "running",
+    progress: 10,
+    summary: SYNC_ACTIVITY[kind],
+    error: null,
+    startedAt: new Date(),
+    finishedAt: null,
+  });
   try {
-    const { snapshot } = await readRepoSnapshot(companyId);
+    const snapshot = options?.snapshot ?? (await readRepoSnapshot(companyId)).snapshot;
     await update({ progress: 25 });
     if (!snapshot.repo) throw new Error("No repository is connected to this workspace.");
 
@@ -2358,29 +2503,135 @@ export async function runSyncJob(companyId: string, kind: SyncKind): Promise<str
         },
       })
       .catch(() => null);
-    await notifyCompany({
-      companyId,
-      kind: "sync",
-      title: `${meta.label} completed`,
-      body: `${meta.label} is ready — open the output in your Workspace.`,
-      href: `/workspace/outputs/${kind}`,
-    });
+    if (!options?.silent) {
+      await notifyCompany({
+        companyId,
+        kind: "sync",
+        title: `${meta.label} completed`,
+        body: `${meta.label} is ready — open the output in your Workspace.`,
+        href: `/workspace/outputs/${kind}`,
+      });
+    }
     return JSON.stringify({ kind, model, characters: content.length });
   } catch (err) {
     const message = (err as Error).message.slice(0, 400);
     await update({
       status: "error",
       progress: 0,
+      summary: "",
       error: message,
       finishedAt: new Date(),
     });
+    if (!options?.silent) {
+      await notifyCompany({
+        companyId,
+        kind: "sync",
+        title: `${meta.label} failed`,
+        body: message,
+        href: "/settings#sync",
+      }).catch(() => null);
+    }
+    throw err;
+  }
+}
+
+/**
+ * The single "Sync everything" baseline run. Reads the repository once so every
+ * output is pinned to the same commit, then runs code, design, UMLs, stories,
+ * tests, release notes and finally the bug scan. One completion notification
+ * and one failure notification cover the whole run.
+ */
+export async function runWorkspaceSync(companyId: string): Promise<string> {
+  await ensureWorkspaceOutputs(companyId);
+  const order = [...SYNC_KINDS];
+  await db.workspaceOutput.updateMany({
+    where: { companyId, kind: { in: order } },
+    data: {
+      status: "queued",
+      progress: 0,
+      summary: "",
+      content: "",
+      dataJson: "",
+      sourceSha: "",
+      changeLabel: "",
+      error: null,
+      model: null,
+      startedAt: null,
+      finishedAt: null,
+    },
+  });
+
+  let snapshot: RepoSnapshot;
+  try {
+    snapshot = (await readRepoSnapshot(companyId)).snapshot;
+    if (!snapshot.repo || !snapshot.token) {
+      throw new Error("Connect GitHub and choose a repository in Settings first.");
+    }
+  } catch (err) {
+    const message = (err as Error).message.slice(0, 400);
+    await db.workspaceOutput
+      .update({
+        where: { companyId_kind: { companyId, kind: "code" } },
+        data: { status: "error", progress: 0, summary: "", error: message, finishedAt: new Date() },
+      })
+      .catch(() => null);
+    await db.workspaceOutput
+      .updateMany({
+        where: { companyId, kind: { in: order.filter((kind) => kind !== "code") } },
+        data: { status: "idle", progress: 0, summary: "", error: null },
+      })
+      .catch(() => null);
     await notifyCompany({
       companyId,
       kind: "sync",
-      title: `${meta.label} failed`,
+      title: "Baseline Sync failed",
       body: message,
-      href: "/dashboard",
-    });
+      href: "/settings#sync",
+    }).catch(() => null);
     throw err;
   }
+
+  let current: SyncKind = "code";
+  try {
+    for (const kind of order) {
+      current = kind;
+      if (kind === "code") {
+        await runCodeSync(companyId, snapshot, { silent: true });
+      } else {
+        await runSyncJob(companyId, kind, { snapshot, silent: true });
+      }
+    }
+  } catch (err) {
+    // The failing step stored its own error at sourceSha + error. Everything
+    // after it is still queued; return those rows to idle so a later run starts
+    // cleanly, and keep already-completed steps valid.
+    const index = order.indexOf(current);
+    const remaining = order.slice(index + 1);
+    if (remaining.length > 0) {
+      await db.workspaceOutput
+        .updateMany({
+          where: { companyId, kind: { in: remaining }, status: "queued" },
+          data: { status: "idle", progress: 0, summary: "", error: null, startedAt: null },
+        })
+        .catch(() => null);
+    }
+    const message = (err as Error).message.slice(0, 400);
+    await notifyCompany({
+      companyId,
+      kind: "sync",
+      title: "Baseline Sync failed",
+      body: `${stepMeta(current).label.replace(/^Sync /, "")}: ${message}`,
+      href: "/settings#sync",
+    }).catch(() => null);
+    throw err;
+  }
+
+  await notifyCompany({
+    companyId,
+    kind: "sync",
+    title: "Baseline Sync complete",
+    body: `${order.length} baseline outputs ready at ${(snapshot.sha || "latest").slice(0, 7)} — code, design, UMLs, user stories, tests, release notes and bugs.`,
+    href: "/settings#sync",
+  }).catch(() => null);
+  return JSON.stringify({ outputs: order.length, sha: snapshot.sha });
 }

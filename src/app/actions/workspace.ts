@@ -78,7 +78,7 @@ export async function chooseWorkspaceRepo(formData: FormData): Promise<void> {
   revalidatePath("/dashboard");
 }
 
-/** Manually trigger one Sync step from the Workspace. */
+/** Manually trigger one Sync step (legacy endpoint, no longer in the main UI). */
 export async function startSyncStep(formData: FormData): Promise<void> {
   const user = await requireUser();
   if (!can.runPipeline(user.role)) redirect("/dashboard");

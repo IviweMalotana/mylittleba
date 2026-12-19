@@ -14,6 +14,7 @@ import {
   stageLabel,
 } from "@/lib/methodology/catalog";
 import { computeCompliance } from "@/lib/methodology/compliance";
+import { WorkspaceSidebar } from "@/components/WorkspaceSidebar";
 import { BrdApproval } from "@/components/BrdApproval";
 import { DiscoveryPanel } from "@/components/DiscoveryPanel";
 import { DesignPrototype } from "@/components/DesignPrototype";
@@ -432,9 +433,10 @@ export default async function RequestDetail(
   }
 
   return (
-    <div>
+    <div className="ws-chat">
+      <WorkspaceSidebar activeId={request.id} />
+      <main className="ws-chat-main">
       <div className="row" style={{ marginBottom: 8 }}>
-        <Link href="/requests" className="small muted">← Requests</Link>
         <div className="spacer" />
         <a
           href={`/api/requests/${request.id}/handover`}
@@ -444,7 +446,7 @@ export default async function RequestDetail(
         </a>
       </div>
       <div className="row">
-        <h2 style={{ margin: 0 }}>{request.title}</h2>
+        <h1 className="ws-chat-title">{request.title}</h1>
         <div className="spacer" />
         <span className={`badge ${request.type.toLowerCase()}`}>{request.type}</span>
         <span className="badge status">{statusLabel(request.status)}</span>
@@ -456,6 +458,60 @@ export default async function RequestDetail(
           <> · repo <span className="mono">{request.repoFullName}</span></>
         ) : null}
       </p>
+
+      {/* Feature changes: versioned affected deltas against the baseline Sync */}
+      <div className="card">
+        <div className="row">
+          <h3 style={{ margin: 0 }}>Affected changes</h3>
+          <div className="spacer" />
+          {can.runPipeline(user.role) && (
+            <form action={regenerateFeatureChanges}>
+              <input type="hidden" name="requestId" value={request.id} />
+              <button className="btn secondary small" type="submit">
+                Regenerate
+              </button>
+            </form>
+          )}
+        </div>
+        <p className="small muted" style={{ marginTop: 4 }}>
+          Design, code, UMLs, stories, tests, release notes, bugs and a clickable
+          demo this request changes against the baseline snapshot. Nothing is
+          written to the repository.
+        </p>
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))",
+            gap: 10,
+          }}
+        >
+          {FEATURE_CHANGE_KINDS.map((kind) => {
+            const change = featureChangeByKind.get(kind);
+            return (
+              <Link
+                key={kind}
+                href={`/requests/${request.id}/changes/${kind}`}
+                className="panel"
+                style={{
+                  padding: 12,
+                  textDecoration: "none",
+                  color: "inherit",
+                  display: "block",
+                }}
+              >
+                <strong style={{ fontSize: 13 }}>{featureChangeKindLabel(kind)}</strong>
+                <div className="small muted" style={{ marginTop: 4 }}>
+                  {change?.summary || "Not generated yet"}
+                </div>
+                <div className="small muted" style={{ marginTop: 4 }}>
+                  {change ? `v${change.version}` : "Open"}
+                </div>
+              </Link>
+            );
+          })}
+        </div>
+      </div>
+
 
       {/* Live-refresh while the background worker advances the pipeline */}
       {isActive(request.status) || request.validationRuns.some((run) => run.status === "queued" || run.status === "running") ? (
@@ -640,59 +696,6 @@ export default async function RequestDetail(
             <strong>per-branch preview URL</strong> in <a href="/settings">Settings</a>.
           </p>
         )}
-      </div>
-
-      {/* Feature changes: versioned affected deltas against the baseline Sync */}
-      <div className="card">
-        <div className="row">
-          <h3 style={{ margin: 0 }}>Feature changes</h3>
-          <div className="spacer" />
-          {can.runPipeline(user.role) && (
-            <form action={regenerateFeatureChanges}>
-              <input type="hidden" name="requestId" value={request.id} />
-              <button className="btn secondary small" type="submit">
-                Regenerate
-              </button>
-            </form>
-          )}
-        </div>
-        <p className="small muted" style={{ marginTop: 4 }}>
-          What this request changes across the baseline snapshot — code, design,
-          design system and a clickable feature demo. Nothing is written to the
-          repository.
-        </p>
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))",
-            gap: 10,
-          }}
-        >
-          {FEATURE_CHANGE_KINDS.map((kind) => {
-            const change = featureChangeByKind.get(kind);
-            return (
-              <Link
-                key={kind}
-                href={`/requests/${request.id}/changes/${kind}`}
-                className="panel"
-                style={{
-                  padding: 12,
-                  textDecoration: "none",
-                  color: "inherit",
-                  display: "block",
-                }}
-              >
-                <strong style={{ fontSize: 13 }}>{featureChangeKindLabel(kind)}</strong>
-                <div className="small muted" style={{ marginTop: 4 }}>
-                  {change?.summary || "Not generated yet"}
-                </div>
-                <div className="small muted" style={{ marginTop: 4 }}>
-                  {change ? `v${change.version}` : "Open"}
-                </div>
-              </Link>
-            );
-          })}
-        </div>
       </div>
 
       {/* Jira link for this request */}
@@ -2133,6 +2136,7 @@ export default async function RequestDetail(
           </tbody>
         </table>
       </div>
+      </main>
     </div>
   );
 }

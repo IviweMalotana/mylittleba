@@ -7,8 +7,34 @@ import { disconnectGithub, unsyncGithubWorkspace } from "@/app/actions/company";
 import { connectFigma, disconnectFigma } from "@/app/actions/figma";
 import { chooseWorkspaceRepo } from "@/app/actions/workspace";
 import { listUserRepos } from "@/lib/github";
+import {
+  SYNC_ACTIVITY,
+  listWorkspaceOutputs,
+  overallProgress,
+} from "@/lib/sync";
+import { AutoRefresh } from "@/components/AutoRefresh";
 
 export const dynamic = "force-dynamic";
+
+const OUTPUT_LABELS: Record<string, string> = {
+  code: "Code snapshot",
+  design: "Design",
+  uml: "UMLs",
+  stories: "User stories",
+  tests: "Tests",
+  release: "Release notes",
+  bugs: "Bugs",
+};
+
+const OUTPUT_VIEW_LABELS: Record<string, string> = {
+  code: "View code",
+  design: "View design",
+  uml: "View UMLs",
+  stories: "View user stories",
+  tests: "View tests",
+  release: "View release notes",
+  bugs: "View bugs",
+};
 
 const GITHUB_ERRORS: Record<string, string> = {
   github_not_configured:
@@ -40,22 +66,25 @@ export default async function SettingsPage(
 ) {
   const searchParams = await props.searchParams;
   const user = await requireUser();
-  const manage = can.manageCompany(user.role);
 
   const company = await db.company.findUnique({
     where: { id: user.companyId },
   });
 
-  const [jira, figma, codeOutput] = await Promise.all([
+  const [jira, figma] = await Promise.all([
     db.jiraConnection.findUnique({ where: { companyId: user.companyId } }),
     db.figmaConnection.findUnique({ where: { companyId: user.companyId } }),
-    db.workspaceOutput
-      .findUnique({
-        where: { companyId_kind: { companyId: user.companyId, kind: "code" } },
-        select: { status: true, summary: true, updatedAt: true, error: true },
-      })
-      .catch(() => null),
   ]);
+  const outputs = await listWorkspaceOutputs(user.companyId);
+  const syncRunning = outputs.some(
+    (output) => output.status === "queued" || output.status === "running"
+  );
+  const activeStep = outputs.find((output) => output.status === "running") ?? null;
+  const anyDone = outputs.some((output) => output.isDone || output.everDone);
+  const allDone = outputs.every((output) => output.isDone || output.everDone);
+  const failedStep = [...outputs].reverse().find((output) => output.status === "error") ?? null;
+  const syncPercent = overallProgress(outputs);
+  const manage = can.manageCompany(user.role);
 
   const connected = Boolean(company?.githubConnected);
   const { isWorkspaceSynced } = await import("@/lib/sync");
@@ -78,7 +107,7 @@ export default async function SettingsPage(
   const codeParam = typeof searchParams?.code === "string" ? searchParams.code : null;
   const codeMessage =
     codeParam === "synced"
-      ? "Code sync complete."
+      ? "Code snapshot complete."
       : codeParam === "unsynced"
         ? "Workspace unsynced. Sync outputs, output history, feature demos, preview setup and queued Sync jobs were cleared."
         : codeParam === "disconnected"
@@ -86,10 +115,13 @@ export default async function SettingsPage(
           : codeParam === "unsync-first"
             ? "Unsync the workspace before disconnecting GitHub."
             : codeParam === "error"
-              ? "Code sync failed. Check the GitHub connection and repository."
+              ? "Sync failed. Check the GitHub connection and repository."
               : codeParam === "forbidden"
-                ? "Only owners and admins can sync code."
+                ? "Only owners and admins can sync."
                 : null;
+  const syncParam = typeof searchParams?.sync === "string" ? searchParams.sync : null;
+  const syncErrorMessage =
+    syncParam && syncParam !== "forbidden" ? syncParam : null;
   const connectedParam =
     typeof searchParams?.connected === "string" ? searchParams.connected : null;
   const errorKey =
@@ -103,6 +135,7 @@ export default async function SettingsPage(
 
   return (
     <div className="page settings-page">
+      {syncRunning && <AutoRefresh />}
       <header className="page-head">
         <div>
           <Link
@@ -252,42 +285,16 @@ export default async function SettingsPage(
               {manage && connected && (
                 <>
                 <div className="row" style={{ gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-                  <span className="small muted">
-                    Code:{" "}
-                    {codeOutput?.status === "done" && codeOutput.updatedAt
-                      ? `Last synced ${codeOutput.updatedAt.toLocaleString("en-GB", {
-                          day: "numeric",
-                          month: "short",
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })} · ${codeOutput.summary}`
-                      : codeOutput?.status === "error"
-                        ? `Failed${codeOutput.error ? `: ${codeOutput.error}` : ""}`
-                        : "Not synced yet"}
-                  </span>
-                  <form action="/api/workspace/code-sync" method="post">
-                    <input type="hidden" name="next" value="/settings" />
+                  <form action={unsyncGithubWorkspace}>
                     <button
                       className="btn secondary small"
                       type="submit"
-                      disabled={!company?.githubDefaultRepo}
-                      title="Read the connected repository and save its code snapshot"
+                      disabled={!workspaceSynced}
+                      title="Wipe Sync outputs, history, feature demos, preview setup and queued Sync jobs"
                     >
-                      {codeOutput?.status === "done" ? "Resync code" : "Sync code"}
+                      Unsync workspace
                     </button>
                   </form>
-                  {manage && (
-                    <form action={unsyncGithubWorkspace}>
-                      <button
-                        className="btn secondary small"
-                        type="submit"
-                        disabled={!workspaceSynced}
-                        title="Wipe Sync outputs, history, feature demos, preview setup and queued Sync jobs"
-                      >
-                        Unsync workspace
-                      </button>
-                    </form>
-                  )}
                 </div>
                 {workspaceSynced && (
                   <p className="small muted" style={{ margin: 0 }}>
@@ -316,6 +323,172 @@ export default async function SettingsPage(
                 </span>
               )}
             </div>
+          )}
+        </div>
+      </section>
+
+      <section className="panel" id="sync">
+        <div className="panel-head">
+          <h2>Sync</h2>
+          <span className={`badge ${allDone ? "ok" : ""}`}>
+            {syncRunning
+              ? activeStep
+                ? SYNC_ACTIVITY[activeStep.kind as keyof typeof SYNC_ACTIVITY]
+                : "Starting..."
+              : allDone
+                ? "Synced"
+                : anyDone
+                  ? "Partial"
+                  : "Not synced"}
+          </span>
+        </div>
+        <div className="panel-body stack">
+          {!connected ? (
+            <p className="muted small" style={{ margin: 0 }}>
+              Connect GitHub and choose one repository. Sync reads that repository
+              at a single commit and creates its code, design, UMLs, user stories,
+              tests and release notes, then scans for bugs last.
+            </p>
+          ) : !company?.githubDefaultRepo ? (
+            <p className="muted small" style={{ margin: 0 }}>
+              Choose the repository above to enable Sync.
+            </p>
+          ) : (
+            <>
+              {syncErrorMessage && (
+                <div className="error" style={{ margin: 0 }}>
+                  {syncErrorMessage}
+                </div>
+              )}
+              {failedStep && !syncRunning && (
+                <p className="small error-text" style={{ margin: 0 }}>
+                  {OUTPUT_LABELS[failedStep.kind] ?? failedStep.kind} failed
+                  {failedStep.error ? `: ${failedStep.error}` : "."} Run Sync
+                  everything again to retry.
+                </p>
+              )}
+              <div className="row" style={{ gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+                <form action="/api/workspace/sync" method="post">
+                  <input type="hidden" name="mode" value="all" />
+                  <input type="hidden" name="next" value="/settings#sync" />
+                  <button
+                    className="btn small"
+                    type="submit"
+                    disabled={!company?.githubDefaultRepo || syncRunning || !manage}
+                    title="Read the connected repository at one commit and create code, design, UMLs, stories, tests, release notes and bugs"
+                  >
+                    {syncRunning
+                      ? "Syncing..."
+                      : anyDone
+                        ? "Sync everything again"
+                        : "Sync everything"}
+                  </button>
+                </form>
+                <span className="small muted">
+                  One commit · code → design → UMLs → stories → tests → release → bugs
+                </span>
+              </div>
+              <div>
+                <div className="row" style={{ gap: 10, alignItems: "center", marginBottom: 8 }}>
+                  <strong style={{ fontSize: 13, fontWeight: 600 }}>
+                    {syncRunning
+                      ? activeStep
+                        ? SYNC_ACTIVITY[activeStep.kind as keyof typeof SYNC_ACTIVITY]
+                        : SYNC_ACTIVITY.code
+                      : allDone
+                        ? `Baseline ready${outputs[0]?.sourceSha ? ` at ${outputs[0].sourceSha.slice(0, 7)}` : ""}`
+                        : anyDone
+                          ? "Sync again to refresh everything at one commit"
+                          : "Sync the whole product baseline"}
+                  </strong>
+                  <div className="spacer" />
+                  <span className="small muted">{syncPercent}%</span>
+                </div>
+                <div
+                  role="progressbar"
+                  aria-valuenow={syncPercent}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  style={{ height: 5, width: "100%", background: "#ececec", overflow: "hidden" }}
+                >
+                  <div
+                    style={{
+                      height: "100%",
+                      width: `${syncPercent}%`,
+                      background: syncPercent >= 100 ? "#111" : "#555",
+                      transition: "width .4s ease",
+                    }}
+                  />
+                </div>
+              </div>
+
+              <ul className="knowledge-list" style={{ margin: 0 }}>
+                {outputs.map((output) => {
+                  const viewable = output.isDone || output.everDone;
+                  const label = OUTPUT_LABELS[output.kind] ?? output.label;
+                  return (
+                    <li key={output.kind}>
+                      <div
+                        style={{
+                          display: "flex",
+                          gap: 12,
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          flexWrap: "wrap",
+                        }}
+                      >
+                        <div style={{ flex: 1, minWidth: 190 }}>
+                          <div className="row" style={{ gap: 10, alignItems: "baseline", flexWrap: "wrap" }}>
+                            <strong style={{ fontWeight: 500 }}>{label}</strong>
+                            <span className="small muted">
+                              {output.status === "running"
+                                ? SYNC_ACTIVITY[output.kind]
+                                : output.status === "queued"
+                                  ? "Waiting"
+                                  : output.isDone && output.updatedAt
+                                    ? `Synced ${new Date(output.updatedAt).toLocaleString("en-GB", {
+                                        day: "numeric",
+                                        month: "short",
+                                        hour: "2-digit",
+                                        minute: "2-digit",
+                                      })}`
+                                    : output.everDone
+                                      ? "Synced earlier"
+                                      : output.status === "error"
+                                        ? "Failed"
+                                        : "Not synced yet"}
+                            </span>
+                          </div>
+                          {output.error && (
+                            <p className="small error-text" style={{ margin: "4px 0 0" }}>
+                              {output.error}
+                            </p>
+                          )}
+                        </div>
+                        <div className="row" style={{ gap: 6, flex: "0 0 auto", alignItems: "center" }}>
+                          <Link
+                            href={`/workspace/outputs/${output.kind}`}
+                            className="btn secondary small"
+                            aria-disabled={!viewable}
+                            style={viewable ? undefined : { opacity: 0.45, pointerEvents: "none" }}
+                            title={output.blurb}
+                          >
+                            {OUTPUT_VIEW_LABELS[output.kind] ?? `View ${label}`}
+                          </Link>
+                          <Link
+                            href={`/workspace/outputs/${output.kind}/history`}
+                            className="btn secondary small"
+                            title={`${label} history`}
+                          >
+                            History
+                          </Link>
+                        </div>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
           )}
         </div>
       </section>

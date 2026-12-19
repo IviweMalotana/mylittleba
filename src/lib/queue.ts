@@ -35,6 +35,7 @@ export type JobKind =
   | "design_refresh"
   | "validate"
   | "prompt"
+  | "sync_all"
   | "sync_code"
   | "sync_design"
   | "sync_uml"
@@ -201,10 +202,12 @@ async function loop(): Promise<void> {
           else if (job.kind === "validate") result = await runValidationRun(job.payload ?? "");
           else if (job.kind === "prompt") result = await runPromptRun(job.payload ?? "");
           else if (job.kind.startsWith("sync_")) {
-            const { isSyncKind, runSyncJob, runCodeSync } = await import("./sync");
+            const { isSyncKind, runSyncJob, runCodeSync, runWorkspaceSync } = await import("./sync");
             const kind = job.kind.slice(5);
             if (!job.companyId) throw new Error(`${job.kind} job has no companyId`);
-            if (kind === "code") {
+            if (kind === "all") {
+              result = await runWorkspaceSync(job.companyId);
+            } else if (kind === "code") {
               const done = await runCodeSync(job.companyId);
               result = JSON.stringify(done);
             } else if (isSyncKind(kind)) {
