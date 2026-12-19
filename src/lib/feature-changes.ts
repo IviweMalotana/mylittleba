@@ -56,6 +56,7 @@ const STOP_WORDS = new Set([
   "then", "there", "these", "they", "this", "those", "through", "under", "until", "very",
   "want", "when", "where", "which", "while", "will", "with", "would", "your", "user", "users",
   "feature", "request", "system", "page", "able", "using", "used", "make", "made", "like",
+  "option", "options",
 ]);
 
 export function extractKeywords(text: string): string[] {
@@ -820,20 +821,24 @@ async function buildBundleContext(companyId: string, requestId: string): Promise
     ...request.stories.map((story) => `${story.title} ${story.iWant} ${story.acceptance}`),
   ].join(" ");
   const baseKeywords = extractKeywords(keywordSource);
-  const lowerSource = keywordSource.toLowerCase();
+  const scopeSource = `${request.title} ${request.description}`;
+  const scopeLower = scopeSource.toLowerCase();
+  const scopeBase = extractKeywords(scopeSource);
   const aliases: string[] = [];
-  if (/\bsign[\s-]*in\b|\bsignin\b|\blogin\b|\bauth\b/.test(lowerSource)) {
-    aliases.push("login", "auth", "signin", "session");
+  if (/\bsign[\s-]*in\b|\bsignin\b|\blogin\b|\bauth\b/.test(scopeLower)) {
+    aliases.push("login", "auth", "signin");
   }
-  if (/\bdemo\b/.test(lowerSource)) aliases.push("demo", "seed");
-  if (/\bowner\b/.test(lowerSource)) aliases.push("owner", "role", "admin");
-  if (/\bremove\b|\bhide\b|\bdon'?t want\b/.test(lowerSource)) {
-    aliases.push("remove", "hidden", "disable");
-  }
+  if (/\bdemo\b/.test(scopeLower)) aliases.push("demo", "seed");
+  if (/\bowner\b/.test(scopeLower)) aliases.push("owner", "role", "admin");
   const keywords = Array.from(new Set([...baseKeywords, ...aliases]));
+  const fileKeywords = Array.from(new Set([...scopeBase, ...aliases]));
 
   const planSteps = parseJson<string[]>(request.plan?.steps, []);
   const planFiles = parseJson<string[]>(request.plan?.files, []);
+  const changeCopy = truncate(
+    request.description.trim() || request.title,
+    200
+  );
 
   const fileMap = new Map<string, { path: string; action: "update" | "new"; change: string }>();
   const pathSet = new Set(baselinePaths);
@@ -845,18 +850,20 @@ async function buildBundleContext(companyId: string, requestId: string): Promise
     if (typeof raw !== "string" || !raw.trim()) continue;
     const path = raw.trim().replace(/^\.\//, "").replace(/^\/+/, "");
     if (!looksLikePath(path) || path.length > 180) continue;
+    if (scoreText(path, fileKeywords) === 0 && pathSet.size > 0) continue;
     fileMap.set(path, {
       path,
       action: pathSet.has(path) ? "update" : "new",
       change: truncate(
-        planSteps.find((step) => scoreText(step, keywords) > 0) || `Implement: ${request.title}`,
+        planSteps.find((step) => scoreText(`${step} ${path}`, fileKeywords) > 0) ||
+          changeCopy,
         220
       ),
     });
   }
   const matchedPaths = baselinePaths
     .filter((path) => !/\.(png|jpe?g|gif|webp|svg|mp4|mov|webm|pdf|zip|ico|woff2?|ttf)$/i.test(path))
-    .map((path) => ({ path, score: scoreText(path, keywords) }))
+    .map((path) => ({ path, score: scoreText(path, fileKeywords) }))
     .filter((item) => item.score > 0)
     .sort((a, b) => b.score - a.score)
     .slice(0, 10);
@@ -865,11 +872,7 @@ async function buildBundleContext(companyId: string, requestId: string): Promise
     fileMap.set(item.path, {
       path: item.path,
       action: "update",
-      change: truncate(
-        planSteps.find((step) => scoreText(`${step} ${item.path}`, keywords) > 0) ||
-          `Update to support: ${request.title}`,
-        220
-      ),
+      change: changeCopy,
     });
   }
   const affectedFiles = Array.from(fileMap.values()).slice(0, 14);
