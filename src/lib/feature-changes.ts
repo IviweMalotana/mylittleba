@@ -979,8 +979,9 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
       "",
       `## ${ctx.title}`,
       "",
-      requestSummary,
-      "",
+      ...(ctx.description.trim().toLowerCase() !== ctx.title.trim().toLowerCase()
+        ? [requestSummary, ""]
+        : []),
       "### Customer help article",
       "",
       "**What this means for you**",
