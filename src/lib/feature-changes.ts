@@ -1,4 +1,5 @@
 import { db } from "./db";
+import { decryptSecret } from "./crypto";
 import {
   buildFeatureDemoHtml,
   type DemoBaselineScreen,
@@ -762,6 +763,31 @@ async function buildBundleContext(companyId: string, requestId: string): Promise
   const codeData = parseJson<{ paths?: unknown; repo?: unknown }>(codeOutput?.dataJson, {});
   const baselinePaths = asStringArray(codeData.paths);
   const design = parseBaselineDesign(designOutput?.dataJson);
+  // Older design snapshots captured before demo roles were frozen into the
+  // snapshot: fall back to the workspace's configured demo accounts once.
+  if (design.demoRoles.length === 0) {
+    const previewCompany = await db.company.findUnique({
+      where: { id: companyId },
+      select: { previewRolesCipher: true },
+    });
+    if (previewCompany?.previewRolesCipher) {
+      try {
+        const parsed = JSON.parse(decryptSecret(previewCompany.previewRolesCipher) || "[]") as unknown;
+        if (Array.isArray(parsed)) {
+          design.demoRoles = parsed
+            .filter(
+              (row): row is { role: string; email: string; password?: string } =>
+                Boolean(row) &&
+                typeof (row as { role?: unknown }).role === "string" &&
+                typeof (row as { email?: unknown }).email === "string"
+            )
+            .map((row) => ({ role: row.role, email: row.email, password: row.password ?? "" }));
+        }
+      } catch {
+        // ignore malformed preview roles
+      }
+    }
+  }
   const baseSha = codeOutput?.sourceSha || design.sha || designOutput?.sourceSha || "";
   const repo =
     typeof codeData.repo === "string" && codeData.repo
