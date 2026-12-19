@@ -541,7 +541,7 @@ export default async function RequestChangePage(props: {
                         return (
                           <div key={`${screen.name ?? index}`} className="ws-beforeafter-row">
                             <div className="ws-ba-side">
-                              <span className="ws-ba-label">Before ? baseline screen</span>
+                              <span className="ws-ba-label">Before - baseline screen</span>
                               {shot?.screenshot ? (
                                 // eslint-disable-next-line @next/next/no-img-element
                                 <img
@@ -564,11 +564,9 @@ export default async function RequestChangePage(props: {
                                 </p>
                               )}
                             </div>
-                            <div className="ws-ba-arrow" aria-hidden>
-                              ?
-                            </div>
+                            <div className="ws-ba-arrow" aria-hidden>{"\u2192"}</div>
                             <div className="ws-ba-side">
-                              <span className="ws-ba-label">After ? proposed design</span>
+                              <span className="ws-ba-label">After - proposed design</span>
                               <div className="ws-mock-frame">
                                 <div className="ws-mock-bar">
                                   <span className="ws-mock-dot" />
