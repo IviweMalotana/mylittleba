@@ -249,12 +249,8 @@ export default async function RequestChangePage(props: {
     ])
   );
   const affectedArtefacts: string[] = [
-    proposedScreens.length > 0
-      ? `Design screen${proposedScreens.length === 1 ? "" : "s"}: ${proposedScreens
-          .map((screen) => screen.name)
-          .filter(Boolean)
-          .join(", ")}`
-      : "",
+    changeSummary("design") ? `Design: ${changeSummary("design")}` : "",
+    changeSummary("uml") ? `UMLs: ${changeSummary("uml")}` : "",
     changeSummary("stories") ? `User stories: ${changeSummary("stories")}` : "",
     changeSummary("tests") ? `Tests: ${changeSummary("tests")}` : "",
     changeSummary("release") ? `Release notes: ${changeSummary("release")}` : "",
