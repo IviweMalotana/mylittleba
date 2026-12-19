@@ -5,8 +5,7 @@ import { db } from "@/lib/db";
 import { can } from "@/lib/auth";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { WorkspaceSidebar } from "@/components/WorkspaceSidebar";
-import { deleteRequest, retryProposal } from "@/app/actions/requests";
-import { regenerateFeatureChanges } from "@/app/actions/feature-changes";
+import { retryProposal } from "@/app/actions/requests";
 import { startProposal } from "@/lib/proposal";
 import {
   FEATURE_CHANGE_KINDS,
@@ -77,8 +76,9 @@ export default async function RequestDetail(
   });
   if (!request) notFound();
 
+  const displayKinds = FEATURE_CHANGE_KINDS.filter((kind) => kind !== "demo");
   const byKind = new Map(request.featureChanges.map((change) => [change.kind, change]));
-  const missing = FEATURE_CHANGE_KINDS.filter((kind) => !byKind.has(kind));
+  const missing = displayKinds.filter((kind) => !byKind.has(kind));
   const failed = request.status === "FAILED";
   const canRun = can.runPipeline(user.role);
 
@@ -107,20 +107,9 @@ export default async function RequestDetail(
       {(generating || shouldKickoff) && <AutoRefresh />}
       <WorkspaceSidebar activeId={request.id} />
       <main className="ws-chat-main">
-        <div className="ws-chat-head row" style={{ alignItems: "flex-start", gap: 12 }}>
-          <div style={{ minWidth: 0, flex: 1 }}>
-            <p className="eyebrow" style={{ margin: 0 }}>Feature</p>
-            <h1 className="ws-chat-title">{request.title}</h1>
-          </div>
-          {(canRun || can.manageCompany(user.role)) && (
-            <form action={deleteRequest} style={{ flex: "0 0 auto" }}>
-              <input type="hidden" name="requestId" value={request.id} />
-              <input type="hidden" name="next" value="/dashboard" />
-              <button className="btn danger small" type="submit" title="Delete this request">
-                Delete
-              </button>
-            </form>
-          )}
+        <div className="ws-chat-head">
+          <p className="eyebrow" style={{ margin: 0 }}>Feature</p>
+          <h1 className="ws-chat-title">{request.title}</h1>
         </div>
 
         {generating && (
@@ -164,7 +153,7 @@ export default async function RequestDetail(
         )}
 
         <ul className="knowledge-list ws-change-list">
-          {FEATURE_CHANGE_KINDS.map((kind) => {
+          {displayKinds.map((kind) => {
             const change = byKind.get(kind);
             return (
               <li key={kind}>
@@ -200,14 +189,6 @@ export default async function RequestDetail(
           })}
         </ul>
 
-        {!generating && !failed && missing.length > 0 && canRun && (
-          <form action={regenerateFeatureChanges} style={{ marginTop: 14 }}>
-            <input type="hidden" name="requestId" value={request.id} />
-            <button className="btn secondary small" type="submit">
-              Generate missing changes
-            </button>
-          </form>
-        )}
       </main>
     </div>
   );

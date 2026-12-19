@@ -343,7 +343,7 @@ interface BundleContext {
     qaRules: Array<{ criterion?: string; given?: string; when?: string; then?: string }>;
   }>;
   diagrams: Array<{ kind: string; title: string; source: string; notes: string }>;
-  baselineDiagrams: Array<{ id?: string; label: string; source: string }>;
+  baselineDiagrams: Array<{ id?: string; label: string; kind?: string; source: string }>;
   baselineBugs: Array<{ title: string; severity: string; detail: string; source: string }>;
   baselineTestsExcerpt: string;
   planSummary: string;
@@ -497,11 +497,6 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
   content: string;
   dataJson: string;
 } {
-  const baselineNote =
-    ctx.baseSha
-      ? `Baseline commit \`${ctx.baseSha.slice(0, 7)}\`${ctx.repo ? ` (${ctx.repo})` : ""}.`
-      : "No baseline Sync commit was found — run the workspace Sync first for a pinned baseline.";
-
   if (kind === "code") {
     const files = ctx.affectedFiles;
     const withDiffs = files.filter((file) => (file.hunks ?? []).length > 0);
@@ -509,7 +504,6 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
     const lines = [
       `# Code changes - ${ctx.title}`,
       "",
-      baselineNote,
       "This is the expected code change for review. MyLittleBA is preparation-only and has not edited, committed or pushed the repository.",
       "",
       "## Affected files",
@@ -584,7 +578,6 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
     const lines = [
       `# Design changes — ${ctx.title}`,
       "",
-      baselineNote,
       ctx.design.previewUrl
         ? `Baseline design captured from ${ctx.design.previewUrl}. Only the affected screens and design-system impact are shown.`
         : "No baseline preview URL was captured in the design snapshot.",
@@ -647,41 +640,12 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
   }
 
   if (kind === "uml") {
-    const diagramPriority = (diagramKind: string) => {
-      const value = diagramKind.toLowerCase();
-      if (/sequence|flow/.test(value)) return 0;
-      if (/usecase|use case/.test(value)) return 1;
-      if (/component|context|architecture|api|deployment/.test(value)) return 2;
-      if (/state|workflow|process|journey/.test(value)) return 3;
-      if (/data|erd|class/.test(value)) return 4;
-      return 5;
-    };
-    const focusedDiagrams = [...ctx.diagrams]
-      .sort((a, b) => diagramPriority(a.kind) - diagramPriority(b.kind))
-      .slice(0, 4);
-    const newDiagrams = focusedDiagrams.length
-      ? focusedDiagrams.map((d) => ({ kind: d.kind, title: d.title, source: d.source, notes: d.notes }))
-      : [
-          {
-            kind: "flow",
-            title: `${ctx.title} flow`,
-            source: [
-              "flowchart TD",
-              `  A["${ctx.title.replace(/"/g, "'")}"] --> B["Start"]`,
-              ...ctx.acceptanceCriteria.slice(0, 8).map(
-                (ac, i) =>
-                  `  ${String.fromCharCode(66 + i)}["${truncate(ac, 70).replace(/"/g, "'")}"] --> ${String.fromCharCode(67 + i)}["Verified"]`
-              ),
-            ].join("\n"),
-            notes: "Generated from the request acceptance criteria.",
-          },
-        ];
     const requestText = `${ctx.title} ${ctx.description}`.toLowerCase();
     const touchesDataModel =
       /\b(data model|database|schema|table|entity|erd|class model|field|column|relation|migration|prisma)\b/.test(
         requestText
       );
-    const affectedBaseline = ctx.baselineDiagrams
+    const affected = ctx.baselineDiagrams
       .filter(
         (diagram) =>
           touchesDataModel ||
@@ -689,45 +653,77 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
       )
       .map((diagram) => ({
         diagram,
-        score: scoreText(`${diagram.label} ${diagram.source}`, ctx.scopeKeywords),
+        score: scoreText(`${diagram.label} ${diagram.kind ?? ""} ${diagram.source}`, ctx.scopeKeywords),
       }))
       .filter((item) => item.score > 0)
       .sort((a, b) => b.score - a.score)
       .slice(0, 3)
       .map((item) => item.diagram);
-    const lines = [
-      `# UML changes — ${ctx.title}`,
+
+    const usedAfter = new Set<string>();
+    const pairs = affected.map((baseline) => {
+      const key = `${baseline.label} ${baseline.source}`.toLowerCase();
+      const kindScore = (diagram: { kind: string; title: string }) => {
+        const text = `${diagram.kind} ${diagram.title}`.toLowerCase();
+        if (/sequence|flow/.test(key)) return /sequence|flow/.test(text) ? 0 : 8;
+        if (/use case|usecase/.test(key)) {
+          return /usecase|use case|process|journey|capability|scope/.test(text) ? 0 : 8;
+        }
+        if (/component|context|architecture/.test(key)) {
+          return /component|context|architecture|deployment/.test(text) ? 0 : 8;
+        }
+        return /state|workflow|data|class|erd/.test(text) ? 0 : 6;
+      };
+      const candidates = [...ctx.diagrams].sort((a, b) => {
+        const usedA = usedAfter.has(`${a.kind}|${a.title}`) ? 3 : 0;
+        const usedB = usedAfter.has(`${b.kind}|${b.title}`) ? 3 : 0;
+        return (
+          kindScore(a) + usedA - (kindScore(b) + usedB) ||
+          scoreText(`${b.title} ${b.source}`, ctx.scopeKeywords) -
+            scoreText(`${a.title} ${a.source}`, ctx.scopeKeywords)
+        );
+      });
+      const after = candidates[0] ?? null;
+      if (after) usedAfter.add(`${after.kind}|${after.title}`);
+      return {
+        label: baseline.label,
+        kind: baseline.kind || "diagram",
+        before: {
+          kind: baseline.kind || "baseline",
+          label: baseline.label,
+          source: baseline.source,
+          notes: "Baseline diagram from the last Sync.",
+        },
+        after: after
+          ? {
+              kind: after.kind || baseline.kind || "diagram",
+              label: after.title || baseline.label,
+              source: after.source,
+              notes: after.notes || "Updated for this request.",
+            }
+          : {
+              kind: baseline.kind || "diagram",
+              label: baseline.label,
+              source: baseline.source,
+              notes: "No updated version was generated; review this diagram for the change.",
+            },
+      };
+    });
+
+    const content = [
+      `# UML changes - ${ctx.title}`,
       "",
-      baselineNote,
+      "## Affected diagrams - before vs after",
       "",
-      "## New and updated feature diagrams",
+      ...pairs.flatMap((pair) => [`### ${pair.label}`, "", "**Before**", "", "```mermaid", pair.before.source, "```", "", "**After**", "", "```mermaid", pair.after.source, "```", ""]),
       "",
-      ...newDiagrams.flatMap((d) => [
-        `### ${d.title}${d.kind ? ` (${d.kind})` : ""}`,
-        d.notes ? `\n${d.notes}\n` : "",
-        "```mermaid",
-        d.source,
-        "```",
-        "",
-      ]),
-      ...(affectedBaseline.length
-        ? [
-            "## Baseline diagrams affected",
-            "",
-            ...affectedBaseline.map(
-              (d) => `- **${d.label}** — update to show this request's new/changed flows and data.`
-            ),
-            "",
-          ]
-        : ["## Baseline diagrams affected", "", "No baseline UML matched by keyword; review the system diagram for new entities.", ""]),
-    ];
+    ].join("\n");
     return {
-      summary: `${newDiagrams.length} new diagram${newDiagrams.length === 1 ? "" : "s"} · ${affectedBaseline.length} baseline affected`,
-      content: lines.join("\n"),
+      summary: `${pairs.length} affected diagram${pairs.length === 1 ? "" : "s"} - before vs after`,
+      content,
       dataJson: JSON.stringify({
         baseSha: ctx.baseSha,
-        newDiagrams,
-        affectedBaseline,
+        pairs,
       }),
     };
   }
@@ -783,18 +779,13 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
           `**As a** ${story.asA || "user"}, **I want** ${story.iWant || story.title}, **so that** ${story.soThat || "the outcome is achieved"}.`,
           "",
           ...(scenarios.length
-            ? [
-                "**Acceptance criteria (Given / When / Then)**",
+            ? scenarios.flatMap((scenario) => [
+                `**${scenario.title}**`,
+                `Given ${scenario.given}`,
+                `When ${scenario.when}`,
+                `Then ${scenario.then}`,
                 "",
-                ...scenarios.flatMap((scenario) => [
-                  `**Scenario: ${scenario.title}**`,
-                  "",
-                  `- **Given** ${scenario.given}`,
-                  `- **When** ${scenario.when}`,
-                  `- **Then** ${scenario.then}`,
-                  "",
-                ]),
-              ]
+              ])
             : []),
           ...(storyFilesFor(story).length
             ? [`**Files:** ${storyFilesFor(story).map((f) => `\`${f}\``).join(", ")}`, ""]
@@ -882,27 +873,20 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
     const content = [
       `# Tests — ${ctx.title}`,
       "",
-      baselineNote,
       "",
       "## Acceptance scenarios",
       "",
       ...scenarios.flatMap((scenario) => [
         `### ${scenario.storyKey} · ${scenario.name}`,
-        `- **Given** ${scenario.given}`,
-        `- **When** ${scenario.when}`,
-        `- **Then** ${scenario.then}`,
+        `Given ${scenario.given}`,
+        `When ${scenario.when}`,
+        `Then ${scenario.then}`,
         "",
       ]),
       "## Regression checks",
       "",
       ...(regression.length ? regression.map((r) => `- ${r}`) : ["- No matched baseline screens or files; re-check after Sync."]),
       "",
-      ...(playwright.length
-        ? ["## Draft Playwright tests", "", ...playwright.flatMap((code) => ["```ts", code, "```", ""])]
-        : []),
-      ...(ctx.baselineTestsExcerpt
-        ? ["## Baseline tests reference", "", truncate(ctx.baselineTestsExcerpt, 1200), ""]
-        : []),
     ].join("\n");
     return {
       summary: `${scenarios.length} scenario${scenarios.length === 1 ? "" : "s"} · ${regression.length} regression check${regression.length === 1 ? "" : "s"}`,
@@ -1108,7 +1092,6 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
   const content = [
     `# Bugs and risks — ${ctx.title}`,
     "",
-    baselineNote,
     "",
     ...(risks.length
       ? risks.flatMap((risk) => [
@@ -1401,7 +1384,7 @@ async function buildBundleContext(companyId: string, requestId: string): Promise
   );
   const baselineDiagrams = (baselineUml.diagrams ?? [])
     .filter((d) => d && typeof d.source === "string")
-    .map((d) => ({ id: d.id, label: d.label ?? "Diagram", source: d.source ?? "" }));
+    .map((d) => ({ id: d.id, label: d.label ?? "Diagram", kind: typeof (d as { kind?: unknown }).kind === "string" ? (d as { kind: string }).kind : undefined, source: d.source ?? "" }));
   const baselineBugsData = parseJson<{ bugs?: Array<{ title?: string; severity?: string; detail?: string; source?: string }> }>(
     byKind.get("bugs")?.dataJson,
     {}

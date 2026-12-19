@@ -1411,3 +1411,7 @@ pre {
   background: #faf9f6;
 }
 .ws-release-figure figcaption { margin-top: 6px; }
+
+.ws-uml-compare { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; }
+.ws-uml-compare-col { min-width: 0; }
+@media (max-width: 900px) { .ws-uml-compare { grid-template-columns: 1fr; } }

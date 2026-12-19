@@ -7,7 +7,6 @@ import { env } from "@/lib/env";
 import { MarkdownView } from "@/components/MarkdownView";
 import { UmlViewer } from "@/components/UmlViewer";
 import { CopyButton } from "@/components/CopyButton";
-import { regenerateFeatureChanges } from "@/app/actions/feature-changes";
 import {
   FEATURE_CHANGE_KINDS,
   featureChangeKindLabel,
@@ -278,7 +277,6 @@ export default async function RequestChangePage(props: {
     if (request.description.trim() && request.description.trim() !== request.title.trim()) {
       lines.push(`Details: ${request.description.trim()}`);
     }
-    if (sourceSha) lines.push(`Baseline commit: ${sourceSha.slice(0, 7)}`);
     lines.push(
       "",
       "Git workflow:",
@@ -371,11 +369,12 @@ export default async function RequestChangePage(props: {
     ? data.proposedShots
     : {}) as Record<string, string>;
 
-  const newDiagrams = Array.isArray(data.newDiagrams)
-    ? (data.newDiagrams as Array<{ kind?: string; title?: string; source?: string; notes?: string }>)
-    : [];
-  const affectedBaseline = Array.isArray(data.affectedBaseline)
-    ? (data.affectedBaseline as Array<{ label?: string; source?: string }>)
+  const umlPairs = Array.isArray(data.pairs)
+    ? (data.pairs as Array<{
+        label?: string;
+        before?: { kind?: string; label?: string; source?: string; notes?: string };
+        after?: { kind?: string; label?: string; source?: string; notes?: string };
+      }>)
     : [];
   const releaseImages = Array.isArray(data.images)
     ? (data.images as Array<{ label?: string; caption?: string; src?: string }>).filter(
@@ -421,7 +420,6 @@ export default async function RequestChangePage(props: {
     changeSummary("stories") ? `User stories: ${changeSummary("stories")}` : "",
     changeSummary("tests") ? `Tests: ${changeSummary("tests")}` : "",
     changeSummary("release") ? `Release notes: ${changeSummary("release")}` : "",
-    changeSummary("demo") ? `Demo: ${changeSummary("demo")}` : "",
   ].filter(Boolean);
 
   return (
@@ -442,16 +440,6 @@ export default async function RequestChangePage(props: {
             <p className="eyebrow" style={{ margin: 0 }}>Proposed change</p>
             <h1 style={{ margin: "4px 0 0" }}>{featureChangeKindLabel(kind)}</h1>
           </div>
-          <div className="spacer" />
-          {canRegenerate && (
-            <form action={regenerateFeatureChanges}>
-              <input type="hidden" name="requestId" value={request.id} />
-              <input type="hidden" name="kind" value={kind} />
-              <button className="btn secondary small" type="submit">
-                Regenerate
-              </button>
-            </form>
-          )}
         </div>
       </header>
 
@@ -489,11 +477,6 @@ export default async function RequestChangePage(props: {
                 ) : (
                   <p className="small muted" style={{ margin: "4px 0 0" }}>None identified</p>
                 )}
-                {sourceSha ? (
-                  <p className="small muted" style={{ margin: "6px 0 0" }}>
-                    Baseline commit <span className="mono">{sourceSha.slice(0, 7)}</span>
-                  </p>
-                ) : null}
               </div>
               <div>
                 <span className="ws-ba-label">What else is affected</span>
@@ -642,7 +625,7 @@ export default async function RequestChangePage(props: {
                       <h2>Feature demo · v{selectedDemo.version}</h2>
                       <p className="small muted" style={{ margin: "4px 0 0" }}>
                         {latestBaseline
-                          ? `Built from Baseline demo v${latestBaseline.version}${latestBaseline.sourceSha ? ` (commit ${latestBaseline.sourceSha.slice(0, 7)})` : ""}.`
+                          ? `Built from Baseline demo v${latestBaseline.version}.`
                           : "Built from the synced baseline snapshot."}{" "}
                         {selectedDemo.summary}
                       </p>
@@ -903,48 +886,51 @@ export default async function RequestChangePage(props: {
 
           {kind === "uml" && (
             <>
-              <section className="panel">
-                <div className="panel-head">
-                  <h2>Before · baseline diagrams affected</h2>
-                </div>
-                <div className="panel-body">
-                  {affectedBaseline.length > 0 ? (
-                    <UmlViewer
-                      diagrams={affectedBaseline.map((diagram, index) => ({
-                        kind: `baseline-${index}`,
-                        label: diagram.label || `Baseline diagram ${index + 1}`,
-                        source: diagram.source || "",
-                        notes: "Baseline diagram from the last Sync.",
-                      }))}
-                    />
-                  ) : (
+              {umlPairs.length === 0 ? (
+                <section className="panel">
+                  <div className="panel-body">
                     <p className="small muted" style={{ margin: 0 }}>
-                      No baseline UML matched this request by keyword; review the system diagrams for new entities.
+                      No existing baseline diagrams matched this request.
                     </p>
-                  )}
-                </div>
-              </section>
-              <section className="panel">
-                <div className="panel-head">
-                  <h2>After · new and updated diagrams</h2>
-                </div>
-                <div className="panel-body">
-                  {newDiagrams.length > 0 ? (
-                    <UmlViewer
-                      diagrams={newDiagrams.map((diagram, index) => ({
-                        kind: diagram.kind || `new-${index}`,
-                        label: diagram.title || `Proposed diagram ${index + 1}`,
-                        source: diagram.source || "",
-                        notes: diagram.notes || "",
-                      }))}
-                    />
-                  ) : (
-                    <p className="small muted" style={{ margin: 0 }}>
-                      No new diagrams were proposed.
-                    </p>
-                  )}
-                </div>
-              </section>
+                  </div>
+                </section>
+              ) : (
+                umlPairs.map((pair, index) => (
+                  <section key={index} className="panel">
+                    <div className="panel-head">
+                      <h2>{pair.label} ? before vs after</h2>
+                    </div>
+                    <div className="panel-body ws-uml-compare">
+                      <div className="ws-uml-compare-col">
+                        <span className="ws-ba-label">Before ? baseline</span>
+                        <UmlViewer
+                          diagrams={[
+                            {
+                              kind: `before-${index}`,
+                              label: pair.before?.label || pair.label || "Baseline diagram",
+                              source: pair.before?.source || "",
+                              notes: pair.before?.notes || "",
+                            },
+                          ]}
+                        />
+                      </div>
+                      <div className="ws-uml-compare-col">
+                        <span className="ws-ba-label">After ? proposed</span>
+                        <UmlViewer
+                          diagrams={[
+                            {
+                              kind: `after-${index}`,
+                              label: pair.after?.label || pair.label || "Proposed diagram",
+                              source: pair.after?.source || "",
+                              notes: pair.after?.notes || "",
+                            },
+                          ]}
+                        />
+                      </div>
+                    </div>
+                  </section>
+                ))
+              )}
             </>
           )}
 
