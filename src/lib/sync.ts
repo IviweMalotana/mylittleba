@@ -133,6 +133,7 @@ export async function resetWorkspaceOutputs(companyId: string): Promise<void> {
     })
     .catch(() => null);
   await db.workspaceOutputVersion.deleteMany({ where: { companyId } }).catch(() => null);
+  await db.baselineDemo.deleteMany({ where: { companyId } }).catch(() => null);
   await db.featureDemo.deleteMany({ where: { companyId } }).catch(() => null);
   await db.featureChange.deleteMany({ where: { companyId } }).catch(() => null);
   await db.workspaceOutput.updateMany({
@@ -171,7 +172,7 @@ export async function resetWorkspaceOutputs(companyId: string): Promise<void> {
  * preview configuration, i.e. it must be unsynced before Disconnect GitHub.
  */
 export async function isWorkspaceSynced(companyId: string): Promise<boolean> {
-  const [activeOutputs, versions, changes, demos, previews, company] = await Promise.all([
+  const [activeOutputs, versions, changes, demos, baselineDemos, previews, company] = await Promise.all([
     db.workspaceOutput.count({
       where: {
         companyId,
@@ -186,6 +187,7 @@ export async function isWorkspaceSynced(companyId: string): Promise<boolean> {
     db.workspaceOutputVersion.count({ where: { companyId } }).catch(() => 0),
     db.featureChange.count({ where: { companyId } }).catch(() => 0),
     db.featureDemo.count({ where: { companyId } }).catch(() => 0),
+    db.baselineDemo.count({ where: { companyId } }).catch(() => 0),
     db.repoPreview.count({ where: { companyId } }).catch(() => 0),
     db.company.findUnique({
       where: { id: companyId },
@@ -198,7 +200,7 @@ export async function isWorkspaceSynced(companyId: string): Promise<boolean> {
       },
     }),
   ]);
-  if (activeOutputs > 0 || versions > 0 || changes > 0 || demos > 0 || previews > 0) return true;
+  if (activeOutputs > 0 || versions > 0 || changes > 0 || demos > 0 || baselineDemos > 0 || previews > 0) return true;
   return Boolean(
     company?.appBaseUrl ||
       company?.previewRolesCipher ||
@@ -2400,6 +2402,39 @@ export async function runSyncJob(
       ].join("\n");
       summary = `${states.length} live states · design system`;
       model = "capture";
+      try {
+        const previousBaseline = await db.baselineDemo.findFirst({
+          where: { companyId },
+          orderBy: { version: "desc" },
+          select: { version: true },
+        });
+        const baselineVersion = (previousBaseline?.version ?? 0) + 1;
+        const { buildFeatureDemoHtml } = await import("./feature-demo");
+        const baselineHtml = buildFeatureDemoHtml({
+          requestTitle: `${snapshot.repo} baseline`,
+          requestDescription: "Baseline product demo captured by the workspace Sync.",
+          version: baselineVersion,
+          baseSha: snapshot.sha,
+          previewUrl: captured.previewUrl,
+          designSystem,
+          baselineScreens: states,
+          proposedScreens: [],
+          notes: [],
+          demoRoles,
+          stories: [],
+        });
+        await db.baselineDemo.create({
+          data: {
+            companyId,
+            version: baselineVersion,
+            sourceSha: snapshot.sha,
+            summary: `Baseline demo v${baselineVersion} · ${states.length} live states`,
+            html: baselineHtml,
+          },
+        });
+      } catch (err) {
+        console.warn("[baseline-demo] could not create baseline demo:", (err as Error).message);
+      }
       await update({ progress: 80 });
     } else if (kind === "uml") {
       const diagrams = await buildGranularSystemDiagrams(snapshot, companyId);

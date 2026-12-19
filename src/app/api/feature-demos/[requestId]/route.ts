@@ -13,15 +13,20 @@ export const dynamic = "force-dynamic";
  * without allow-same-origin. It never touches the repository or deployment.
  */
 export async function GET(
-  _req: Request,
+  req: Request,
   props: { params: Promise<{ requestId: string }> }
 ): Promise<NextResponse> {
   const params = await props.params;
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const v = Number(new URL(req.url).searchParams.get("v") ?? "");
 
   const demo = await db.featureDemo.findFirst({
-    where: { requestId: params.requestId, companyId: user.companyId },
+    where: {
+      requestId: params.requestId,
+      companyId: user.companyId,
+      ...(Number.isFinite(v) && v > 0 ? { version: v } : {}),
+    },
     orderBy: { version: "desc" },
     select: { html: true, version: true },
   });

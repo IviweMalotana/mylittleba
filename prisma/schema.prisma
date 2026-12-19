@@ -104,6 +104,7 @@ model Company {
   outputVersions     WorkspaceOutputVersion[]
   featureChanges     FeatureChange[]
   featureDemos       FeatureDemo[]
+  baselineDemos      BaselineDemo[]
   notifications      Notification[]
   repoPreviews       RepoPreview[]
 }
@@ -571,6 +572,22 @@ model FeatureDemo {
 
 // Workspace-level baseline outputs produced by the Sync task on /dashboard:
 // code, design, UMLs, user stories, tests and release notes read from the repo.
+// Baseline demo versions captured on each Sync design run. Feature demos are
+// request-scoped variants derived from the current baseline demo.
+model BaselineDemo {
+  id        String   @id @default(cuid())
+  companyId String
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  version   Int      @default(1)
+  sourceSha String   @default("")
+  summary   String   @default("")
+  html      String
+  createdAt DateTime @default(now())
+
+  @@index([companyId, createdAt])
+  @@index([companyId, version])
+}
+
 model WorkspaceOutput {
   id          String   @id @default(cuid())
   companyId   String

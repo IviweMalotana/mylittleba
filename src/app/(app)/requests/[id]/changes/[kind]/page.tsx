@@ -51,8 +51,10 @@ interface ProposedScreen {
 
 export default async function RequestChangePage(props: {
   params: Promise<{ id: string; kind: string }>;
+  searchParams?: Promise<{ demoVersion?: string }>;
 }) {
   const params = await props.params;
+  const searchParams = await props.searchParams;
   const user = await requireUser();
   if (!isKind(params.kind)) notFound();
   const kind = params.kind;
@@ -70,6 +72,25 @@ export default async function RequestChangePage(props: {
     },
   });
   if (!request) notFound();
+
+  const [demoVersions, latestBaseline] =
+    kind === "design"
+      ? await Promise.all([
+          db.featureDemo.findMany({
+            where: { requestId: request.id, companyId: user.companyId },
+            orderBy: { version: "desc" },
+            select: { version: true, summary: true, createdAt: true, sourceSha: true },
+          }),
+          db.baselineDemo.findFirst({
+            where: { companyId: user.companyId },
+            orderBy: { version: "desc" },
+            select: { version: true, summary: true, sourceSha: true },
+          }),
+        ])
+      : [[], null];
+  const requestedDemoVersion = Number(searchParams?.demoVersion ?? "");
+  const selectedDemo =
+    demoVersions.find((demo) => demo.version === requestedDemoVersion) ?? demoVersions[0] ?? null;
 
   const change = await db.featureChange.findUnique({
     where: { requestId_kind: { requestId: request.id, kind } },
@@ -614,6 +635,74 @@ export default async function RequestChangePage(props: {
 
           {kind === "design" && (
             <>
+              {selectedDemo && (
+                <section className="panel" id="feature-demo">
+                  <div className="panel-head">
+                    <div>
+                      <h2>Feature demo · v{selectedDemo.version}</h2>
+                      <p className="small muted" style={{ margin: "4px 0 0" }}>
+                        {latestBaseline
+                          ? `Built from Baseline demo v${latestBaseline.version}${latestBaseline.sourceSha ? ` (commit ${latestBaseline.sourceSha.slice(0, 7)})` : ""}.`
+                          : "Built from the synced baseline snapshot."}{" "}
+                        {selectedDemo.summary}
+                      </p>
+                    </div>
+                    <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                      {latestBaseline && (
+                        <a
+                          className="btn secondary small"
+                          href={`/api/baseline-demos?v=${latestBaseline.version}`}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          Baseline demo v{latestBaseline.version} ↗
+                        </a>
+                      )}
+                      <a
+                        className="btn small"
+                        href={`/api/feature-demos/${request.id}?v=${selectedDemo.version}`}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        Open feature demo v{selectedDemo.version} ↗
+                      </a>
+                    </div>
+                  </div>
+                  <div className="panel-body stack">
+                    <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                      {demoVersions.slice(0, 12).map((demo) => (
+                        <Link
+                          key={demo.version}
+                          href={`/requests/${request.id}/changes/design?demoVersion=${demo.version}`}
+                          className={`btn small ${demo.version === selectedDemo.version ? "" : "secondary"}`}
+                          title={demo.summary || `Feature demo v${demo.version}`}
+                        >
+                          v{demo.version}
+                        </Link>
+                      ))}
+                      {demoVersions.length > 12 && (
+                        <span className="small muted">
+                          latest 12 of {demoVersions.length} versions
+                        </span>
+                      )}
+                    </div>
+                    <iframe
+                      key={selectedDemo.version}
+                      title={`Feature demo v${selectedDemo.version}: ${request.title}`}
+                      src={`/api/feature-demos/${request.id}?v=${selectedDemo.version}`}
+                      sandbox="allow-scripts"
+                      referrerPolicy="no-referrer"
+                      style={{
+                        width: "100%",
+                        height: 620,
+                        border: "1px solid #e6e6e6",
+                        borderRadius: 8,
+                        background: "#fff",
+                      }}
+                    />
+                  </div>
+                </section>
+              )}
               <section className="panel">
                 <div className="panel-head">
                   <h2>Before vs proposed design</h2>
@@ -893,27 +982,6 @@ export default async function RequestChangePage(props: {
                     background: "#fff",
                   }}
                 />
-              </div>
-            </section>
-          )}
-
-          {kind === "tests" && playwrightPrompt && (
-            <section className="panel" id="playwright-prompt">
-              <div className="panel-head">
-                <div>
-                  <h2>Prompt for Playwright</h2>
-                  <p className="small muted" style={{ margin: "4px 0 0" }}>
-                    Run against the demo version first, then apply those learnings to the live version.
-                  </p>
-                </div>
-                <CopyButton
-                  text={playwrightPrompt}
-                  label="Copy Playwright prompt"
-                  className="btn small"
-                />
-              </div>
-              <div className="panel-body">
-                <pre className="ws-dev-prompt">{playwrightPrompt}</pre>
               </div>
             </section>
           )}
