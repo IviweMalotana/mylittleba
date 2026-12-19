@@ -240,6 +240,9 @@ export default async function RequestChangePage(props: {
     components?: string[];
     tokens?: string[];
   };
+  const proposedShots = (data.proposedShots && typeof data.proposedShots === "object"
+    ? data.proposedShots
+    : {}) as Record<string, string>;
 
   const newDiagrams = Array.isArray(data.newDiagrams)
     ? (data.newDiagrams as Array<{ kind?: string; title?: string; source?: string; notes?: string }>)
@@ -538,6 +541,11 @@ export default async function RequestChangePage(props: {
                         const brand = designTokens.brandName || "App";
                         const innerRadius = `calc(${radius} / 1.4)`;
                         const screenChanges = Array.isArray(screen.changes) ? screen.changes : [];
+                        const afterShot =
+                          (screen.route && proposedShots[screen.route]) ||
+                          (screen.name && proposedShots[screen.name]) ||
+                          "";
+                        const isNewScreen = screen.change === "new" || !before;
                         return (
                           <div key={`${screen.name ?? index}`} className="ws-beforeafter-row">
                             <div className="ws-ba-side">
@@ -574,7 +582,27 @@ export default async function RequestChangePage(props: {
                                   <span className="ws-mock-dot" />
                                   <span className="ws-mock-url">{screen.route || before?.route || "/"}</span>
                                 </div>
-                                {isLogin ? (
+                                {afterShot ? (
+                                  // eslint-disable-next-line @next/next/no-img-element
+                                  <img
+                                    src={afterShot}
+                                    alt={`${screen.name ?? "Screen"} proposed design`}
+                                    className="ws-mock-real-shot"
+                                  />
+                                ) : !isNewScreen && shot?.screenshot ? (
+                                  <>
+                                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                                    <img
+                                      src={shot.screenshot}
+                                      alt={`${before?.name ?? "Screen"} baseline screen retained`}
+                                      className="ws-mock-real-shot"
+                                    />
+                                    <p className="small muted ws-mock-retained-note">
+                                      Existing screen retained in its original style; only the
+                                      listed change applies. No full redesign.
+                                    </p>
+                                  </>
+                                ) : isLogin ? (
                                   <div className="ws-mock-auth" style={{ fontFamily: font }}>
                                     <div className="ws-mock-card" style={{ borderRadius: radius }}>
                                       <div className="ws-mock-brand">{brand}</div>

@@ -1379,3 +1379,7 @@ pre {
 }
 .ws-mock-details { margin-top: 8px; }
 .ws-mock-details summary { cursor: pointer; }
+
+.ws-mock-real-shot { display: block; width: 100%; height: auto; }
+
+.ws-mock-retained-note { margin: 0; padding: 8px 12px; border-top: 1px solid #ece9e1; background: #faf9f6; }

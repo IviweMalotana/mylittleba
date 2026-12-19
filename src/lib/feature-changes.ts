@@ -1,6 +1,7 @@
 import { db } from "./db";
 import { decryptSecret } from "./crypto";
 import { getCompanyGithubToken } from "./github-token";
+import { captureProposedDesignScreens } from "./design-capture";
 import {
   buildFeatureDemoHtml,
   type DemoBaselineScreen,
@@ -346,6 +347,7 @@ interface BundleContext {
   baselineTestsExcerpt: string;
   planSummary: string;
   methodologyNotes: string[];
+  designShots: Record<string, string>;
 }
 
 function buildProposedScreens(args: {
@@ -633,6 +635,7 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
         })),
         affectedStateIds: ctx.affectedStates.map((state) => state.id ?? "").filter(Boolean),
         proposedScreens: ctx.proposedScreens,
+        proposedShots: ctx.designShots,
         designSystem: {
           affected: dsAffected,
           components,
@@ -1173,6 +1176,47 @@ async function buildBundleContext(companyId: string, requestId: string): Promise
     designDiff,
   });
 
+  let designShots: Record<string, string> = {};
+  if (design.previewUrl && proposed.length > 0 && removalIntent) {
+    const genericScreenTerms = new Set([
+      "sign",
+      "signin",
+      "login",
+      "logout",
+      "auth",
+      "page",
+      "screen",
+      "option",
+      "component",
+      "button",
+      "form",
+      "show",
+      "display",
+      "remove",
+      "hide",
+      "disable",
+      "create",
+      "workspace",
+      "account",
+      "password",
+      "email",
+      "forgot",
+    ]);
+    const focusTerms = extractKeywords(scopeSource).filter(
+      (term) => !genericScreenTerms.has(term)
+    );
+    designShots = await captureProposedDesignScreens({
+      previewUrl: design.previewUrl,
+      screens: proposed.map((screen) => ({
+        name: screen.name,
+        route: screen.route,
+        changes: screen.changes,
+      })),
+      focusTerms: focusTerms.length > 0 ? focusTerms : scopeBase,
+      removalIntent,
+    }).catch(() => ({}));
+  }
+
   const baselineUml = parseJson<{ diagrams?: Array<{ id?: string; label?: string; source?: string }> }>(
     byKind.get("uml")?.dataJson,
     {}
@@ -1243,6 +1287,7 @@ async function buildBundleContext(companyId: string, requestId: string): Promise
     baselineTestsExcerpt: byKind.get("tests")?.content ?? "",
     planSummary: request.plan?.summary ?? "",
     methodologyNotes: baselineDesignNotes,
+    designShots,
   };
 }
 

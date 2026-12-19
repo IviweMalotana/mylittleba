@@ -738,3 +738,108 @@ export async function captureDesignStates(companyId: string): Promise<{
     },
   };
 }
+
+/**
+ * Capture the live baseline app at each proposed screen route, apply the
+ * request's removal intent to the real DOM, and screenshot the result. This
+ * gives the design-change view an authentic "after" in the app's own style
+ * instead of a generic mock. Returns { [screenKey]: dataUrl }.
+ */
+export async function captureProposedDesignScreens(args: {
+  previewUrl: string;
+  screens: Array<{ name: string; route?: string; changes?: string[] }>;
+  focusTerms: string[];
+  removalIntent: boolean;
+}): Promise<Record<string, string>> {
+  const baseUrl = (args.previewUrl || "").trim().replace(/\/$/, "");
+  if (!baseUrl || args.screens.length === 0 || !args.removalIntent) return {};
+  const terms = Array.from(
+    new Set(
+      args.focusTerms
+        .map((term) => term.toLowerCase().trim())
+        .filter((term) => term.length >= 3)
+    )
+  );
+  if (terms.length === 0) return {};
+
+  const { chromium } = await import("playwright-core");
+  const browser = await chromium.launch({
+    ...CHROMIUM_LAUNCH,
+    executablePath: chromiumExecutablePath(),
+  });
+  const shots: Record<string, string> = {};
+  try {
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      deviceScaleFactor: 1,
+    });
+    const page = await context.newPage();
+    for (const screen of args.screens.slice(0, 3)) {
+      const route = (screen.route || "/").trim();
+      if (!route.startsWith("/")) continue;
+      try {
+        await page.goto(`${baseUrl}${route}`, { waitUntil: "networkidle", timeout: 25000 });
+        await page.waitForTimeout(500);
+        const removed = await page.evaluate((keywords: string[]) => {
+          const norm = (el: Element) =>
+            ((el as HTMLElement).innerText || el.textContent || "")
+              .replace(/\s+/g, " ")
+              .trim()
+              .toLowerCase();
+          const matches = (el: Element) => {
+            const text = norm(el);
+            if (!text || text.length > 260) return false;
+            return keywords.some((keyword) => text.includes(keyword));
+          };
+          const all = Array.from(
+            document.querySelectorAll("button, a, form, p, label, div, span, li, h1, h2, h3")
+          );
+          const candidates = all.filter(
+            (el) =>
+              matches(el) &&
+              !Array.from(el.querySelectorAll("*")).some((child) => matches(child))
+          );
+          const removedTargets = new Set<Element>();
+          for (const el of candidates) {
+            if (!el.isConnected) continue;
+            if (el.closest("header, nav, footer")) continue;
+            const text = norm(el);
+            const form = el.closest("form");
+            let target: Element | null = null;
+            if (el.matches("button, a")) {
+              target = form || el;
+            } else if (form && keywords.some((k) => text.includes(k))) {
+              target = form;
+            } else {
+              target = el;
+            }
+            if (target && target !== document.body && target !== document.documentElement) {
+              target.remove();
+              removedTargets.add(target);
+            }
+          }
+          if (removedTargets.size > 0) {
+            document.querySelectorAll(".auth-divider, [class*='divider']").forEach((el) => {
+              const text = norm(el);
+              if (text === "or" || text === "") el.remove();
+            });
+          }
+          return removedTargets.size;
+        }, terms);
+        if (removed > 0) {
+          await page.waitForTimeout(250);
+          const buffer = await page.screenshot({ type: "jpeg", quality: 55 });
+          const key = route || screen.name;
+          shots[key] = `data:image/jpeg;base64,${buffer.toString("base64")}`;
+          if (screen.name) shots[screen.name] = shots[key];
+        }
+      } catch {
+        // A failed capture falls back to the schematic mock in the UI.
+      }
+    }
+    await context.close();
+  } finally {
+    await browser.close().catch(() => null);
+  }
+  return shots;
+}
