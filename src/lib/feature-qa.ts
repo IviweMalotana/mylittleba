@@ -103,6 +103,19 @@ export async function runFeatureQa(runId: string): Promise<string> {
 
       await page.setContent(demo.html, { waitUntil: "load", timeout: 30000 });
       await page.waitForTimeout(600);
+      // Capture the focused demo screen only (no demo sidebar, banner or
+      // metadata cards), matching the embedded feature demo view.
+      await page.evaluate(() => {
+        document.body.classList.add("embed");
+        document
+          .querySelectorAll("aside,.topline,.banner,.info-grid")
+          .forEach((element) => element.remove());
+        const main = document.querySelector("main") as HTMLElement | null;
+        if (main) main.style.padding = "0";
+        document
+          .querySelectorAll(".frame-bar")
+          .forEach((element) => ((element as HTMLElement).style.display = "none"));
+      });
 
       const dom = await page.evaluate(() => {
         const text = (document.body.innerText || "").trim();
