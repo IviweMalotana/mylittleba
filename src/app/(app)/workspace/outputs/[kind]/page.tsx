@@ -26,12 +26,14 @@ function parseDesign(dataJson: string): {
   }>;
   previewUrl: string | null;
   designSystem: DesignSystemTokens | null;
+  demoRoles: Array<{ role: string; email: string; password: string }>;
 } {
   try {
     const data = JSON.parse(dataJson || "{}") as {
       states?: unknown;
       previewUrl?: unknown;
       designSystem?: DesignSystemTokens;
+      demoRoles?: unknown;
     };
     const states = Array.isArray(data.states)
       ? data.states
@@ -60,9 +62,23 @@ function parseDesign(dataJson: string): {
         data.designSystem && Array.isArray(data.designSystem.colors)
           ? data.designSystem
           : null,
+      demoRoles: Array.isArray(data.demoRoles)
+        ? (data.demoRoles as unknown[])
+            .filter(
+              (row): row is { role: string; email: string; password?: string } =>
+                Boolean(row) &&
+                typeof (row as { role?: unknown }).role === "string" &&
+                typeof (row as { email?: unknown }).email === "string"
+            )
+            .map((row) => ({
+              role: row.role,
+              email: row.email,
+              password: row.password ?? "",
+            }))
+        : [],
     };
   } catch {
-    return { states: [], previewUrl: null, designSystem: null };
+    return { states: [], previewUrl: null, designSystem: null, demoRoles: [] };
   }
 }
 function parseUml(dataJson: string): UmlDiagramView[] {
@@ -157,6 +173,14 @@ export default async function WorkspaceOutputPage(props: {
   const done = output?.status === "done";
   const design = kind === "design" ? parseDesign(output?.dataJson ?? "") : null;
   const uml = kind === "uml" ? parseUml(output?.dataJson ?? "") : [];
+  // The Design output is a snapshot: its URL and demo accounts come from the
+  // sync that captured it, not from whatever Settings says today.
+  const shownPreviewUrl =
+    kind === "design" ? (design?.previewUrl ?? previewUrl) : previewUrl;
+  const shownPreviewRoles =
+    kind === "design" && design && design.demoRoles.length > 0
+      ? design.demoRoles
+      : previewRoles;
 
   let bugs: Array<{
     id: string;
@@ -203,13 +227,13 @@ export default async function WorkspaceOutputPage(props: {
               >
                 Design system
               </Link>
-              {previewUrl && (
+              {shownPreviewUrl && (
                 <a
-                  href={previewUrl}
+                  href={shownPreviewUrl}
                   target="_blank"
                   rel="noreferrer"
                   className="btn small"
-                  title={previewUrl}
+                  title={shownPreviewUrl}
                 >
                   Live app ↗
                 </a>
@@ -256,7 +280,7 @@ export default async function WorkspaceOutputPage(props: {
                 key={output.updatedAt.toISOString()}
                 states={design.states}
               />
-              {previewUrl && previewRoles.length > 0 && (
+              {shownPreviewUrl && shownPreviewRoles.length > 0 && (
                 <section className="panel" style={{ marginTop: 14 }}>
                   <div className="panel-head">
                     <div>
@@ -277,7 +301,7 @@ export default async function WorkspaceOutputPage(props: {
                           </tr>
                         </thead>
                         <tbody>
-                          {previewRoles.map((row) => (
+                          {(shownPreviewRoles ?? []).map((row) => (
                             <tr key={`${row.role}-${row.email}`}>
                               <td>{row.role}</td>
                               <td className="mono small">{row.email}</td>

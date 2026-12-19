@@ -1,4 +1,5 @@
 import { db } from "./db";
+import { decryptSecret } from "./crypto";
 import { getCompanyGithubToken } from "./github-token";
 import { features } from "./env";
 import { aiReady, pickModel, runAgentText } from "./ai/providers";
@@ -270,13 +271,18 @@ async function readRepoSnapshot(companyId: string): Promise<{
     language?: string | null;
   }>(token, `/repos/${repo}`);
   const branch = meta?.default_branch ?? "main";
-  const [tree, head] = await Promise.all([
-    githubJson<{ tree?: Array<{ path?: string; type?: string }> }>(
-      token,
-      `/repos/${repo}/git/trees/${encodeURIComponent(branch)}?recursive=1`
-    ),
-    githubJson<Array<{ sha?: string }>>(token, `/repos/${repo}/commits?sha=${encodeURIComponent(branch)}&per_page=1`),
-  ]);
+  // Pin the whole sync to one commit: resolve the branch head first, then read
+  // the tree and every file at that exact SHA so a push mid-sync cannot mix versions.
+  const head = await githubJson<Array<{ sha?: string }>>(
+    token,
+    `/repos/${repo}/commits?sha=${encodeURIComponent(branch)}&per_page=1`
+  );
+  const sha = head?.[0]?.sha ?? "";
+  const ref = sha || branch;
+  const tree = await githubJson<{ tree?: Array<{ path?: string; type?: string }> }>(
+    token,
+    `/repos/${repo}/git/trees/${encodeURIComponent(ref)}?recursive=1`
+  );
   const paths = (tree?.tree ?? [])
     .filter((item) => item.type === "blob" && typeof item.path === "string")
     .map((item) => item.path as string)
@@ -284,7 +290,7 @@ async function readRepoSnapshot(companyId: string): Promise<{
     .slice(0, 1200);
   const readmeJson = await githubJson<{ content?: string; encoding?: string }>(
     token,
-    `/repos/${repo}/readme`
+    `/repos/${repo}/readme?ref=${encodeURIComponent(ref)}`
   );
   let readme = "";
   if (readmeJson?.content) {
@@ -301,12 +307,40 @@ async function readRepoSnapshot(companyId: string): Promise<{
       description: meta?.description ?? "",
       language: meta?.language ?? "",
       branch,
-      sha: head?.[0]?.sha ?? "",
+      sha,
       paths,
       readme,
       token,
     },
   };
+}
+
+/**
+ * If GitHub records deployments for this repo (e.g. Railway's GitHub app),
+ * make sure the newest deployment is built from the exact commit being synced.
+ * Repos with no deployment integration return null and are not blocked.
+ */
+async function previewDeploymentState(snapshot: RepoSnapshot): Promise<{
+  sha: string;
+  state: string;
+} | null> {
+  if (!snapshot.token) return null;
+  const deployments = await githubJson<Array<{ id?: number; sha?: string }>>(
+    snapshot.token,
+    `/repos/${snapshot.repo}/deployments?per_page=5`
+  );
+  if (!Array.isArray(deployments) || deployments.length === 0) return null;
+  const latest = deployments.find((d) => d && typeof d.sha === "string" && d.sha);
+  if (!latest?.sha) return null;
+  let state = "";
+  if (typeof latest.id === "number") {
+    const statuses = await githubJson<Array<{ state?: string }>>(
+      snapshot.token,
+      `/repos/${snapshot.repo}/deployments/${latest.id}/statuses?per_page=5`
+    );
+    state = statuses?.[0]?.state ?? "";
+  }
+  return { sha: latest.sha, state };
 }
 
 async function readRepoBinary(
@@ -369,7 +403,7 @@ async function deriveGenericScreens(snapshot: RepoSnapshot): Promise<WorkspaceSc
     .slice(0, 12);
   if (snapshot.token) {
     for (const path of shotPaths) {
-      const file = await readRepoBinary(snapshot.token, snapshot.repo, path, snapshot.branch);
+      const file = await readRepoBinary(snapshot.token, snapshot.repo, path, snapshot.sha || snapshot.branch);
       if (!file) continue;
       const base = path.split("/").pop()?.replace(/\.[a-z0-9]+$/i, "") ?? "screen";
       const name = titleCase(base) || "Screen";
@@ -398,7 +432,7 @@ async function deriveGenericScreens(snapshot: RepoSnapshot): Promise<WorkspaceSc
     .slice(0, 20);
   if (snapshot.token) {
     for (const path of htmlPaths) {
-      const source = await readRepoFile(snapshot.token, snapshot.repo, path, snapshot.branch);
+      const source = await readRepoFile(snapshot.token, snapshot.repo, path, snapshot.sha || snapshot.branch);
       if (!source.trim()) continue;
       const heading = htmlToLabel(
         source.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i)?.[1] ?? ""
@@ -437,7 +471,7 @@ async function deriveGenericScreens(snapshot: RepoSnapshot): Promise<WorkspaceSc
   if (snapshot.token) {
     const seen = new Set<string>(screens.map((screen) => screen.name.toLowerCase()));
     for (const path of uiSourcePaths) {
-      const source = await readRepoFile(snapshot.token, snapshot.repo, path, snapshot.branch);
+      const source = await readRepoFile(snapshot.token, snapshot.repo, path, snapshot.sha || snapshot.branch);
       if (!source.trim() || !/<(html|h1|button|form|div)\b/i.test(source)) continue;
       const headings = [
         ...source.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/gi),
@@ -1600,7 +1634,7 @@ async function buildGranularSystemDiagrams(
 ): Promise<SystemDiagram[]> {
   const token = snapshot.token ?? "";
   const read = async (path: string) =>
-    token ? readRepoFile(token, snapshot.repo, path, snapshot.branch) : "";
+    token ? readRepoFile(token, snapshot.repo, path, snapshot.sha || snapshot.branch) : "";
 
   const schemaPath =
     snapshot.paths.find((p) => /(^|\/)prisma\/schema\.prisma$/i.test(p)) ??
@@ -1951,6 +1985,7 @@ export async function runCodeSync(companyId: string): Promise<{
     branch: snapshot.branch,
     sha: snapshot.sha,
     fileCount: snapshot.paths.length,
+    paths: snapshot.paths,
   });
   const now = new Date();
   await db.workspaceOutput.upsert({
@@ -2029,9 +2064,52 @@ export async function runSyncJob(companyId: string, kind: SyncKind): Promise<str
           "No live preview app is configured. Add the rebuilt preview app URL in Workspace -> Live preview app, then Sync design."
         );
       }
+      if (snapshot.sha) {
+        const deployment = await previewDeploymentState(snapshot);
+        if (deployment && deployment.sha !== snapshot.sha) {
+          throw new Error(
+            `The latest live deployment is commit ${deployment.sha.slice(0, 7)}, but the repository head is ${snapshot.sha.slice(0, 7)}. Wait for the live app to redeploy the latest code, then Sync design again.`
+          );
+        }
+        if (deployment && deployment.state && deployment.state !== "success") {
+          throw new Error(
+            `The live deployment for commit ${deployment.sha.slice(0, 7)} is still ${deployment.state || "in progress"}. Wait for it to finish, then Sync design again.`
+          );
+        }
+      }
       const { captureDesignStates } = await import("./design-capture");
       const captured = await captureDesignStates(companyId);
       await update({ progress: 55 });
+
+      // Freeze the demo sign-ins shown with this design snapshot.
+      let demoRoles: Array<{ role: string; email: string; password: string }> = [];
+      const previewCompany = await db.company.findUnique({
+        where: { id: companyId },
+        select: { previewRolesCipher: true },
+      });
+      if (previewCompany?.previewRolesCipher) {
+        try {
+          const parsed = JSON.parse(
+            decryptSecret(previewCompany.previewRolesCipher) || "[]"
+          ) as unknown;
+          if (Array.isArray(parsed)) {
+            demoRoles = parsed
+              .filter(
+                (row): row is { role: string; email: string; password?: string } =>
+                  Boolean(row) &&
+                  typeof (row as { role?: unknown }).role === "string" &&
+                  typeof (row as { email?: unknown }).email === "string"
+              )
+              .map((row) => ({
+                role: row.role,
+                email: row.email,
+                password: row.password ?? "",
+              }));
+          }
+        } catch {
+          demoRoles = [];
+        }
+      }
 
       const brandName = titleCase(snapshot.repo.split("/").pop() || snapshot.repo) || "App";
       const cssPaths = snapshot.paths
@@ -2041,7 +2119,7 @@ export async function runSyncJob(companyId: string, kind: SyncKind): Promise<str
       const cssTexts: string[] = [];
       if (snapshot.token) {
         for (const path of cssPaths) {
-          const css = await readRepoFile(snapshot.token, snapshot.repo, path, snapshot.branch);
+          const css = await readRepoFile(snapshot.token, snapshot.repo, path, snapshot.sha || snapshot.branch);
           if (css.trim()) cssTexts.push(css);
         }
       }
@@ -2063,6 +2141,7 @@ export async function runSyncJob(companyId: string, kind: SyncKind): Promise<str
         repo: snapshot.repo,
         sha: snapshot.sha,
         previewUrl: captured.previewUrl,
+        demoRoles,
         states,
         designSystem,
       });
@@ -2078,7 +2157,8 @@ export async function runSyncJob(companyId: string, kind: SyncKind): Promise<str
       ].join("\n");
       summary = `${states.length} live states · design system`;
       model = "capture";
-      await update({ progress: 80 });    } else if (kind === "uml") {
+      await update({ progress: 80 });
+    } else if (kind === "uml") {
       const diagrams = await buildGranularSystemDiagrams(snapshot, companyId);
       dataJson = JSON.stringify({ repo: snapshot.repo, sha: snapshot.sha, diagrams });
       content = diagrams

@@ -27,6 +27,7 @@ import {
 import { runBuilder } from "./builder";
 import { diagramNotes, runDiagramSuite } from "./diagrams";
 import { runPrototype } from "./prototype";
+import { generateFeatureChanges } from "../feature-changes";
 import { runStories } from "./stories";
 import { waitForBranchChecks } from "./ci";
 import { runAcceptance, runBugFix, runRegression } from "./tester";
@@ -300,6 +301,22 @@ export async function runAfterApproval(requestId: string): Promise<void> {
       const diagrams = await runDiagramSuite(ctx, plan, brd);
       await runPrototype(ctx, plan, brd);
       await runStories(ctx, plan, brd);
+      try {
+        await generateFeatureChanges(request.companyId, requestId);
+        await logEvent(
+          requestId,
+          "changes",
+          "Feature change outputs and demo generated from the baseline snapshots."
+        );
+      } catch (err) {
+        await logEvent(
+          requestId,
+          "changes",
+          `Feature change outputs could not be generated: ${(err as Error).message}`,
+          undefined,
+          "warn"
+        );
+      }
       await setStatus(requestId, "AWAITING_TEAM_VALIDATION");
       await logEvent(
         requestId,
@@ -340,6 +357,22 @@ export async function runAfterApproval(requestId: string): Promise<void> {
       const diagrams = await runDiagramSuite(ctx, plan, brd);
       await runPrototype(ctx, plan, brd);
       await runStories(ctx, plan, brd);
+      try {
+        await generateFeatureChanges(request.companyId, requestId);
+        await logEvent(
+          requestId,
+          "changes",
+          "Feature change outputs and demo generated from the baseline snapshots."
+        );
+      } catch (err) {
+        await logEvent(
+          requestId,
+          "changes",
+          `Feature change outputs could not be generated: ${(err as Error).message}`,
+          undefined,
+          "warn"
+        );
+      }
       await setStatus(requestId, "AWAITING_TEAM_VALIDATION");
       await logEvent(
         requestId,

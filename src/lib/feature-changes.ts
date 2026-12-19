@@ -1,0 +1,1073 @@
+import { db } from "./db";
+import {
+  buildFeatureDemoHtml,
+  type DemoBaselineScreen,
+  type DemoDesignSystem,
+  type DemoProposedScreen,
+} from "./feature-demo";
+
+/**
+ * Per-request affected-change bundle.
+ *
+ * The baseline Sync outputs (code/design/UMLs/stories/tests/release/bugs) are
+ * frozen point-in-time snapshots. A feature request never mutates them: this
+ * module derives a versioned delta for the request across every affected
+ * dimension from the baseline snapshot plus the request's BRD, stories,
+ * diagrams, plan and prototype. The demo is built from the baseline design
+ * tokens/screens plus the proposed changes. No repository or deployment is
+ * touched.
+ */
+
+export const FEATURE_CHANGE_KINDS = [
+  "code",
+  "design",
+  "demo",
+  "uml",
+  "stories",
+  "tests",
+  "release",
+  "bugs",
+] as const;
+
+export type FeatureChangeKind = (typeof FEATURE_CHANGE_KINDS)[number];
+
+function parseJson<T>(raw: string | null | undefined, fallback: T): T {
+  if (!raw) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function asStringArray(raw: unknown): string[] {
+  if (Array.isArray(raw)) {
+    return raw.filter((item): item is string => typeof item === "string" && item.trim().length > 0);
+  }
+  return [];
+}
+
+const STOP_WORDS = new Set([
+  "about", "after", "again", "also", "and", "any", "are", "because", "been", "before", "being",
+  "between", "both", "but", "can", "could", "did", "does", "doing", "done", "each", "from",
+  "have", "having", "here", "into", "itself", "just", "more", "most", "must", "need", "needs",
+  "only", "other", "over", "same", "should", "some", "such", "than", "that", "their", "them",
+  "then", "there", "these", "they", "this", "those", "through", "under", "until", "very",
+  "want", "when", "where", "which", "while", "will", "with", "would", "your", "user", "users",
+  "feature", "request", "system", "page", "able", "using", "used", "make", "made", "like",
+]);
+
+export function extractKeywords(text: string): string[] {
+  const words = text
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((word) => word.length >= 4 && !STOP_WORDS.has(word));
+  return Array.from(new Set(words)).slice(0, 24);
+}
+
+function scoreText(text: string, keywords: string[]): number {
+  const lower = text.toLowerCase();
+  let score = 0;
+  for (const keyword of keywords) {
+    if (!keyword) continue;
+    if (lower.includes(keyword)) score += keyword.length >= 6 ? 2 : 1;
+  }
+  return score;
+}
+
+function truncate(text: string, max: number): string {
+  const clean = text.replace(/\s+/g, " ").trim();
+  return clean.length <= max ? clean : `${clean.slice(0, max - 1).trimEnd()}…`;
+}
+
+interface BaselineDesign {
+  previewUrl: string;
+  demoRoles: Array<{ role: string; email: string; password: string }>;
+  states: DemoBaselineScreen[];
+  designSystem: DemoDesignSystem | null;
+  sha: string;
+}
+
+function parseBaselineDesign(raw: string | undefined): BaselineDesign {
+  const data = parseJson<{
+    previewUrl?: unknown;
+    demoRoles?: unknown;
+    states?: unknown;
+    designSystem?: DemoDesignSystem;
+    sha?: unknown;
+  }>(raw, {});
+  const states = Array.isArray(data.states)
+    ? (data.states as DemoBaselineScreen[]).filter(
+        (state) =>
+          state &&
+          typeof state.name === "string" &&
+          typeof state.route === "string" &&
+          typeof state.screenshot === "string"
+      )
+    : [];
+  const demoRoles = Array.isArray(data.demoRoles)
+    ? (data.demoRoles as unknown[])
+        .filter(
+          (row): row is { role: string; email: string; password?: string } =>
+            Boolean(row) &&
+            typeof (row as { role?: unknown }).role === "string" &&
+            typeof (row as { email?: unknown }).email === "string"
+        )
+        .map((row) => ({ role: row.role, email: row.email, password: row.password ?? "" }))
+    : [];
+  return {
+    previewUrl: typeof data.previewUrl === "string" ? data.previewUrl : "",
+    demoRoles,
+    states,
+    designSystem: data.designSystem ?? null,
+    sha: typeof data.sha === "string" ? data.sha : "",
+  };
+}
+
+interface ProposedScreen extends DemoProposedScreen {}
+
+interface BundleContext {
+  companyId: string;
+  requestId: string;
+  baseSha: string;
+  title: string;
+  description: string;
+  acceptanceCriteria: string[];
+  narrative: string;
+  gherkin: string;
+  repo: string;
+  keywords: string[];
+  baselinePaths: string[];
+  design: BaselineDesign;
+  proposedScreens: ProposedScreen[];
+  affectedStates: DemoBaselineScreen[];
+  affectedFiles: Array<{ path: string; action: "update" | "new"; change: string }>;
+  baselineDesignNotes: string[];
+  planSteps: string[];
+  stories: Array<{
+    key: string;
+    title: string;
+    asA: string;
+    iWant: string;
+    soThat: string;
+    acceptance: string[];
+    frontend: string;
+    backend: string;
+    ux: string;
+    testing: string;
+    size: string;
+    files: string[];
+    playwright: string;
+    qaRules: Array<{ criterion?: string; given?: string; when?: string; then?: string }>;
+  }>;
+  diagrams: Array<{ kind: string; title: string; source: string; notes: string }>;
+  baselineDiagrams: Array<{ id?: string; label: string; source: string }>;
+  baselineBugs: Array<{ title: string; severity: string; detail: string; source: string }>;
+  baselineTestsExcerpt: string;
+  planSummary: string;
+  methodologyNotes: string[];
+}
+
+function buildProposedScreens(args: {
+  requestTitle: string;
+  acceptanceCriteria: string[];
+  keywords: string[];
+  baselineStates: DemoBaselineScreen[];
+  proposal: {
+    screens?: Array<{
+      id?: string;
+      name?: string;
+      route?: string | null;
+      purpose?: string;
+      states?: string[];
+      change?: string;
+    }>;
+    components?: Array<{ name?: string; change?: string; detail?: string }>;
+    flows?: string[];
+  } | null;
+  designDiff: Array<{ type?: string; target?: string; detail?: string }>;
+}): { proposed: ProposedScreen[]; affected: DemoBaselineScreen[] } {
+  const baselinePages = args.baselineStates.filter(
+    (state) => state.kind === "page" || state.kind === "role" || state.kind === "dialog" || state.kind === "auth"
+  );
+  const scored = baselinePages
+    .map((state) => ({
+      state,
+      score: scoreText(`${state.name} ${state.route} ${state.state} ${state.description ?? ""}`, args.keywords),
+    }))
+    .filter((item) => item.score > 0)
+    .sort((a, b) => b.score - a.score);
+  const affected: DemoBaselineScreen[] = [];
+  const seenRoutes = new Set<string>();
+  for (const item of scored) {
+    const key = `${item.state.route}::${item.state.state}`;
+    if (seenRoutes.has(key)) continue;
+    seenRoutes.add(key);
+    affected.push(item.state);
+    if (affected.length >= 6) break;
+  }
+
+  const diffByTarget = (name: string): string[] =>
+    args.designDiff
+      .filter((d) => d && typeof d.target === "string" && d.target.toLowerCase().includes(name.toLowerCase()))
+      .map((d) => [d.type ? `${d.type.toUpperCase()}: ` : "", d.target, d.detail ? ` — ${d.detail}` : ""].join(""))
+      .filter(Boolean)
+      .slice(0, 6);
+
+  const proposed: ProposedScreen[] = [];
+  const proposalScreens = Array.isArray(args.proposal?.screens) ? args.proposal!.screens! : [];
+  for (const screen of proposalScreens) {
+    if (!screen || typeof screen.name !== "string" || !screen.name.trim()) continue;
+    const route = typeof screen.route === "string" ? screen.route : "";
+    const exactBaseline = args.baselineStates.find(
+      (state) => route && state.route === route && (state.kind === "page" || state.kind === "role")
+    );
+    const fuzzyBaseline =
+      exactBaseline ??
+      args.baselineStates.find(
+        (state) =>
+          (state.kind === "page" || state.kind === "role") &&
+          state.name.toLowerCase() === screen.name!.toLowerCase()
+      );
+    const changes = diffByTarget(screen.name);
+    if (changes.length === 0) {
+      if (typeof screen.purpose === "string" && screen.purpose.trim()) changes.push(screen.purpose);
+      for (const ac of args.acceptanceCriteria.slice(0, 3)) changes.push(ac);
+    }
+    proposed.push({
+      name: screen.name,
+      route: route || (fuzzyBaseline?.route ?? ""),
+      change: fuzzyBaseline ? "changed" : screen.change === "changed" ? "changed" : "new",
+      purpose:
+        typeof screen.purpose === "string" && screen.purpose.trim()
+          ? screen.purpose
+          : `Screen affected by "${args.requestTitle}".`,
+      changes: changes.slice(0, 8),
+      states: asStringArray(screen.states).length
+        ? asStringArray(screen.states)
+        : ["Default", "Empty", "Loading", "Error", "Success"],
+      baselineId: fuzzyBaseline?.id ?? "",
+    });
+  }
+
+  // If no design proposal exists yet (or matched nothing), fall back to the
+  // affected baseline screens as "changed" and a new flow screen if needed.
+  if (proposed.length === 0) {
+    const affectedUnique: DemoBaselineScreen[] = [];
+    const seen = new Set<string>();
+    for (const state of affected) {
+      if (seen.has(state.route)) continue;
+      seen.add(state.route);
+      affectedUnique.push(state);
+      if (affectedUnique.length >= 4) break;
+    }
+    if (affectedUnique.length > 0) {
+      for (const state of affectedUnique) {
+        const changes = [
+          `Update "${state.name}" (${state.route}) for: ${truncate(args.requestTitle, 160)}.`,
+          ...args.acceptanceCriteria.slice(0, 3),
+        ];
+        proposed.push({
+          name: state.name,
+          route: state.route,
+          change: "changed",
+          purpose: `This existing screen is affected by "${args.requestTitle}".`,
+          changes,
+          states: ["Default", "Empty", "Loading", "Error", "Success"],
+          baselineId: state.id ?? "",
+        });
+      }
+    } else {
+      proposed.push({
+        name: truncate(args.requestTitle, 60) || "Feature flow",
+        route: "/feature",
+        change: "new",
+        purpose: `New/changed experience proposed by "${args.requestTitle}".`,
+        changes: args.acceptanceCriteria.slice(0, 6).length
+          ? args.acceptanceCriteria.slice(0, 6)
+          : [truncate(args.acceptanceCriteria[0] ?? args.requestTitle, 200)],
+        states: ["Default", "Empty", "Loading", "Error", "Success"],
+        baselineId: "",
+      });
+    }
+  }
+  return { proposed, affected };
+}
+
+function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
+  summary: string;
+  content: string;
+  dataJson: string;
+} {
+  const baselineNote =
+    ctx.baseSha
+      ? `Baseline commit \`${ctx.baseSha.slice(0, 7)}\`${ctx.repo ? ` (${ctx.repo})` : ""}.`
+      : "No baseline Sync commit was found — run the workspace Sync first for a pinned baseline.";
+
+  if (kind === "code") {
+    const files = ctx.affectedFiles;
+    const lines = [
+      `# Code changes — ${ctx.title}`,
+      "",
+      baselineNote,
+      "This is the expected code change for review. MyLittleBA is preparation-only and has not edited, committed or pushed the repository.",
+      "",
+      "## Affected files",
+      "",
+      ...(files.length
+        ? files.map(
+            (file) =>
+              `- \`${file.path}\` — **${file.action === "new" ? "new file" : "update"}**: ${file.change}`
+          )
+        : ["- No matching baseline file paths were found. Re-sync code so the workspace stores the repository tree, or refine the request wording."]),
+      "",
+      ...(ctx.planSteps.length
+        ? ["## Implementation steps", "", ...ctx.planSteps.slice(0, 12).map((step, i) => `${i + 1}. ${step}`), ""]
+        : []),
+    ];
+    return {
+      summary: files.length
+        ? `${files.length} affected file${files.length === 1 ? "" : "s"}`
+        : "No matched files",
+      content: lines.join("\n"),
+      dataJson: JSON.stringify({
+        baseSha: ctx.baseSha,
+        repo: ctx.repo,
+        files,
+        steps: ctx.planSteps,
+      }),
+    };
+  }
+
+  if (kind === "design") {
+    const components = ctx.proposedScreens.length
+      ? [
+          ...new Set([
+            ...(ctx.design.designSystem?.components ?? []).filter((name) =>
+              ctx.keywords.some((k) => name.toLowerCase().includes(k))
+            ),
+            ...ctx.proposedScreens.map((screen) => screen.name),
+          ]),
+        ].slice(0, 8)
+      : [];
+    const dsAffected =
+      ctx.keywords.some((k) =>
+        ["color", "colour", "font", "style", "theme", "brand", "token", "component", "button", "form", "field", "modal", "layout"].includes(k)
+      ) || components.length > 0;
+    const system = ctx.design.designSystem;
+    const affectedTokens = dsAffected
+      ? [
+          system?.primary ? `Primary colour: ${system.primary}` : "",
+          system?.fonts?.length ? `Fonts: ${system.fonts.slice(0, 3).join(", ")}` : "",
+          system?.radius ? `Corner radius: ${system.radius}` : "",
+          ...(ctx.baselineDesignNotes.length ? ctx.baselineDesignNotes : []),
+        ].filter(Boolean)
+      : [];
+    const lines = [
+      `# Design changes — ${ctx.title}`,
+      "",
+      baselineNote,
+      ctx.design.previewUrl
+        ? `Baseline design captured from ${ctx.design.previewUrl}. Only the affected screens and design-system impact are shown.`
+        : "No baseline preview URL was captured in the design snapshot.",
+      "",
+      "## Affected existing screens",
+      "",
+      ...(ctx.affectedStates.length
+        ? ctx.affectedStates.map(
+            (state) =>
+              `- **${state.name}** (\`${state.route}\`, ${state.kind}/${state.state}) — ${state.description || "affected by this request"}`
+          )
+        : ["- No existing screen keyword matched. See proposed new screens below."]),
+      "",
+      "## Proposed screen changes",
+      "",
+      ...(ctx.proposedScreens.length
+        ? ctx.proposedScreens.map(
+            (screen) =>
+              `- **${screen.name}**${screen.route ? ` (\`${screen.route}\`)` : ""} — ${screen.change === "new" ? "new screen" : "changed screen"}: ${screen.purpose}`
+          )
+        : ["- No screen changes were proposed."]),
+      "",
+      "## Design system impact",
+      "",
+      dsAffected
+        ? [
+            "Design-system review is required for this change.",
+            ...(components.length ? [`- Components in the touched area: ${components.join(", ")}`] : []),
+            ...affectedTokens.map((token) => `- ${token}`),
+            "- Reuse existing tokens and components unless the item above explicitly changes them.",
+          ].join("\n")
+        : "No design-system token or component change is expected — the feature reuses the existing baseline tokens and components.",
+      "",
+    ];
+    return {
+      summary: `${ctx.proposedScreens.length} screen${ctx.proposedScreens.length === 1 ? "" : "s"} · ${dsAffected ? "design system review" : "design system unchanged"}`,
+      content: lines.join("\n"),
+      dataJson: JSON.stringify({
+        baseSha: ctx.baseSha,
+        previewUrl: ctx.design.previewUrl,
+        baselineStates: ctx.affectedStates.map((state) => ({
+          id: state.id ?? "",
+          name: state.name,
+          route: state.route,
+          state: state.state,
+          kind: state.kind,
+          role: state.role ?? "",
+          description: state.description ?? "",
+        })),
+        affectedStateIds: ctx.affectedStates.map((state) => state.id ?? "").filter(Boolean),
+        proposedScreens: ctx.proposedScreens,
+        designSystem: {
+          affected: dsAffected,
+          components,
+          tokens: affectedTokens,
+        },
+      }),
+    };
+  }
+
+  if (kind === "uml") {
+    const newDiagrams = ctx.diagrams.length
+      ? ctx.diagrams.map((d) => ({ kind: d.kind, title: d.title, source: d.source, notes: d.notes }))
+      : [
+          {
+            kind: "flow",
+            title: `${ctx.title} flow`,
+            source: [
+              "flowchart TD",
+              `  A["${ctx.title.replace(/"/g, "'")}"] --> B["Start"]`,
+              ...ctx.acceptanceCriteria.slice(0, 8).map(
+                (ac, i) =>
+                  `  ${String.fromCharCode(66 + i)}["${truncate(ac, 70).replace(/"/g, "'")}"] --> ${String.fromCharCode(67 + i)}["Verified"]`
+              ),
+            ].join("\n"),
+            notes: "Generated from the request acceptance criteria.",
+          },
+        ];
+    const affectedBaseline = ctx.baselineDiagrams
+      .map((diagram) => ({
+        diagram,
+        score: scoreText(`${diagram.label} ${diagram.source}`, ctx.keywords),
+      }))
+      .filter((item) => item.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 5)
+      .map((item) => item.diagram);
+    const lines = [
+      `# UML changes — ${ctx.title}`,
+      "",
+      baselineNote,
+      "",
+      "## New and updated feature diagrams",
+      "",
+      ...newDiagrams.flatMap((d) => [
+        `### ${d.title}${d.kind ? ` (${d.kind})` : ""}`,
+        d.notes ? `\n${d.notes}\n` : "",
+        "```mermaid",
+        d.source,
+        "```",
+        "",
+      ]),
+      ...(affectedBaseline.length
+        ? [
+            "## Baseline diagrams affected",
+            "",
+            ...affectedBaseline.map(
+              (d) => `- **${d.label}** — update to show this request's new/changed flows and data.`
+            ),
+            "",
+          ]
+        : ["## Baseline diagrams affected", "", "No baseline UML matched by keyword; review the system diagram for new entities.", ""]),
+    ];
+    return {
+      summary: `${newDiagrams.length} new diagram${newDiagrams.length === 1 ? "" : "s"} · ${affectedBaseline.length} baseline affected`,
+      content: lines.join("\n"),
+      dataJson: JSON.stringify({
+        baseSha: ctx.baseSha,
+        newDiagrams,
+        affectedBaseline,
+      }),
+    };
+  }
+
+  if (kind === "stories") {
+    const stories = ctx.stories.length
+      ? ctx.stories
+      : [
+          {
+            key: "US-1",
+            title: ctx.title,
+            asA: "user",
+            iWant: truncate(ctx.description || ctx.title, 240),
+            soThat: "the requested outcome is available",
+            acceptance: ctx.acceptanceCriteria,
+            frontend: "",
+            backend: "",
+            ux: "",
+            testing: "",
+            size: "M",
+            files: ctx.affectedFiles.map((f) => f.path),
+            playwright: "",
+            qaRules: [],
+          },
+        ];
+    const content = [
+      `# User stories — ${ctx.title}`,
+      "",
+      ...stories.flatMap((story) => [
+        `## ${story.key} · ${story.title}`,
+        "",
+        `As a ${story.asA || "user"}, I want ${story.iWant || story.title}, so that ${story.soThat || "the outcome is achieved"}.`,
+        "",
+        ...(story.acceptance.length
+          ? ["**Acceptance criteria**", "", ...story.acceptance.map((ac) => `- ${ac}`), ""]
+          : []),
+        ...(story.files.length ? [`**Files:** ${story.files.map((f) => `\`${f}\``).join(", ")}`, ""] : []),
+        ...(story.testing ? [`**Testing:** ${story.testing}`, ""] : []),
+      ]),
+    ].join("\n");
+    return {
+      summary: `${stories.length} stor${stories.length === 1 ? "y" : "ies"} for this request`,
+      content,
+      dataJson: JSON.stringify({
+        baseSha: ctx.baseSha,
+        stories: stories.map((story) => ({
+          key: story.key,
+          title: story.title,
+          asA: story.asA,
+          iWant: story.iWant,
+          soThat: story.soThat,
+          acceptance: story.acceptance,
+          size: story.size,
+          files: story.files,
+        })),
+      }),
+    };
+  }
+
+  if (kind === "tests") {
+    const scenarios: Array<{
+      storyKey: string;
+      name: string;
+      given: string;
+      when: string;
+      then: string;
+    }> = [];
+    for (const story of ctx.stories) {
+      story.qaRules.forEach((rule, i) => {
+        if (!rule || (!rule.criterion && !rule.given && !rule.when && !rule.then)) return;
+        scenarios.push({
+          storyKey: story.key,
+          name: rule.criterion || `${story.title} check ${i + 1}`,
+          given: rule.given || "the baseline app is loaded",
+          when: rule.when || "the user performs the feature action",
+          then: rule.then || "the expected result is shown",
+        });
+      });
+      if (story.qaRules.length === 0) {
+        for (const ac of story.acceptance.slice(0, 3)) {
+          scenarios.push({
+            storyKey: story.key,
+            name: truncate(ac, 120),
+            given: "the user is on the affected screen",
+            when: "the user follows the feature path described in the story",
+            then: ac,
+          });
+        }
+      }
+    }
+    if (scenarios.length === 0) {
+      const source = ctx.acceptanceCriteria.length
+        ? ctx.acceptanceCriteria
+        : [ctx.title, ctx.description].filter(Boolean);
+      source.slice(0, 8).forEach((ac, i) => {
+        scenarios.push({
+          storyKey: `AC-${i + 1}`,
+          name: truncate(ac, 120),
+          given: "the baseline app is available",
+          when: "the user exercises the affected flow",
+          then: ac,
+        });
+      });
+    }
+    const regression = [
+      ...ctx.affectedStates.slice(0, 5).map(
+        (state) => `Screen \`${state.route}\` (${state.name}) still renders and its existing states work.`
+      ),
+      ...ctx.proposedScreens.slice(0, 5).map(
+        (screen) => `Proposed screen "${screen.name}"${screen.route ? ` (\`${screen.route}\`)` : ""}: ${screen.states.join(", ")}.`
+      ),
+    ];
+    const playwright = ctx.stories
+      .map((story) => story.playwright.trim())
+      .filter(Boolean)
+      .slice(0, 6);
+    const content = [
+      `# Tests — ${ctx.title}`,
+      "",
+      baselineNote,
+      "",
+      "## Acceptance scenarios",
+      "",
+      ...scenarios.flatMap((scenario) => [
+        `### ${scenario.storyKey} · ${scenario.name}`,
+        `- **Given** ${scenario.given}`,
+        `- **When** ${scenario.when}`,
+        `- **Then** ${scenario.then}`,
+        "",
+      ]),
+      "## Regression checks",
+      "",
+      ...(regression.length ? regression.map((r) => `- ${r}`) : ["- No matched baseline screens or files; re-check after Sync."]),
+      "",
+      ...(playwright.length
+        ? ["## Draft Playwright tests", "", ...playwright.flatMap((code) => ["```ts", code, "```", ""])]
+        : []),
+      ...(ctx.baselineTestsExcerpt
+        ? ["## Baseline tests reference", "", truncate(ctx.baselineTestsExcerpt, 1200), ""]
+        : []),
+    ].join("\n");
+    return {
+      summary: `${scenarios.length} scenario${scenarios.length === 1 ? "" : "s"} · ${regression.length} regression check${regression.length === 1 ? "" : "s"}`,
+      content,
+      dataJson: JSON.stringify({
+        baseSha: ctx.baseSha,
+        scenarios,
+        regression,
+        playwright,
+      }),
+    };
+  }
+
+  if (kind === "release") {
+    const highlights = ctx.acceptanceCriteria.length
+      ? ctx.acceptanceCriteria
+      : ctx.stories.map((story) => story.title);
+    const content = [
+      `# Release notes — Unreleased`,
+      "",
+      `## ${ctx.title}`,
+      "",
+      ctx.narrative ? truncate(ctx.narrative, 1200) : ctx.description || ctx.title,
+      "",
+      "### What changes for users",
+      "",
+      ...(highlights.length ? highlights.slice(0, 10).map((h) => `- ${h}`) : [`- ${ctx.title}`]),
+      "",
+      "### Affected areas",
+      "",
+      ...(ctx.proposedScreens.length
+        ? ctx.proposedScreens.map(
+            (screen) => `- Screen: **${screen.name}**${screen.route ? ` (\`${screen.route}\`)` : ""}`
+          )
+        : []),
+      ...(ctx.affectedFiles.slice(0, 6).map((file) => `- Code: \`${file.path}\` (${file.action})`)),
+      "",
+      ...(ctx.stories.length
+        ? ["### Stories included", "", ...ctx.stories.map((s) => `- ${s.key} — ${s.title}`), ""]
+        : []),
+      "Status: proposed — not yet implemented or released.",
+      "",
+    ].join("\n");
+    return {
+      summary: `${highlights.length} highlight${highlights.length === 1 ? "" : "s"} · pending release`,
+      content,
+      dataJson: JSON.stringify({
+        baseSha: ctx.baseSha,
+        title: ctx.title,
+        notes: highlights.slice(0, 10),
+        screens: ctx.proposedScreens.map((s) => s.name),
+        files: ctx.affectedFiles.slice(0, 10).map((f) => f.path),
+      }),
+    };
+  }
+
+  // bugs
+  const risks: Array<{ title: string; severity: string; detail: string; source: string }> = [];
+  for (const state of ctx.affectedStates.slice(0, 4)) {
+    risks.push({
+      title: `Regression risk on ${state.name}`,
+      severity: "medium",
+      detail: `Existing screen at ${state.route} is touched. Verify its current states (${state.state}) still behave before release.`,
+      source: "design",
+    });
+  }
+  for (const file of ctx.affectedFiles.slice(0, 4)) {
+    risks.push({
+      title: `Impact risk in ${file.path.split("/").pop() || file.path}`,
+      severity: "low",
+      detail: `${file.path} is expected to change (${file.action}). Check callers and edge cases around "${ctx.title}".`,
+      source: "code",
+    });
+  }
+  const relatedBaselineBugs = ctx.baselineBugs.filter(
+    (bug) => scoreText(`${bug.title} ${bug.detail}`, ctx.keywords) > 0
+  );
+  for (const bug of relatedBaselineBugs.slice(0, 4)) {
+    risks.push({
+      title: `Existing baseline issue: ${bug.title}`,
+      severity: bug.severity || "medium",
+      detail: `${bug.detail} Fix or confirm it does not block this change.`,
+      source: `baseline-${bug.source || "scan"}`,
+    });
+  }
+  const content = [
+    `# Bugs and risks — ${ctx.title}`,
+    "",
+    baselineNote,
+    "",
+    ...(risks.length
+      ? risks.flatMap((risk) => [
+          `## ${risk.title}`,
+          "",
+          `- Severity: ${risk.severity}`,
+          `- Source: ${risk.source}`,
+          "",
+          risk.detail,
+          "",
+        ])
+      : ["No bugs or regression risks were identified for this change.", ""]),
+  ].join("\n");
+  return {
+    summary: `${risks.length} risk${risks.length === 1 ? "" : "s"} and baseline issue${relatedBaselineBugs.length === 1 ? "" : "s"}`,
+    content,
+    dataJson: JSON.stringify({
+      baseSha: ctx.baseSha,
+      bugs: risks,
+      baselineRelated: relatedBaselineBugs,
+    }),
+  };
+}
+
+async function buildBundleContext(companyId: string, requestId: string): Promise<BundleContext> {
+  const request = await db.request.findFirst({
+    where: { id: requestId, companyId },
+    include: {
+      brd: true,
+      plan: true,
+      stories: { orderBy: { sortOrder: "asc" } },
+      diagrams: { orderBy: { kind: "asc" } },
+      designProposals: { orderBy: { createdAt: "desc" }, take: 1 },
+    },
+  });
+  if (!request) throw new Error("Request not found.");
+
+  const outputs = await db.workspaceOutput.findMany({
+    where: { companyId, kind: { in: ["code", "design", "uml", "tests", "release", "bugs", "stories"] } },
+  });
+  const byKind = new Map(outputs.map((o) => [o.kind, o]));
+  const codeOutput = byKind.get("code");
+  const designOutput = byKind.get("design");
+  const codeData = parseJson<{ paths?: unknown; repo?: unknown }>(codeOutput?.dataJson, {});
+  const baselinePaths = asStringArray(codeData.paths);
+  const design = parseBaselineDesign(designOutput?.dataJson);
+  const baseSha = codeOutput?.sourceSha || design.sha || designOutput?.sourceSha || "";
+  const repo =
+    typeof codeData.repo === "string" && codeData.repo
+      ? codeData.repo
+      : request.repoFullName || "";
+  const baselineDesignNotes: string[] = [];
+  for (const output of outputs) {
+    if (output.kind === "code" || output.kind === "design") continue;
+    if (baseSha && output.sourceSha && output.sourceSha !== baseSha) {
+      baselineDesignNotes.push(
+        `Baseline ${output.kind} is from commit ${output.sourceSha.slice(0, 7)}, not ${baseSha.slice(0, 7)} — re-sync before relying on it.`
+      );
+    }
+  }
+  if (designOutput?.sourceSha && codeOutput?.sourceSha && designOutput.sourceSha !== codeOutput.sourceSha) {
+    baselineDesignNotes.push(
+      `Design snapshot is from ${designOutput.sourceSha.slice(0, 7)} while code is ${codeOutput.sourceSha.slice(0, 7)} — re-sync design.`
+    );
+  }
+
+  const acceptanceCriteria = parseJson<string[]>(request.brd?.acceptanceCriteria, []);
+  const narrative = request.brd?.narrative ?? "";
+  const gherkin = request.brd?.gherkin ?? "";
+  const keywords = extractKeywords(
+    [
+      request.title,
+      request.description,
+      narrative,
+      gherkin,
+      ...acceptanceCriteria,
+      ...request.stories.map((story) => `${story.title} ${story.iWant} ${story.acceptance}`),
+    ].join(" ")
+  );
+
+  const planSteps = parseJson<string[]>(request.plan?.steps, []);
+  const planFiles = parseJson<string[]>(request.plan?.files, []);
+
+  const fileMap = new Map<string, { path: string; action: "update" | "new"; change: string }>();
+  const pathSet = new Set(baselinePaths);
+  for (const raw of planFiles) {
+    if (typeof raw !== "string" || !raw.trim()) continue;
+    const path = raw.trim().replace(/^\.\//, "");
+    fileMap.set(path, {
+      path,
+      action: pathSet.has(path) ? "update" : "new",
+      change: truncate(
+        planSteps.find((step) => scoreText(step, keywords) > 0) || `Implement: ${request.title}`,
+        220
+      ),
+    });
+  }
+  const matchedPaths = baselinePaths
+    .map((path) => ({ path, score: scoreText(path, keywords) }))
+    .filter((item) => item.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 10);
+  for (const item of matchedPaths) {
+    if (fileMap.has(item.path)) continue;
+    fileMap.set(item.path, {
+      path: item.path,
+      action: "update",
+      change: truncate(
+        planSteps.find((step) => scoreText(`${step} ${item.path}`, keywords) > 0) ||
+          `Update to support: ${request.title}`,
+        220
+      ),
+    });
+  }
+  const affectedFiles = Array.from(fileMap.values()).slice(0, 14);
+
+  const designProposalRow = request.designProposals[0] ?? null;
+  const proposal = designProposalRow
+    ? parseJson<{
+        screens?: Array<{
+          id?: string;
+          name?: string;
+          route?: string | null;
+          purpose?: string;
+          states?: string[];
+          change?: string;
+        }>;
+        components?: Array<{ name?: string; change?: string; detail?: string }>;
+        flows?: string[];
+      }>(designProposalRow.proposedJson, {})
+    : null;
+  const designDiff = designProposalRow
+    ? parseJson<Array<{ type?: string; target?: string; detail?: string }>>(designProposalRow.diffJson, [])
+    : [];
+  const { proposed, affected } = buildProposedScreens({
+    requestTitle: request.title,
+    acceptanceCriteria,
+    keywords,
+    baselineStates: design.states,
+    proposal,
+    designDiff,
+  });
+
+  const baselineUml = parseJson<{ diagrams?: Array<{ id?: string; label?: string; source?: string }> }>(
+    byKind.get("uml")?.dataJson,
+    {}
+  );
+  const baselineDiagrams = (baselineUml.diagrams ?? [])
+    .filter((d) => d && typeof d.source === "string")
+    .map((d) => ({ id: d.id, label: d.label ?? "Diagram", source: d.source ?? "" }));
+  const baselineBugsData = parseJson<{ bugs?: Array<{ title?: string; severity?: string; detail?: string; source?: string }> }>(
+    byKind.get("bugs")?.dataJson,
+    {}
+  );
+  const baselineBugs = (baselineBugsData.bugs ?? [])
+    .filter((b) => b && typeof b.title === "string")
+    .map((b) => ({
+      title: b.title ?? "",
+      severity: b.severity ?? "medium",
+      detail: b.detail ?? "",
+      source: b.source ?? "scan",
+    }));
+
+  const stories = request.stories.map((story) => ({
+    key: story.key,
+    title: story.title,
+    asA: story.asA,
+    iWant: story.iWant,
+    soThat: story.soThat,
+    acceptance: parseJson<string[]>(story.acceptance, []),
+    frontend: story.frontend,
+    backend: story.backend,
+    ux: story.ux,
+    testing: story.testing,
+    size: story.size,
+    files: parseJson<string[]>(story.files, []),
+    playwright: story.playwright,
+    qaRules: parseJson<Array<{ criterion?: string; given?: string; when?: string; then?: string }>>(
+      story.qaRules,
+      []
+    ),
+  }));
+
+  return {
+    companyId,
+    requestId,
+    baseSha,
+    title: request.title,
+    description: request.description,
+    acceptanceCriteria,
+    narrative,
+    gherkin,
+    repo,
+    keywords,
+    baselinePaths,
+    design,
+    proposedScreens: proposed,
+    affectedStates: affected,
+    affectedFiles,
+    baselineDesignNotes,
+    planSteps,
+    stories,
+    diagrams: request.diagrams.map((d) => ({
+      kind: d.kind,
+      title: d.title,
+      source: d.source,
+      notes: d.notes,
+    })),
+    baselineDiagrams,
+    baselineBugs,
+    baselineTestsExcerpt: byKind.get("tests")?.content ?? "",
+    planSummary: request.plan?.summary ?? "",
+    methodologyNotes: baselineDesignNotes,
+  };
+}
+
+async function upsertChange(
+  ctx: BundleContext,
+  kind: FeatureChangeKind,
+  payload: { summary: string; content: string; dataJson: string },
+  model: string
+): Promise<void> {
+  const existing = await db.featureChange.findUnique({
+    where: { requestId_kind: { requestId: ctx.requestId, kind } },
+  });
+  const version = existing ? existing.version + 1 : 1;
+  const data = {
+    companyId: ctx.companyId,
+    kind,
+    version,
+    summary: payload.summary,
+    content: payload.content.slice(0, 60000),
+    dataJson: payload.dataJson.slice(0, 500000),
+    sourceSha: ctx.baseSha,
+    model,
+    generatedAt: new Date(),
+  };
+  if (existing) {
+    await db.featureChange.update({ where: { id: existing.id }, data });
+  } else {
+    await db.featureChange.create({
+      data: { ...data, requestId: ctx.requestId },
+    });
+  }
+}
+
+/**
+ * Recompute every affected-change output and a new versioned feature demo for
+ * one request. Called after the pipeline produces stories/diagrams/prototype
+ * and whenever the BA/stakeholder asks to refresh the request outputs.
+ */
+export async function generateFeatureChanges(
+  companyId: string,
+  requestId: string
+): Promise<{ kinds: number; demoVersion: number }> {
+  const ctx = await buildBundleContext(companyId, requestId);
+
+  for (const kind of FEATURE_CHANGE_KINDS) {
+    if (kind === "demo") continue;
+    const payload = featureBundleData(ctx, kind);
+    const model = kind === "stories" && ctx.stories.length > 0 ? "pipeline" : "derived";
+    await upsertChange(ctx, kind, payload, model);
+  }
+
+  // Demo: baseline design snapshot + this request's proposed changes.
+  const previousDemo = await db.featureDemo.findFirst({
+    where: { requestId },
+    orderBy: { version: "desc" },
+    select: { version: true },
+  });
+  const demoVersion = (previousDemo?.version ?? 0) + 1;
+  const html = buildFeatureDemoHtml({
+    requestTitle: ctx.title,
+    requestDescription: ctx.description,
+    version: demoVersion,
+    baseSha: ctx.baseSha,
+    previewUrl: ctx.design.previewUrl,
+    designSystem: ctx.design.designSystem,
+    baselineScreens: ctx.design.states,
+    proposedScreens: ctx.proposedScreens,
+    notes: ctx.affectedFiles.map(
+      (file) => `${file.action === "new" ? "New" : "Update"} ${file.path} — ${file.change}`
+    ),
+    demoRoles: ctx.design.demoRoles,
+    stories: ctx.stories.map((story) => ({
+      key: story.key,
+      title: story.title,
+      asA: story.asA,
+      iWant: story.iWant,
+      soThat: story.soThat,
+    })),
+  });
+  await db.featureDemo.create({
+    data: {
+      companyId,
+      requestId,
+      version: demoVersion,
+      sourceSha: ctx.baseSha,
+      summary: `Feature demo v${demoVersion} · ${ctx.proposedScreens.length} changed area${ctx.proposedScreens.length === 1 ? "" : "s"}`,
+      html,
+    },
+  });
+  await upsertChange(
+    ctx,
+    "demo",
+    {
+      summary: `Feature demo v${demoVersion} · ${ctx.proposedScreens.length} changed screen${ctx.proposedScreens.length === 1 ? "" : "s"}`,
+      content: [
+        `# Feature demo — ${ctx.title}`,
+        "",
+        `Speculative demo version ${demoVersion}, built from the baseline snapshot${ctx.baseSha ? ` at commit \`${ctx.baseSha.slice(0, 7)}\`` : ""} plus this request's intended changes.`,
+        "",
+        "Open the demo URL to click through the changed/new screens and compare with the real baseline screenshots inside. No code, branch or deployment was touched.",
+        "",
+        ...(ctx.proposedScreens.map(
+          (screen) =>
+            `- **${screen.name}**${screen.route ? ` (\`${screen.route}\`)` : ""} — ${screen.change === "new" ? "new" : "changed"}`
+        )),
+        "",
+      ].join("\n"),
+      dataJson: JSON.stringify({
+        baseSha: ctx.baseSha,
+        version: demoVersion,
+        demoUrl: `/api/feature-demos/${requestId}`,
+        proposedScreens: ctx.proposedScreens,
+        baselineStateCount: ctx.design.states.length,
+      }),
+    },
+    "derived"
+  );
+  return { kinds: FEATURE_CHANGE_KINDS.length, demoVersion };
+}
+
+export function featureChangeKindLabel(kind: string): string {
+  switch (kind) {
+    case "code":
+      return "Code changes";
+    case "design":
+      return "Design changes";
+    case "demo":
+      return "Demo app";
+    case "uml":
+      return "UMLs";
+    case "stories":
+      return "User stories";
+    case "tests":
+      return "Tests";
+    case "release":
+      return "Release notes";
+    case "bugs":
+      return "Bugs & risks";
+    default:
+      return kind;
+  }
+}

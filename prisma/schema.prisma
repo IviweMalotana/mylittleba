@@ -102,6 +102,8 @@ model Company {
   designProposals    DesignProposal[]
   workspaceOutputs   WorkspaceOutput[]
   outputVersions     WorkspaceOutputVersion[]
+  featureChanges     FeatureChange[]
+  featureDemos       FeatureDemo[]
   notifications      Notification[]
   repoPreviews       RepoPreview[]
 }
@@ -500,6 +502,8 @@ model Request {
   stakeholderFeedback StakeholderFeedback[]
   artefacts           RequestArtefact[]
   defects             Defect[]
+  featureChanges      FeatureChange[]
+  featureDemos        FeatureDemo[]
 
   @@index([companyId])
   @@index([status])
@@ -522,6 +526,47 @@ model RequestArtefact {
 
   @@unique([requestId, kind])
   @@index([requestId])
+}
+
+// Per-request affected-change bundle generated from the baseline Sync snapshots.
+// Each kind is a versioned delta for that feature only (never a mutation of the
+// baseline): code, design, demo, uml, stories, tests, release, bugs.
+model FeatureChange {
+  id          String   @id @default(cuid())
+  companyId   String
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  requestId   String
+  request     Request  @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  kind        String
+  version     Int      @default(1)
+  summary     String   @default("")
+  content     String   @default("")
+  dataJson    String   @default("{}")
+  sourceSha   String   @default("")
+  model       String?
+  generatedAt DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([requestId, kind])
+  @@index([companyId, requestId])
+}
+
+// Versioned speculative demo per feature request: baseline app snapshot plus
+// this request's intended changes, served at /api/feature-demos/[requestId].
+model FeatureDemo {
+  id        String   @id @default(cuid())
+  companyId String
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  requestId String
+  request   Request  @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  version   Int      @default(1)
+  sourceSha String   @default("")
+  summary   String   @default("")
+  html      String
+  createdAt DateTime @default(now())
+
+  @@index([requestId, createdAt])
+  @@index([companyId, requestId])
 }
 
 // Workspace-level baseline outputs produced by the Sync task on /dashboard:

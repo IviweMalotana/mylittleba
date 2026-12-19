@@ -24,6 +24,11 @@ import {
   type DeliveryTaskView,
 } from "@/components/DeliveryTeamPanel";
 import { retryRequest } from "@/app/actions/requests";
+import { regenerateFeatureChanges } from "@/app/actions/feature-changes";
+import {
+  FEATURE_CHANGE_KINDS,
+  featureChangeKindLabel,
+} from "@/lib/feature-changes";
 import { createDesignProposal, decideDesignProposal } from "@/app/actions/design";
 import { sealValidationEvidence, validateChange } from "@/app/actions/validation";
 import { generateMissingDiagrams, promptEditDiagram, restoreDiagramVersion, updateDiagram } from "@/app/actions/diagrams";
@@ -151,6 +156,11 @@ export default async function RequestDetail(
     },
   });
   if (!request) notFound();
+
+  const featureChanges = await db.featureChange.findMany({
+    where: { requestId: request.id, companyId: user.companyId },
+  });
+  const featureChangeByKind = new Map(featureChanges.map((change) => [change.kind, change]));
 
   const company = await db.company.findUnique({
     where: { id: user.companyId },
@@ -630,6 +640,59 @@ export default async function RequestDetail(
             <strong>per-branch preview URL</strong> in <a href="/settings">Settings</a>.
           </p>
         )}
+      </div>
+
+      {/* Feature changes: versioned affected deltas against the baseline Sync */}
+      <div className="card">
+        <div className="row">
+          <h3 style={{ margin: 0 }}>Feature changes</h3>
+          <div className="spacer" />
+          {can.runPipeline(user.role) && (
+            <form action={regenerateFeatureChanges}>
+              <input type="hidden" name="requestId" value={request.id} />
+              <button className="btn secondary small" type="submit">
+                Regenerate
+              </button>
+            </form>
+          )}
+        </div>
+        <p className="small muted" style={{ marginTop: 4 }}>
+          What this request changes across the baseline snapshot — code, design,
+          design system and a clickable feature demo. Nothing is written to the
+          repository.
+        </p>
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))",
+            gap: 10,
+          }}
+        >
+          {FEATURE_CHANGE_KINDS.map((kind) => {
+            const change = featureChangeByKind.get(kind);
+            return (
+              <Link
+                key={kind}
+                href={`/requests/${request.id}/changes/${kind}`}
+                className="panel"
+                style={{
+                  padding: 12,
+                  textDecoration: "none",
+                  color: "inherit",
+                  display: "block",
+                }}
+              >
+                <strong style={{ fontSize: 13 }}>{featureChangeKindLabel(kind)}</strong>
+                <div className="small muted" style={{ marginTop: 4 }}>
+                  {change?.summary || "Not generated yet"}
+                </div>
+                <div className="small muted" style={{ marginTop: 4 }}>
+                  {change ? `v${change.version}` : "Open"}
+                </div>
+              </Link>
+            );
+          })}
+        </div>
       </div>
 
       {/* Jira link for this request */}
