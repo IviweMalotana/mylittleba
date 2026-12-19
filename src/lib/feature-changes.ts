@@ -546,20 +546,29 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
   }
 
   if (kind === "design") {
-    const components = ctx.proposedScreens.length
-      ? [
-          ...new Set([
-            ...(ctx.design.designSystem?.components ?? []).filter((name) =>
-              ctx.keywords.some((k) => name.toLowerCase().includes(k))
-            ),
-            ...ctx.proposedScreens.map((screen) => screen.name),
-          ]),
-        ].slice(0, 8)
-      : [];
+    const removalIntent = /\b(remove|removing|don'?t want|do not want|hide|no longer|get rid|disable)\b/i.test(
+      `${ctx.title} ${ctx.description}`
+    );
+    // Only list real baseline design-system components here; proposed screen
+    // names are not components and must not force a design-system review.
+    const components = (ctx.design.designSystem?.components ?? [])
+      .filter((name) => ctx.keywords.some((k) => name.toLowerCase().includes(k)))
+      .slice(0, 8);
+    const styleKeywords = [
+      "color",
+      "colour",
+      "font",
+      "style",
+      "theme",
+      "brand",
+      "token",
+      "component",
+      "modal",
+      "layout",
+    ];
     const dsAffected =
-      ctx.keywords.some((k) =>
-        ["color", "colour", "font", "style", "theme", "brand", "token", "component", "button", "form", "field", "modal", "layout"].includes(k)
-      ) || components.length > 0;
+      !removalIntent &&
+      (ctx.keywords.some((k) => styleKeywords.includes(k)) || components.length > 0);
     const system = ctx.design.designSystem;
     const affectedTokens = dsAffected
       ? [

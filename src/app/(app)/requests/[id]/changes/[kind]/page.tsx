@@ -586,7 +586,7 @@ export default async function RequestChangePage(props: {
                                       </div>
                                       <span className="ws-mock-label">Password</span>
                                       <div className="ws-mock-input" style={{ borderRadius: innerRadius }}>
-                                        ????????
+                                        Enter password
                                       </div>
                                       <div
                                         className="ws-mock-submit"
