@@ -30,6 +30,13 @@ export default async function NotificationsPage() {
     <div className="page">
       <header className="page-head">
         <div>
+          <Link
+            href="/dashboard"
+            className="small muted"
+            style={{ display: "inline-block", marginBottom: 10 }}
+          >
+            ← Workspace
+          </Link>
           <p className="eyebrow">Workspace</p>
           <h1>Notifications</h1>
           <p className="lede">

@@ -69,6 +69,13 @@ export default async function ProjectsPage() {
     <div className="page">
       <header className="page-head">
         <div>
+          <Link
+            href="/dashboard"
+            className="small muted"
+            style={{ display: "inline-block", marginBottom: 10 }}
+          >
+            ← Workspace
+          </Link>
           <p className="eyebrow">Product model</p>
           <h1>Projects</h1>
           <p className="lede">

@@ -124,6 +124,13 @@ export default async function DeliveryPage(
 
       <header className="page-head">
         <div>
+          <Link
+            href="/dashboard"
+            className="small muted"
+            style={{ display: "inline-block", marginBottom: 10 }}
+          >
+            ← Workspace
+          </Link>
           <h1>Delivery</h1>
           <p className="lede">
             What the product owner ranks first, what the team has drafted, and

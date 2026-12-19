@@ -57,6 +57,13 @@ export default async function ActivityPage(
     <div className="page">
       <header className="page-head">
         <div>
+          <Link
+            href="/dashboard"
+            className="small muted"
+            style={{ display: "inline-block", marginBottom: 10 }}
+          >
+            ← Workspace
+          </Link>
           <p className="eyebrow">History</p>
           <h1>Activity</h1>
         </div>

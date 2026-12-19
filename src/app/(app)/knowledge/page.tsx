@@ -76,6 +76,13 @@ export default async function KnowledgePage() {
     <div className="page">
       <header className="page-head">
         <div>
+          <Link
+            href="/dashboard"
+            className="small muted"
+            style={{ display: "inline-block", marginBottom: 10 }}
+          >
+            ← Workspace
+          </Link>
           <p className="eyebrow">Company voice</p>
           <h1>What MyLittleBA should know</h1>
           <p className="lede">

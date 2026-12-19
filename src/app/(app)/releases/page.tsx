@@ -105,6 +105,13 @@ export default async function ReleasesPage() {
     <div className="page">
       <header className="page-head">
         <div>
+          <Link
+            href="/dashboard"
+            className="small muted"
+            style={{ display: "inline-block", marginBottom: 10 }}
+          >
+            ← Workspace
+          </Link>
           <p className="eyebrow">What shipped</p>
           <h1>Releases</h1>
           <p className="lede">

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { requireUser } from "@/lib/guards";
 import { db } from "@/lib/db";
 import { ensureReposBackfilled, listCompanyRepos } from "@/lib/repos";
@@ -33,6 +34,13 @@ export default async function NewRequestPage(props: {
     <div>
       <header className="page-head">
         <div>
+          <Link
+            href="/dashboard"
+            className="small muted"
+            style={{ display: "inline-block", marginBottom: 10 }}
+          >
+            ← Workspace
+          </Link>
           <p className="eyebrow">Add feature</p>
           <h1>What are we changing?</h1>
           <p className="lede">

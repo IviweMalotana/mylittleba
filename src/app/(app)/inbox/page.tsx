@@ -18,6 +18,13 @@ export default async function InboxPage() {
     <div className="page">
       <header className="page-head">
         <div>
+          <Link
+            href="/dashboard"
+            className="small muted"
+            style={{ display: "inline-block", marginBottom: 10 }}
+          >
+            ← Workspace
+          </Link>
           <h1>Inbox</h1>
           <p className="muted small">
             {rows.length === 0

@@ -24,7 +24,16 @@ export default async function RequestsPage() {
       {anyActive && <AutoRefresh />}
 
       <header className="page-head">
-        <h1>Requests</h1>
+        <div>
+          <Link
+            href="/dashboard"
+            className="small muted"
+            style={{ display: "inline-block", marginBottom: 10 }}
+          >
+            ← Workspace
+          </Link>
+          <h1>Requests</h1>
+        </div>
         <Link href="/requests/new" className="btn">
           New request
         </Link>

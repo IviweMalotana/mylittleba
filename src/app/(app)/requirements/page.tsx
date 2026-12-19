@@ -117,6 +117,13 @@ export default async function RequirementsPage(
     <div className="page">
       <header className="page-head">
         <div>
+          <Link
+            href="/dashboard"
+            className="small muted"
+            style={{ display: "inline-block", marginBottom: 10 }}
+          >
+            ← Workspace
+          </Link>
           <p className="eyebrow">Living requirements</p>
           <h1>Requirements</h1>
           <p className="lede">
