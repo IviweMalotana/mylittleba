@@ -4,7 +4,6 @@ import { db } from "@/lib/db";
 import { can } from "@/lib/auth";
 import { features } from "@/lib/env";
 import { disconnectGithub, unsyncGithubWorkspace } from "@/app/actions/company";
-import { connectFigma, disconnectFigma } from "@/app/actions/figma";
 import { chooseWorkspaceRepo } from "@/app/actions/workspace";
 import { listUserRepos } from "@/lib/github";
 import {
@@ -47,18 +46,6 @@ const GITHUB_ERRORS: Record<string, string> = {
   forbidden: "Only owners and admins can connect GitHub.",
 };
 
-const FIGMA_MESSAGES: Record<string, string> = {
-  connected: "Figma connected. The next baseline will read it.",
-  disconnected: "Figma disconnected.",
-  invalid: "That token could not read the file. Check the token and file.",
-  "file-required": "Add the Figma file URL or key.",
-  "token-required": "Add a Figma token the first time.",
-  oauth_connected: "Figma connected. Paste your file link to finish.",
-  token_failed: "Figma did not complete the connection. Try again.",
-  state_mismatch: "The Figma sign-in expired. Try connecting again.",
-  oauth_not_configured: "Figma one-click is not configured on this deployment.",
-};
-
 export default async function SettingsPage(
   props: {
     searchParams?: Promise<{ [key: string]: string | string[] | undefined }>;
@@ -71,10 +58,6 @@ export default async function SettingsPage(
     where: { id: user.companyId },
   });
 
-  const [jira, figma] = await Promise.all([
-    db.jiraConnection.findUnique({ where: { companyId: user.companyId } }),
-    db.figmaConnection.findUnique({ where: { companyId: user.companyId } }),
-  ]);
   const outputs = await listWorkspaceOutputs(user.companyId);
   const syncRunning = outputs.some(
     (output) => output.status === "queued" || output.status === "running"
@@ -129,10 +112,6 @@ export default async function SettingsPage(
   const errorMessage = errorKey
     ? GITHUB_ERRORS[errorKey] ?? `GitHub connection failed (${errorKey}).`
     : null;
-  const figmaKey = typeof searchParams?.figma === "string" ? searchParams.figma : null;
-  const figmaMessage = figmaKey ? FIGMA_MESSAGES[figmaKey] ?? null : null;
-  const previewSaved = searchParams?.preview === "saved";
-
   return (
     <div className="page settings-page">
       {syncRunning && <AutoRefresh />}
@@ -146,8 +125,8 @@ export default async function SettingsPage(
             ← Workspace
           </Link>
           <p className="eyebrow">Settings</p>
-          <h1>Connect</h1>
-          <p className="lede">GitHub, Jira and Figma for this workspace.</p>
+          <h1>Settings</h1>
+          <p className="lede">Connect one repository and sync the workspace baseline.</p>
         </div>
       </header>
 
@@ -159,11 +138,6 @@ export default async function SettingsPage(
       {codeMessage && (
         <div className={codeParam === "error" || codeParam === "forbidden" || codeParam === "unsync-first" ? "error" : "notice"} style={{ marginBottom: 14 }}>
           {codeMessage}
-        </div>
-      )}
-      {previewSaved && (
-        <div className="notice" style={{ marginBottom: 14 }}>
-          Preview app saved. Sync Design again to capture screens from it.
         </div>
       )}
       {errorMessage && (
@@ -446,7 +420,7 @@ export default async function SettingsPage(
                                 : output.status === "queued"
                                   ? "Waiting"
                                   : output.isDone && output.updatedAt
-                                    ? `Synced ${new Date(output.updatedAt).toLocaleString("en-GB", {
+                                    ? `${allDone ? "Synced" : "Done"} ${new Date(output.updatedAt).toLocaleString("en-GB", {
                                         day: "numeric",
                                         month: "short",
                                         hour: "2-digit",
@@ -489,219 +463,6 @@ export default async function SettingsPage(
                 })}
               </ul>
             </>
-          )}
-        </div>
-      </section>
-
-      <section className="panel" id="jira">
-        <div className="panel-head">
-          <h2>Jira</h2>
-          <span className={`badge ${jira ? "ok" : ""}`}>
-            {jira ? "Connected" : "Not connected"}
-          </span>
-        </div>
-        <div className="panel-body stack">
-          <p className="muted small" style={{ margin: 0 }}>
-            {jira ? (
-              <>
-                <span className="mono">{jira.baseUrl}</span>
-                {" · "}
-                <span className="mono">{jira.email}</span>
-              </>
-            ) : (
-              "Connect a Jira site to file delivery tickets."
-            )}
-          </p>
-          <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-            {features.jiraOAuth ? (
-              <a
-                href={`/api/oauth/jira/start?next=/settings`}
-                className="btn secondary small"
-              >
-                {jira ? "Reconnect Jira" : "Connect Jira"}
-              </a>
-            ) : (
-              <Link href="/integrations/jira?next=/settings" className="btn secondary small">
-                {jira ? "Manage Jira" : "Connect Jira"}
-              </Link>
-            )}
-            {jira && manage && !features.jiraOAuth && (
-              <span className="muted small">API token connection</span>
-            )}
-          </div>
-        </div>
-      </section>
-
-      <section className="panel" id="figma">
-        <div className="panel-head">
-          <h2>Figma</h2>
-          <span className={`badge ${figma ? "ok" : ""}`}>
-            {figma ? "Connected" : "Not connected"}
-          </span>
-        </div>
-        <div className="panel-body stack">
-          {figma?.defaultFileKey && (
-            <p className="small" style={{ margin: 0 }}>
-              Default file: <span className="mono">{figma.defaultFileKey}</span>
-            </p>
-          )}
-          {figmaMessage && <p className="small" style={{ margin: 0 }}>{figmaMessage}</p>}
-          {manage && !figma && features.figmaOAuth && (
-            <div>
-              <a
-                href="/api/oauth/figma/start?next=/settings"
-                className="btn secondary small"
-              >
-                Connect Figma
-              </a>
-              <p className="muted small" style={{ margin: "6px 0 0" }}>
-                One click — sign in to Figma, then paste the file link below if asked.
-              </p>
-            </div>
-          )}
-          {manage && (figma || !features.figmaOAuth) && (
-            <form action={connectFigma} className="stack" style={{ gap: 8 }}>
-              <input type="hidden" name="next" value="/settings" />
-              {!(figma && figma.authType === "oauth") && (
-                <input
-                  className="form-input"
-                  name="token"
-                  type="password"
-                  autoComplete="off"
-                  aria-label="Figma personal access token"
-                  placeholder={
-                    figma ? "Figma token (leave blank to keep)" : "Figma personal access token (figd_...)"
-                  }
-                />
-              )}
-              {!figma && (
-                <p className="muted small" style={{ margin: 0 }}>
-                  Get a token from{" "}
-                  <a
-                    href="https://www.figma.com/developers/api#access-tokens"
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    Figma → Settings → Personal access tokens ↗
-                  </a>
-                </p>
-              )}
-              <input
-                className="form-input"
-                name="file"
-                required
-                defaultValue={figma?.defaultFileKey ?? ""}
-                aria-label="Figma file URL or key"
-                placeholder="Paste your Figma file link"
-              />
-              <input
-                className="form-input"
-                name="prototype"
-                defaultValue={figma?.defaultPrototypeUrl ?? ""}
-                aria-label="Existing prototype URL"
-                placeholder="Existing prototype URL (optional)"
-              />
-              <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-                <button className="btn secondary small" type="submit">
-                  {figma ? "Save Figma file" : "Connect Figma"}
-                </button>
-              </div>
-            </form>
-          )}
-          {figma && manage && (
-            <form action={disconnectFigma}>
-              <button className="btn danger small" type="submit">
-                Disconnect Figma
-              </button>
-            </form>
-          )}
-        </div>
-      </section>
-
-      <section className="panel" id="preview">
-        <div className="panel-head">
-          <h2>Live preview app</h2>
-          <span className={`badge ${company?.appBaseUrl ? "ok" : ""}`}>
-            {company?.appBaseUrl ? "Configured" : "Not configured"}
-          </span>
-        </div>
-        <div className="panel-body stack">
-          <p className="muted small" style={{ margin: 0 }}>
-            The rebuilt app that Design sync crawls and the{" "}
-            <strong>Live app ↗</strong> button opens. Use the URL that
-            auto-deploys from the connected repository (not a manually uploaded
-            snapshot) so Design always captures the latest code. Config is
-            remembered per repository.
-          </p>
-          {manage ? (
-            <form action="/api/workspace/preview" method="post" className="stack" style={{ gap: 8 }}>
-              <input type="hidden" name="next" value="/settings" />
-              <input
-                className="form-input"
-                name="appBaseUrl"
-                type="url"
-                required
-                defaultValue={company?.appBaseUrl ?? ""}
-                placeholder="https://your-app.example.com"
-                aria-label="Live app URL"
-              />
-              <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-                <input
-                  className="form-input"
-                  style={{ maxWidth: 150 }}
-                  name="appLoginPath"
-                  defaultValue={company?.appLoginPath ?? "/login"}
-                  placeholder="/login"
-                  aria-label="Login path"
-                />
-                <select
-                  className="form-input"
-                  style={{ maxWidth: 220 }}
-                  name="device"
-                  defaultValue={company?.previewDevice ?? "desktop"}
-                  aria-label="Preview device"
-                >
-                  <option value="desktop">Desktop preview</option>
-                  <option value="mobile">Mobile phone frame</option>
-                </select>
-              </div>
-              <input
-                className="form-input"
-                name="appTestEmail"
-                type="email"
-                defaultValue={company?.appTestEmail ?? ""}
-                placeholder="Demo test account email"
-                aria-label="Demo test account email"
-              />
-              <input
-                className="form-input"
-                name="appTestPassword"
-                type="password"
-                autoComplete="off"
-                placeholder={
-                  company?.appBaseUrl
-                    ? "Demo password (leave blank to keep)"
-                    : "Demo test account password"
-                }
-                aria-label="Demo test account password"
-              />
-              <textarea
-                className="form-input"
-                style={{ minHeight: 64 }}
-                name="roles"
-                placeholder={"Role accounts, one per line (leave blank to keep current):\nowner | owner@example.com | password"}
-                aria-label="Demo role accounts"
-              />
-              <div className="row" style={{ gap: 8 }}>
-                <button className="btn secondary small" type="submit">
-                  Save preview app &amp; reset design
-                </button>
-              </div>
-            </form>
-          ) : (
-            <p className="small muted" style={{ margin: 0 }}>
-              Ask an owner or admin to configure the preview app.
-            </p>
           )}
         </div>
       </section>

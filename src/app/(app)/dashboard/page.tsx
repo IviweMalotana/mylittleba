@@ -6,7 +6,12 @@ import { NewRequestChat } from "@/components/NewRequestChat";
 import { WorkspaceSidebar } from "@/components/WorkspaceSidebar";
 import { features } from "@/lib/env";
 import { ensureReposBackfilled, listCompanyRepos } from "@/lib/repos";
-import { listWorkspaceOutputs, syncComplete } from "@/lib/sync";
+import {
+  SYNC_ACTIVITY,
+  listWorkspaceOutputs,
+  overallProgress,
+  syncComplete,
+} from "@/lib/sync";
 
 export const dynamic = "force-dynamic";
 
@@ -45,6 +50,8 @@ export default async function Workspace(
   const syncRequired = Boolean(company?.githubConnected && company.githubDefaultRepo);
   const locked = syncRequired && !syncComplete(outputs);
   const syncRunning = outputs.some((output) => output.isRunning);
+  const activeStep = outputs.find((output) => output.status === "running") ?? null;
+  const syncPercent = overallProgress(outputs);
   const initialMessage = [searchParams?.title, searchParams?.description ?? searchParams?.bug]
     .filter(Boolean)
     .join("\n\n");
@@ -68,16 +75,54 @@ export default async function Workspace(
         )}
 
         {locked ? (
-          <div className="notice ws-chat-lock">
-            <strong>Complete Sync first.</strong> The workspace needs its baseline
-            code, design, UMLs, stories, tests, release notes and bugs from your
-            repository before new features can be filed.
-            <div style={{ marginTop: 12 }}>
-              <Link href="/settings#sync" className="btn small">
-                {syncRunning ? "View Sync progress" : "Open Sync"}
-              </Link>
+          syncRunning ? (
+            <div className="notice ws-chat-lock">
+              <strong>
+                Sync is running —{" "}
+                {activeStep ? SYNC_ACTIVITY[activeStep.kind] : "Starting..."}
+              </strong>
+              <p className="small" style={{ margin: "8px 0 10px" }}>
+                New features unlock automatically when the baseline finishes. This
+                page refreshes as each step completes.
+              </p>
+              <div
+                role="progressbar"
+                aria-valuenow={syncPercent}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                style={{ height: 5, width: "100%", background: "#ececec", overflow: "hidden" }}
+              >
+                <div
+                  style={{
+                    height: "100%",
+                    width: `${syncPercent}%`,
+                    background: "#555",
+                    transition: "width .4s ease",
+                  }}
+                />
+              </div>
+              <div className="row" style={{ gap: 10, marginTop: 12, alignItems: "center" }}>
+                <span className="small muted">{syncPercent}% complete</span>
+                <div className="spacer" />
+                <Link href="/settings#sync" className="btn secondary small">
+                  View full progress
+                </Link>
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="notice ws-chat-lock">
+              <strong>Complete Sync first.</strong> The workspace needs its baseline
+              code, design, UMLs, stories, tests, release notes and bugs from your
+              repository before new features can be filed.
+              <div style={{ marginTop: 12 }}>
+                <Link href="/settings#sync" className="btn small">
+                  {outputs.some((output) => output.isDone || output.everDone)
+                    ? "Finish Sync"
+                    : "Open Sync"}
+                </Link>
+              </div>
+            </div>
+          )
         ) : (
           <NewRequestChat
             defaultRepo={activeRepo}
