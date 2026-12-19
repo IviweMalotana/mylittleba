@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/guards";
 import { db } from "@/lib/db";
+import { can } from "@/lib/auth";
+import { deleteRequest } from "@/app/actions/requests";
 
 function statusDot(status: string): string {
   if (status === "DONE" || status === "READY_FOR_DEV") return "done";
@@ -28,6 +30,7 @@ export async function WorkspaceSidebar({ activeId }: { activeId?: string }) {
     }),
   ]);
   const nextPath = activeId ? `/requests/${activeId}` : "/dashboard";
+  const canDelete = can.runPipeline(user.role) || can.manageCompany(user.role);
 
   return (
     <aside className="ws-side" aria-label="Features">
@@ -56,16 +59,31 @@ export async function WorkspaceSidebar({ activeId }: { activeId?: string }) {
             {requests.map((request) => {
               const active = request.id === activeId;
               return (
-                <Link
-                  key={request.id}
-                  href={`/requests/${request.id}`}
-                  className={`ws-side-item${active ? " active" : ""}`}
-                  aria-current={active ? "page" : undefined}
-                  title={request.title}
-                >
-                  <span className={`ws-side-dot ${statusDot(request.status)}`} aria-hidden />
-                  <span className="ws-side-title">{request.title}</span>
-                </Link>
+                <div key={request.id} className={`ws-side-row${active ? " active" : ""}`}>
+                  <Link
+                    href={`/requests/${request.id}`}
+                    className={`ws-side-item${active ? " active" : ""}`}
+                    aria-current={active ? "page" : undefined}
+                    title={request.title}
+                  >
+                    <span className={`ws-side-dot ${statusDot(request.status)}`} aria-hidden />
+                    <span className="ws-side-title">{request.title}</span>
+                  </Link>
+                  {canDelete && (
+                    <form action={deleteRequest} className="ws-side-delete-form">
+                      <input type="hidden" name="requestId" value={request.id} />
+                      <input type="hidden" name="next" value={nextPath} />
+                      <button
+                        type="submit"
+                        className="ws-side-delete"
+                        aria-label={`Delete ${request.title}`}
+                        title="Delete request"
+                      >
+                        ×
+                      </button>
+                    </form>
+                  )}
+                </div>
               );
             })}
           </nav>

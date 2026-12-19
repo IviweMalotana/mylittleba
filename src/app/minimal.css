@@ -1268,3 +1268,19 @@ pre {
   .ws-beforeafter-row { grid-template-columns: 1fr; }
   .ws-ba-arrow { display: none; }
 }
+
+/* Delete request controls in the feature sidebar */
+.ws-side-row { display: flex; align-items: center; gap: 2px; border-radius: 7px; }
+.ws-side-row:hover { background: #f5f4f0; }
+.ws-side-row.active { background: #f0efeb; }
+.ws-side-row .ws-side-item { flex: 1; min-width: 0; background: transparent !important; }
+.ws-side-delete-form { flex: 0 0 auto; margin: 0; padding-right: 4px; }
+.ws-side-delete {
+  width: 22px; height: 22px; display: grid; place-items: center;
+  border: 1px solid #c0392b; border-radius: 6px; background: #fff;
+  color: #c0392b; font-size: 15px; line-height: 1; cursor: pointer;
+}
+.ws-side-delete:hover { background: #c0392b; color: #fff; }
+
+.btn.danger { border-color: #c0392b; background: #c0392b; color: #ffffff; }
+.btn.danger:hover { background: #a33a2f; border-color: #a33a2f; }

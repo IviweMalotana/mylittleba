@@ -5,7 +5,7 @@ import { db } from "@/lib/db";
 import { can } from "@/lib/auth";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { WorkspaceSidebar } from "@/components/WorkspaceSidebar";
-import { retryProposal } from "@/app/actions/requests";
+import { deleteRequest, retryProposal } from "@/app/actions/requests";
 import { regenerateFeatureChanges } from "@/app/actions/feature-changes";
 import { startProposal } from "@/lib/proposal";
 import {
@@ -107,9 +107,20 @@ export default async function RequestDetail(
       {(generating || shouldKickoff) && <AutoRefresh />}
       <WorkspaceSidebar activeId={request.id} />
       <main className="ws-chat-main">
-        <div className="ws-chat-head">
-          <p className="eyebrow" style={{ margin: 0 }}>Feature</p>
-          <h1 className="ws-chat-title">{request.title}</h1>
+        <div className="ws-chat-head row" style={{ alignItems: "flex-start", gap: 12 }}>
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <p className="eyebrow" style={{ margin: 0 }}>Feature</p>
+            <h1 className="ws-chat-title">{request.title}</h1>
+          </div>
+          {(canRun || can.manageCompany(user.role)) && (
+            <form action={deleteRequest} style={{ flex: "0 0 auto" }}>
+              <input type="hidden" name="requestId" value={request.id} />
+              <input type="hidden" name="next" value="/dashboard" />
+              <button className="btn danger small" type="submit" title="Delete this request">
+                Delete
+              </button>
+            </form>
+          )}
         </div>
 
         {generating && (

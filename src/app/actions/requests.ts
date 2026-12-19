@@ -218,3 +218,39 @@ export async function retryRequest(formData: FormData): Promise<void> {
   revalidatePath(`/requests/${requestId}`);
   redirect(`/requests/${requestId}`);
 }
+
+/** Delete a request and its generated outputs. Scoped to the active workspace. */
+export async function deleteRequest(formData: FormData): Promise<void> {
+  const user = await requireUser();
+  const requestId = String(formData.get("requestId") ?? "");
+  if (!requestId) redirect("/dashboard");
+  if (!can.runPipeline(user.role) && !can.manageCompany(user.role)) {
+    redirect("/dashboard");
+  }
+  const request = await db.request.findFirst({
+    where: { id: requestId, companyId: user.companyId },
+    select: { id: true, title: true },
+  });
+  if (!request) redirect("/dashboard");
+
+  // Stop any queued proposal/sync work aimed at this request before removing
+  // it; Jobs have no FK to Request, so clear them explicitly.
+  await db.job
+    .updateMany({
+      where: {
+        requestId,
+        status: { in: ["queued", "running"] },
+      },
+      data: { status: "error", error: "Request deleted", nextAttemptAt: null },
+    })
+    .catch(() => null);
+  await db.job.deleteMany({ where: { requestId } }).catch(() => null);
+  await db.request.delete({ where: { id: request.id } });
+
+  revalidatePath("/dashboard");
+  revalidatePath("/requests");
+  revalidatePath("/", "layout");
+  const nextRaw = String(formData.get("next") ?? "/dashboard");
+  const safeNext = /^\/(?!\/)/.test(nextRaw) ? nextRaw : "/dashboard";
+  redirect(safeNext.startsWith(`/requests/${requestId}`) ? "/dashboard" : safeNext);
+}
