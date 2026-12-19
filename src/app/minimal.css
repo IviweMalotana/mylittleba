@@ -1309,3 +1309,11 @@ pre {
   white-space: pre-wrap; overflow-wrap: anywhere;
   font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; line-height: 1.55;
 }
+
+/* Jira handoff grid on code change detail */
+.ws-jira-grid {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px;
+}
+.ws-jira-size { display: block; margin-top: 6px; font-size: 30px; font-weight: 500; letter-spacing: -0.04em; line-height: 1; }
+@media (max-width: 900px) { .ws-jira-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .ws-jira-grid { grid-template-columns: 1fr; } }

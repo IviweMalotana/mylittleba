@@ -395,7 +395,14 @@ function buildProposedScreens(args: {
       .slice(0, 6);
 
   const proposed: ProposedScreen[] = [];
-  const proposalScreens = Array.isArray(args.proposal?.screens) ? args.proposal!.screens! : [];
+  const allProposalScreens = Array.isArray(args.proposal?.screens) ? args.proposal!.screens! : [];
+  // Drop proposal screens that have nothing to do with this request; they are
+  // usually boilerplate carried over from the whole design proposal.
+  const proposalScreens = allProposalScreens.filter((screen) => {
+    if (!screen || typeof screen.name !== "string") return false;
+    const text = `${screen.name} ${screen.route ?? ""} ${screen.purpose ?? ""}`;
+    return scoreText(text, args.keywords) > 0;
+  });
   for (const screen of proposalScreens) {
     if (!screen || typeof screen.name !== "string" || !screen.name.trim()) continue;
     const route = typeof screen.route === "string" ? screen.route : "";
@@ -1021,6 +1028,12 @@ async function buildBundleContext(companyId: string, requestId: string): Promise
   if (/\bowner\b/.test(scopeLower)) aliases.push("owner", "role", "admin");
   const keywords = Array.from(new Set([...baseKeywords, ...aliases]));
   const fileKeywords = Array.from(new Set([...scopeBase, ...aliases]));
+  const screenKeywords = Array.from(
+    new Set([
+      ...scopeBase,
+      ...aliases.filter((alias) => ["login", "auth", "signin", "demo"].includes(alias)),
+    ])
+  );
 
   const planSteps = parseJson<string[]>(request.plan?.steps, []);
   const planFiles = parseJson<string[]>(request.plan?.files, []);
@@ -1137,7 +1150,7 @@ async function buildBundleContext(companyId: string, requestId: string): Promise
   const { proposed, affected } = buildProposedScreens({
     requestTitle: request.title,
     acceptanceCriteria,
-    keywords,
+    keywords: screenKeywords,
     baselineStates: design.states,
     proposal,
     designDiff,

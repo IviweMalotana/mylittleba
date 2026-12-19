@@ -63,6 +63,9 @@ export default async function RequestChangePage(props: {
       title: true,
       description: true,
       brd: { select: { acceptanceCriteria: true } },
+      featureChanges: {
+        select: { kind: true, summary: true, version: true },
+      },
     },
   });
   if (!request) notFound();
@@ -71,7 +74,7 @@ export default async function RequestChangePage(props: {
     where: { requestId_kind: { requestId: request.id, kind } },
   });
   const latestDemo =
-    kind === "demo"
+    kind === "demo" || kind === "design"
       ? await db.featureDemo.findFirst({
           where: { requestId: request.id, companyId: user.companyId },
           orderBy: { version: "desc" },
@@ -213,6 +216,51 @@ export default async function RequestChangePage(props: {
     ? (data.affectedBaseline as Array<{ label?: string; source?: string }>)
     : [];
 
+  // Jira-style handoff sizing for code changes: estimate development and
+  // testing effort, list dependencies and what else is affected.
+  const changedLineCount = codeFiles.reduce((total, file) => {
+    return (
+      total +
+      (file.hunks ?? []).reduce(
+        (sum, hunk) => sum + (hunk.before ?? []).filter((line) => line.removed).length,
+        0
+      )
+    );
+  }, 0);
+  const devSize =
+    codeFiles.length <= 1 && changedLineCount <= 30
+      ? "S"
+      : codeFiles.length <= 4 && changedLineCount <= 120
+        ? "M"
+        : "L";
+  const testSize =
+    acceptanceCriteria.length <= 3 ? "S" : acceptanceCriteria.length <= 6 ? "M" : "L";
+  const otherChanges = request.featureChanges.filter((item) => item.kind !== kind);
+  const changeSummary = (otherKind: string) =>
+    otherChanges.find((item) => item.kind === otherKind)?.summary ?? "";
+  const dependencyLabels = Array.from(
+    new Set([
+      ...codeFiles
+        .map((file) => file.path)
+        .filter((path): path is string => Boolean(path)),
+      ...proposedScreens
+        .map((screen) => `${screen.name ?? "Screen"}${screen.route ? ` (${screen.route})` : ""}`)
+        .filter(Boolean),
+    ])
+  );
+  const affectedArtefacts: string[] = [
+    proposedScreens.length > 0
+      ? `Design screen${proposedScreens.length === 1 ? "" : "s"}: ${proposedScreens
+          .map((screen) => screen.name)
+          .filter(Boolean)
+          .join(", ")}`
+      : "",
+    changeSummary("stories") ? `User stories: ${changeSummary("stories")}` : "",
+    changeSummary("tests") ? `Tests: ${changeSummary("tests")}` : "",
+    changeSummary("release") ? `Release notes: ${changeSummary("release")}` : "",
+    changeSummary("demo") ? `Demo: ${changeSummary("demo")}` : "",
+  ].filter(Boolean);
+
   return (
     <div className="settings-page ws-change-detail">
       <div className="row" style={{ marginBottom: 10 }}>
@@ -249,17 +297,62 @@ export default async function RequestChangePage(props: {
         </div>
       </header>
 
-      <div className="row" style={{ gap: 8, flexWrap: "wrap", marginBottom: 20 }}>
-        {FEATURE_CHANGE_KINDS.map((item) => (
-          <Link
-            key={item}
-            href={`/requests/${request.id}/changes/${item}`}
-            className={`btn small ${item === kind ? "" : "secondary"}`}
-          >
-            {featureChangeKindLabel(item)}
-          </Link>
-        ))}
-      </div>
+      {kind === "code" && (
+        <section className="panel ws-jira-handoff" style={{ marginBottom: 8 }}>
+          <div className="panel-head">
+            <h2>Jira handoff</h2>
+          </div>
+          <div className="panel-body">
+            <div className="ws-jira-grid">
+              <div>
+                <span className="ws-ba-label">Development size</span>
+                <strong className="ws-jira-size">{devSize}</strong>
+                <p className="small muted" style={{ margin: "4px 0 0" }}>
+                  {codeFiles.length} file{codeFiles.length === 1 ? "" : "s"}
+                  {changedLineCount > 0 ? ` · ~${changedLineCount} line${changedLineCount === 1 ? "" : "s"} changed` : ""}
+                </p>
+              </div>
+              <div>
+                <span className="ws-ba-label">Testing size</span>
+                <strong className="ws-jira-size">{testSize}</strong>
+                <p className="small muted" style={{ margin: "4px 0 0" }}>
+                  {acceptanceCriteria.length} acceptance criteria
+                  {changeSummary("tests") ? ` · ${changeSummary("tests")}` : ""}
+                </p>
+              </div>
+              <div>
+                <span className="ws-ba-label">Dependencies</span>
+                {dependencyLabels.length > 0 ? (
+                  <ul className="small" style={{ margin: "4px 0 0", paddingLeft: 16 }}>
+                    {dependencyLabels.slice(0, 8).map((dep) => (
+                      <li key={dep} style={{ overflowWrap: "anywhere" }}>{dep}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="small muted" style={{ margin: "4px 0 0" }}>None identified</p>
+                )}
+                {sourceSha ? (
+                  <p className="small muted" style={{ margin: "6px 0 0" }}>
+                    Baseline commit <span className="mono">{sourceSha.slice(0, 7)}</span>
+                  </p>
+                ) : null}
+              </div>
+              <div>
+                <span className="ws-ba-label">What else is affected</span>
+                {affectedArtefacts.length > 0 ? (
+                  <ul className="small" style={{ margin: "4px 0 0", paddingLeft: 16 }}>
+                    {affectedArtefacts.map((item) => (
+                      <li key={item}>{item}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="small muted" style={{ margin: "4px 0 0" }}>Nothing else identified</p>
+                )}
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
 
       {!change && !latestDemo ? (
         <section className="panel">
@@ -384,6 +477,43 @@ export default async function RequestChangePage(props: {
 
           {kind === "design" && (
             <>
+              {latestDemo && (
+                <section className="panel">
+                  <div className="panel-head">
+                    <div>
+                      <h2>Proposed design preview</h2>
+                      <p className="small muted" style={{ margin: "4px 0 0" }}>
+                        Visual speculative preview of the changed screens built from the
+                        baseline design snapshot. Not deployed code.
+                      </p>
+                    </div>
+                    <a
+                      className="btn small"
+                      href={`/api/feature-demos/${request.id}?v=${latestDemo.version}`}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Open preview ↗
+                    </a>
+                  </div>
+                  <div className="panel-body">
+                    <iframe
+                      key={latestDemo.version}
+                      title={`Proposed design preview: ${request.title}`}
+                      src={`/api/feature-demos/${request.id}?v=${latestDemo.version}`}
+                      sandbox="allow-scripts"
+                      referrerPolicy="no-referrer"
+                      style={{
+                        width: "100%",
+                        height: 600,
+                        border: "1px solid #e6e6e6",
+                        borderRadius: 8,
+                        background: "#fff",
+                      }}
+                    />
+                  </div>
+                </section>
+              )}
               <section className="panel">
                 <div className="panel-head">
                   <h2>Before vs proposed screens</h2>
