@@ -178,8 +178,8 @@ h4 {
 .page-head {
   align-items: flex-end;
   margin-bottom: 56px;
-  padding-bottom: 28px;
-  border-bottom: 1px solid #e6e6e6;
+  padding-bottom: 0;
+  border-bottom: 0;
 }
 
 .page-head h1 {
