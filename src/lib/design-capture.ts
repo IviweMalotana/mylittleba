@@ -780,52 +780,39 @@ export async function captureProposedDesignScreens(args: {
       try {
         await page.goto(`${baseUrl}${route}`, { waitUntil: "networkidle", timeout: 25000 });
         await page.waitForTimeout(500);
-        const removed = await page.evaluate((keywords: string[]) => {
-          const norm = (el: Element) =>
-            ((el as HTMLElement).innerText || el.textContent || "")
-              .replace(/\s+/g, " ")
-              .trim()
-              .toLowerCase();
-          const matches = (el: Element) => {
+        const removed = Number(await page.evaluate(`(() => {
+          const keywords = ${JSON.stringify(terms)};
+          const norm = (el) => ((el.innerText || el.textContent || "").replace(/\\s+/g, " ").trim().toLowerCase());
+          const matches = (el) => {
             const text = norm(el);
             if (!text || text.length > 260) return false;
             return keywords.some((keyword) => text.includes(keyword));
           };
-          const all = Array.from(
-            document.querySelectorAll("button, a, form, p, label, div, span, li, h1, h2, h3")
-          );
-          const candidates = all.filter(
-            (el) =>
-              matches(el) &&
-              !Array.from(el.querySelectorAll("*")).some((child) => matches(child))
-          );
-          const removedTargets = new Set<Element>();
+          const all = Array.from(document.querySelectorAll("button, a, form, p, label, div, span, li, h1, h2, h3"));
+          const candidates = all.filter((el) => matches(el) && !Array.from(el.querySelectorAll("*")).some((child) => matches(child)));
+          const removedTargets = [];
           for (const el of candidates) {
             if (!el.isConnected) continue;
             if (el.closest("header, nav, footer")) continue;
             const text = norm(el);
             const form = el.closest("form");
-            let target: Element | null = null;
-            if (el.matches("button, a")) {
-              target = form || el;
-            } else if (form && keywords.some((k) => text.includes(k))) {
-              target = form;
-            } else {
-              target = el;
-            }
+            let target = null;
+            if (el.matches("button, a")) target = form || el;
+            else if (form && keywords.some((k) => text.includes(k))) target = form;
+            else target = el;
             if (target && target !== document.body && target !== document.documentElement) {
               target.remove();
-              removedTargets.add(target);
+              removedTargets.push(target);
             }
           }
-          if (removedTargets.size > 0) {
+          if (removedTargets.length > 0) {
             document.querySelectorAll(".auth-divider, [class*='divider']").forEach((el) => {
               const text = norm(el);
               if (text === "or" || text === "") el.remove();
             });
           }
-          return removedTargets.size;
-        }, terms);
+          return removedTargets.length;
+        })()`));
         if (removed > 0) {
           await page.waitForTimeout(250);
           const buffer = await page.screenshot({ type: "jpeg", quality: 55 });
