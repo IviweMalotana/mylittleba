@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/guards";
 import { db } from "@/lib/db";
 import { can } from "@/lib/auth";
+import { env } from "@/lib/env";
 import { MarkdownView } from "@/components/MarkdownView";
 import { UmlViewer } from "@/components/UmlViewer";
 import { CopyButton } from "@/components/CopyButton";
@@ -162,6 +163,82 @@ export default async function RequestChangePage(props: {
     : [];
   const codeSteps = Array.isArray(data.steps) ? (data.steps as unknown[]).map(String) : [];
   const acceptanceCriteria = parseJson<string[]>(request.brd?.acceptanceCriteria, []);
+  const company = await db.company.findUnique({
+    where: { id: user.companyId },
+    select: { appBaseUrl: true, appLoginPath: true },
+  });
+  const liveAppUrl = (company?.appBaseUrl ?? "").trim().replace(/\/$/, "") || "the live/preview app URL";
+  const demoAppUrl = `${env.APP_URL.replace(/\/$/, "")}/api/feature-demos/${request.id}`;
+  const testScenarios = Array.isArray(data.scenarios)
+    ? (data.scenarios as Array<{
+        storyKey?: string;
+        name?: string;
+        given?: string;
+        when?: string;
+        then?: string;
+      }>)
+    : [];
+  const testRegression = Array.isArray(data.regression)
+    ? (data.regression as unknown[]).map(String)
+    : [];
+  const testDrafts = Array.isArray(data.playwright)
+    ? (data.playwright as unknown[]).map(String).filter(Boolean)
+    : [];
+  const playwrightPrompt = (() => {
+    if (kind !== "tests") return "";
+    const lines: string[] = [
+      "Write and run Playwright end-to-end tests for this change in two phases: run against the demo version first, then use what you learn to run the same tests against the live version.",
+      "",
+      `Request: ${request.title}`,
+      `Live app URL (after the developer change is deployed): ${liveAppUrl}`,
+      `Demo version URL (run this FIRST): ${demoAppUrl}`,
+      "",
+      "About the demo URL:",
+      "- It serves the speculative feature demo built from the baseline snapshot with this request's proposed change.",
+      "- It requires a logged-in MyLittleBA session. Reuse an authenticated browser storageState or sign in before opening it.",
+      `- The live app may require sign-in (\`${company?.appLoginPath || "/login"}\`); use the configured test account / demo credentials from environment variables, never hardcode secrets.`,
+      "",
+      "Phase 1 - run against the demo version first:",
+      "1. Use @playwright/test (install with `npm i -D @playwright/test` and `npx playwright install chromium` if needed).",
+      "2. Write one test per scenario below, starting from the Given/When/Then wording.",
+      "3. Point BASE_URL at the demo URL and run the tests.",
+      "4. Inspect the live DOM in the demo: confirm real button/link labels, visible text, navigation and expected states. Record screenshots/traces, pass/fail per scenario, and every selector/label learning.",
+      "5. Fix test assumptions only from what the demo actually shows; do not fake passes.",
+      "",
+      "Phase 2 - run against the live version using those learnings:",
+      "6. Update the same tests with the selectors/labels confirmed on the demo and set BASE_URL to the live app URL.",
+      "7. If possible run the tests BEFORE the developer change to confirm the new expectations fail on the baseline, then run again AFTER implementation is deployed.",
+      "8. Capture screenshots/traces and report per scenario: pass/fail, live URL tested, demo learnings applied, and any defects or blockers.",
+      "",
+      "Scenarios (Given / When / Then):",
+    ];
+    if (testScenarios.length > 0) {
+      testScenarios.forEach((scenario, index) => {
+        lines.push(
+          "",
+          `${index + 1}. ${scenario.storyKey ? `[${scenario.storyKey}] ` : ""}${scenario.name || "Scenario"}`,
+          `   - Given ${scenario.given || "the app is loaded"}`,
+          `   - When ${scenario.when || "the user performs the action"}`,
+          `   - Then ${scenario.then || "the expected result is shown"}`
+        );
+      });
+    } else {
+      lines.push("- Use the acceptance criteria and test content shown on this page.");
+    }
+    if (testRegression.length > 0) {
+      lines.push("", "Regression checks:");
+      testRegression.forEach((check) => lines.push(`- ${check}`));
+    }
+    if (testDrafts.length > 0) {
+      lines.push("", "Draft Playwright snippets (refine them using the real demo DOM, and use process.env.BASE_URL):");
+      testDrafts.slice(0, 6).forEach((draft) => lines.push("", "```ts", draft, "```"));
+    }
+    lines.push(
+      "",
+      "Deliverables: the runnable Playwright spec file(s), the exact BASE_URL/commands used for the demo run and live run, screenshots or trace paths, and a short report of what the demo taught you before running against the live version."
+    );
+    return lines.join("\n");
+  })();
 
   const developerPrompt = (() => {
     if (kind !== "code" || codeFiles.length === 0) return "";
@@ -816,6 +893,27 @@ export default async function RequestChangePage(props: {
                     background: "#fff",
                   }}
                 />
+              </div>
+            </section>
+          )}
+
+          {kind === "tests" && playwrightPrompt && (
+            <section className="panel" id="playwright-prompt">
+              <div className="panel-head">
+                <div>
+                  <h2>Prompt for Playwright</h2>
+                  <p className="small muted" style={{ margin: "4px 0 0" }}>
+                    Run against the demo version first, then apply those learnings to the live version.
+                  </p>
+                </div>
+                <CopyButton
+                  text={playwrightPrompt}
+                  label="Copy Playwright prompt"
+                  className="btn small"
+                />
+              </div>
+              <div className="panel-body">
+                <pre className="ws-dev-prompt">{playwrightPrompt}</pre>
               </div>
             </section>
           )}
