@@ -232,11 +232,28 @@ function buildCodeHunks(args: {
         .map((item) => item.line - 1)
     );
     let blockRemoved = false;
-    // If the matching option lives inside a <form> block, remove the whole
-    // block rather than only the text line.
+    // Removal/hide requests should take out the whole visible option/block,
+    // not just the one text line that happened to match.
     if (args.removalIntent) {
+      let s = cluster.start;
+      let e = cluster.end;
+      // Expand to the surrounding paragraph/button if the match is its text.
+      for (let i = s; i >= Math.max(0, s - 4); i--) {
+        if (/<p\b|<button\b/i.test(lines[i])) {
+          s = i;
+          break;
+        }
+      }
+      for (let i = e; i <= Math.min(lines.length - 1, e + 4); i++) {
+        if (/<\/p>|<\/button>/i.test(lines[i])) {
+          e = i;
+          break;
+        }
+      }
+      // If a demo/shortcut <form> sits immediately around or before the match,
+      // remove that whole form too.
       let formStart = -1;
-      for (let i = cluster.start; i >= Math.max(0, cluster.start - 8); i--) {
+      for (let i = s; i >= Math.max(0, s - 12); i--) {
         if (/<form\b/i.test(lines[i])) {
           formStart = i;
           break;
@@ -244,19 +261,28 @@ function buildCodeHunks(args: {
       }
       if (formStart >= 0) {
         let formEnd = -1;
-        for (let i = cluster.end; i <= Math.min(lines.length - 1, cluster.end + 14); i++) {
+        for (let i = Math.max(formStart, s); i <= Math.min(lines.length - 1, e + 6); i++) {
           if (/<\/form>/i.test(lines[i])) {
             formEnd = i;
             break;
           }
         }
         if (formEnd >= 0) {
-          cluster.start = formStart;
-          cluster.end = formEnd;
-          blockRemoved = true;
-          for (let i = formStart; i <= formEnd; i++) removedIdx.add(i);
+          s = Math.min(s, formStart);
+          e = Math.max(e, formEnd);
         }
       }
+      // Include the "or" divider directly above the removed option when present.
+      for (let i = s - 1; i >= Math.max(0, s - 4); i--) {
+        if (/auth-divider/i.test(lines[i])) {
+          s = i;
+          break;
+        }
+      }
+      cluster.start = s;
+      cluster.end = e;
+      blockRemoved = true;
+      for (let i = s; i <= e; i++) removedIdx.add(i);
     }
     const contextStart = Math.max(0, cluster.start - 2);
     const contextEnd = Math.min(lines.length - 1, cluster.end + 2);
