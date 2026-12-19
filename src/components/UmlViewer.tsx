@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 export interface UmlDiagramView {
   kind: string;
@@ -84,6 +84,63 @@ const KIND_HELP: Record<string, string> = {
 export function UmlViewer({ diagrams }: { diagrams: UmlDiagramView[] }) {
   const [active, setActive] = useState(0);
   const [expanded, setExpanded] = useState(false);
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [dragging, setDragging] = useState(false);
+  const dragRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
+
+  useEffect(() => {
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+  }, [active, expanded]);
+
+  useEffect(() => {
+    return () => {
+      dragRef.current = null;
+    };
+  }, []);
+
+  function changeZoom(delta: number) {
+    setZoom((value) => Math.min(3, Math.max(0.4, Math.round((value + delta) * 100) / 100)));
+  }
+
+  function resetView() {
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+  }
+
+  function onPointerDown(event: React.PointerEvent<HTMLDivElement>) {
+    if (event.button !== 0) return;
+    dragRef.current = {
+      x: event.clientX,
+      y: event.clientY,
+      panX: pan.x,
+      panY: pan.y,
+    };
+    setDragging(true);
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+  }
+
+  function onPointerMove(event: React.PointerEvent<HTMLDivElement>) {
+    const drag = dragRef.current;
+    if (!drag) return;
+    setPan({
+      x: drag.panX + (event.clientX - drag.x),
+      y: drag.panY + (event.clientY - drag.y),
+    });
+  }
+
+  function endDrag(event: React.PointerEvent<HTMLDivElement>) {
+    if (!dragRef.current) return;
+    dragRef.current = null;
+    setDragging(false);
+    try {
+      event.currentTarget.releasePointerCapture?.(event.pointerId);
+    } catch {
+      /* ignore */
+    }
+  }
+
   if (diagrams.length === 0) {
     return (
       <p className="small muted" style={{ margin: 0 }}>
@@ -130,10 +187,49 @@ export function UmlViewer({ diagrams }: { diagrams: UmlDiagramView[] }) {
       </div>
       <div
         className="panel-body"
-        style={expanded ? { flex: 1, overflow: "auto" } : undefined}
+        style={
+          expanded
+            ? { flex: 1, overflow: "hidden", display: "flex", flexDirection: "column", minHeight: 0 }
+            : undefined
+        }
       >
-        <div style={expanded ? { minWidth: 900, maxWidth: "100%" } : undefined}>
-          <MermaidDiagram key={`${current.kind}-${expanded ? "full" : "inline"}`} source={current.source} label={current.label} />
+        <div className="uml-zoom-toolbar" role="toolbar" aria-label="Diagram zoom controls">
+          <button type="button" className="btn secondary small" onClick={() => changeZoom(-0.2)} aria-label="Zoom out">
+            -
+          </button>
+          <span className="small muted uml-zoom-value">{Math.round(zoom * 100)}%</span>
+          <button type="button" className="btn secondary small" onClick={() => changeZoom(0.2)} aria-label="Zoom in">
+            +
+          </button>
+          <button type="button" className="btn secondary small" onClick={resetView}>
+            Reset
+          </button>
+          <span className="small muted uml-zoom-hint">Drag to pan · Ctrl + wheel to zoom</span>
+        </div>
+        <div
+          className={`uml-zoom-viewport${expanded ? " expanded" : ""}${dragging ? " dragging" : ""}`}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={endDrag}
+          onPointerCancel={endDrag}
+          onPointerLeave={endDrag}
+          onWheel={(event) => {
+            if (event.ctrlKey || event.metaKey) {
+              event.preventDefault();
+              changeZoom(event.deltaY > 0 ? -0.12 : 0.12);
+            }
+          }}
+        >
+          <div
+            className="uml-zoom-content"
+            style={{
+              transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+              transformOrigin: "top left",
+              width: expanded ? 900 : "100%",
+            }}
+          >
+            <MermaidDiagram key={`${current.kind}-${expanded ? "full" : "inline"}`} source={current.source} label={current.label} />
+          </div>
         </div>
         <details style={{ marginTop: 16 }}>
           <summary className="small muted" style={{ cursor: "pointer" }}>

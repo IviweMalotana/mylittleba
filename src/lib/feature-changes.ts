@@ -759,17 +759,49 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
     const content = [
       `# User stories - ${ctx.title}`,
       "",
-      ...stories.flatMap((story) => [
-        `## ${story.key} · ${story.title}`,
-        "",
-        `As a ${story.asA || "user"}, I want ${story.iWant || story.title}, so that ${story.soThat || "the outcome is achieved"}.`,
-        "",
-        ...(story.acceptance.length
-          ? ["**Acceptance criteria**", "", ...story.acceptance.map((ac) => `- ${ac}`), ""]
-          : []),
-        ...(storyFilesFor(story).length ? [`**Files:** ${storyFilesFor(story).map((f) => `\`${f}\``).join(", ")}`, ""] : []),
-        ...(story.testing ? [`**Testing:** ${story.testing}`, ""] : []),
-      ]),
+      ...stories.flatMap((story) => {
+        const rules = story.qaRules.filter(
+          (rule) => rule && (rule.criterion || rule.given || rule.when || rule.then)
+        );
+        const scenarios =
+          rules.length > 0
+            ? rules.slice(0, 4).map((rule, index) => ({
+                title: rule.criterion || `Acceptance scenario ${index + 1}`,
+                given: rule.given || "the baseline app is available",
+                when: rule.when || "the user exercises the changed flow",
+                then: rule.then || "the expected result is shown",
+              }))
+            : story.acceptance.map((criterion, index) => ({
+                title: `Acceptance scenario ${index + 1}`,
+                given: "the baseline app is available",
+                when: "the user exercises the changed flow",
+                then: criterion,
+              }));
+        return [
+          `## ${story.key} - ${story.title}`,
+          "",
+          `**As a** ${story.asA || "user"}, **I want** ${story.iWant || story.title}, **so that** ${story.soThat || "the outcome is achieved"}.`,
+          "",
+          ...(scenarios.length
+            ? [
+                "**Acceptance criteria (Given / When / Then)**",
+                "",
+                ...scenarios.flatMap((scenario) => [
+                  `**Scenario: ${scenario.title}**`,
+                  "",
+                  `- **Given** ${scenario.given}`,
+                  `- **When** ${scenario.when}`,
+                  `- **Then** ${scenario.then}`,
+                  "",
+                ]),
+              ]
+            : []),
+          ...(storyFilesFor(story).length
+            ? [`**Files:** ${storyFilesFor(story).map((f) => `\`${f}\``).join(", ")}`, ""]
+            : []),
+          ...(story.testing ? [`**Testing:** ${story.testing}`, ""] : []),
+        ];
+      }),
     ].join("\n");
     return {
       summary: `${stories.length} stor${stories.length === 1 ? "y" : "ies"} for this request`,
