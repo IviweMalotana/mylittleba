@@ -218,6 +218,35 @@ export default async function RequestChangePage(props: {
       }
     }
 
+    const promptText = `${request.title} ${request.description}`;
+    const promptRemoval = /\b(remove|removing|don'?t want|do not want|hide|no longer|get rid|disable)\b/i.test(
+      promptText
+    );
+    if (promptRemoval) {
+      const removedLines = codeFiles.flatMap((file) =>
+        (file.hunks ?? []).flatMap((hunk) =>
+          (hunk.before ?? []).filter((line) => line.removed).map((line) => line.text ?? "")
+        )
+      );
+      const actionMatch = removedLines
+        .map((text) => /action=\{(\w+)\}/.exec(text))
+        .find(Boolean);
+      lines.push(
+        "",
+        "Also required for this removal:",
+        "- Keep the existing screen layout, styling and every unrelated behaviour exactly as it is; only remove the requested option/change.",
+        "- Make sure no session or signed-in state is created by any old shortcut link or route left behind."
+      );
+      if (actionMatch) {
+        lines.push(
+          `- The removed UI used the server action \`${actionMatch[1]}\`. Search for remaining references and remove unused imports/handlers, or make it redirect safely to standard sign-in without signing anyone in.`
+        );
+      }
+      lines.push(
+        "- Search tests, docs and copy for the removed label/button text and update them."
+      );
+    }
+
     if (acceptanceCriteria.length > 0) {
       lines.push("", "Acceptance criteria:");
       acceptanceCriteria.forEach((criterion) => lines.push(`- ${criterion}`));

@@ -313,6 +313,7 @@ interface BundleContext {
   gherkin: string;
   repo: string;
   keywords: string[];
+  scopeKeywords: string[];
   baselinePaths: string[];
   design: BaselineDesign;
   proposedScreens: ProposedScreen[];
@@ -663,14 +664,24 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
             notes: "Generated from the request acceptance criteria.",
           },
         ];
+    const requestText = `${ctx.title} ${ctx.description}`.toLowerCase();
+    const touchesDataModel =
+      /\b(data model|database|schema|table|entity|erd|class model|field|column|relation|migration|prisma)\b/.test(
+        requestText
+      );
     const affectedBaseline = ctx.baselineDiagrams
+      .filter(
+        (diagram) =>
+          touchesDataModel ||
+          !/data model|class model|\berd\b/i.test(`${diagram.label} ${diagram.source.slice(0, 240)}`)
+      )
       .map((diagram) => ({
         diagram,
-        score: scoreText(`${diagram.label} ${diagram.source}`, ctx.keywords),
+        score: scoreText(`${diagram.label} ${diagram.source}`, ctx.scopeKeywords),
       }))
       .filter((item) => item.score > 0)
       .sort((a, b) => b.score - a.score)
-      .slice(0, 5)
+      .slice(0, 3)
       .map((item) => item.diagram);
     const lines = [
       `# UML changes — ${ctx.title}`,
@@ -730,8 +741,11 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
             qaRules: [],
           },
         ];
+    const concreteFiles = ctx.affectedFiles.map((file) => file.path).filter(Boolean);
+    const storyFilesFor = (story: { files: string[] }) =>
+      concreteFiles.length > 0 ? concreteFiles : story.files;
     const content = [
-      `# User stories — ${ctx.title}`,
+      `# User stories - ${ctx.title}`,
       "",
       ...stories.flatMap((story) => [
         `## ${story.key} · ${story.title}`,
@@ -741,7 +755,7 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
         ...(story.acceptance.length
           ? ["**Acceptance criteria**", "", ...story.acceptance.map((ac) => `- ${ac}`), ""]
           : []),
-        ...(story.files.length ? [`**Files:** ${story.files.map((f) => `\`${f}\``).join(", ")}`, ""] : []),
+        ...(storyFilesFor(story).length ? [`**Files:** ${storyFilesFor(story).map((f) => `\`${f}\``).join(", ")}`, ""] : []),
         ...(story.testing ? [`**Testing:** ${story.testing}`, ""] : []),
       ]),
     ].join("\n");
@@ -758,7 +772,7 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
           soThat: story.soThat,
           acceptance: story.acceptance,
           size: story.size,
-          files: story.files,
+          files: storyFilesFor(story),
         })),
       }),
     };
@@ -867,7 +881,7 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
       "",
       `## ${ctx.title}`,
       "",
-      ctx.narrative ? truncate(ctx.narrative, 1200) : ctx.description || ctx.title,
+      truncate(ctx.description || ctx.title, 320),
       "",
       "### What changes for users",
       "",
@@ -911,11 +925,49 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
       source: "design",
     });
   }
-  for (const file of ctx.affectedFiles.slice(0, 4)) {
+  const removalRequest = /\b(remove|removing|don'?t want|do not want|hide|no longer|get rid|disable)\b/i.test(
+    `${ctx.title} ${ctx.description}`
+  );
+  if (!removalRequest) {
+    for (const file of ctx.affectedFiles.slice(0, 4)) {
+      risks.push({
+        title: `Impact risk in ${file.path.split("/").pop() || file.path}`,
+        severity: "low",
+        detail: `${file.path} is expected to change (${file.action}). Check callers and edge cases around "${ctx.title}".`,
+        source: "code",
+      });
+    }
+  } else {
+    const removedLines = ctx.affectedFiles.flatMap((file) =>
+      (file.hunks ?? []).flatMap((hunk) =>
+        hunk.before.filter((line) => line.removed).map((line) => line.text)
+      )
+    );
+    const actionMatch = removedLines
+      .map((text) => /action=\{(\w+)\}/.exec(text))
+      .find(Boolean);
+    if (/demo/i.test(`${ctx.title} ${ctx.description}`)) {
+      risks.push({
+        title: "Old demo-owner shortcut links",
+        severity: "medium",
+        detail:
+          "Saved links or bookmarks to the old demo shortcut must redirect to the standard sign-in page without creating a session.",
+        source: "code",
+      });
+    }
+    if (actionMatch) {
+      risks.push({
+        title: `Leftover ${actionMatch[1]} handler or import`,
+        severity: "low",
+        detail: `Removing the UI may leave \`${actionMatch[1]}\` and its import unused. Remove it or make it redirect safely without signing anyone in.`,
+        source: "code",
+      });
+    }
     risks.push({
-      title: `Impact risk in ${file.path.split("/").pop() || file.path}`,
+      title: "Tests, docs and copy referencing the removed option",
       severity: "low",
-      detail: `${file.path} is expected to change (${file.action}). Check callers and edge cases around "${ctx.title}".`,
+      detail:
+        "Search tests, docs and demo scripts for the removed label/button text and update expectations.",
       source: "code",
     });
   }
@@ -1142,7 +1194,10 @@ async function buildBundleContext(companyId: string, requestId: string): Promise
         );
         for (const file of affectedFiles) {
           file.change = removalIntent
-            ? truncate(`Remove the matched lines for: ${changeCopy}`, 200)
+            ? truncate(
+                `Remove the matched UI block and clean up leftover references; keep the rest of the file unchanged (${changeCopy})`,
+                220
+              )
             : changeCopy;
         }
       }
@@ -1268,6 +1323,7 @@ async function buildBundleContext(companyId: string, requestId: string): Promise
     gherkin,
     repo,
     keywords,
+    scopeKeywords: screenKeywords,
     baselinePaths,
     design,
     proposedScreens: proposed,
@@ -1355,6 +1411,7 @@ export async function generateFeatureChanges(
     designSystem: ctx.design.designSystem,
     baselineScreens: ctx.design.states,
     proposedScreens: ctx.proposedScreens,
+    proposedShots: ctx.designShots,
     notes: ctx.affectedFiles.map(
       (file) => `${file.action === "new" ? "New" : "Update"} ${file.path} — ${file.change}`
     ),

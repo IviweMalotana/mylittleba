@@ -55,6 +55,7 @@ export interface FeatureDemoInput {
   notes: string[];
   demoRoles: Array<{ role: string; email: string; password: string }>;
   stories: Array<{ key: string; title: string; asA?: string; iWant?: string; soThat?: string }>;
+  proposedShots?: Record<string, string>;
 }
 
 export function escapeHtml(value: string): string {
@@ -198,6 +199,7 @@ export function buildFeatureDemoHtml(input: FeatureDemoInput): string {
     notes: input.notes,
     demoRoles: input.demoRoles,
     stories: input.stories,
+    proposedShots: input.proposedShots ?? {},
     omitted,
     designSystem: ds
       ? {
@@ -373,6 +375,13 @@ export function buildFeatureDemoHtml(input: FeatureDemoInput): string {
       el("span", { class: "dot" }), el("span", { class: "dot" }), el("span", { class: "dot" }),
       el("span", { class: "frame-url", text: (data.previewUrl || "demo") + (screen.route || "") + " · proposed" })
     ]));
+    var proposedShot =
+      (data.proposedShots && (data.proposedShots[screen.route || screen.name] || data.proposedShots[screen.name])) || "";
+    if (proposedShot) {
+      frame.appendChild(el("img", { class: "shot", src: proposedShot, alt: screen.name + " proposed design" }));
+      wrap.appendChild(frame);
+      return wrap;
+    }
     var body = el("div", { class: "proposed" });
     body.appendChild(el("div", { class: "proposed-nav" }, [
       el("strong", { text: data.brand }),
