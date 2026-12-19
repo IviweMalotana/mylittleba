@@ -288,16 +288,6 @@ export default async function RequestChangePage(props: {
                     })}
                   </div>
                 )}
-                {codeSteps.length > 0 && (
-                  <div>
-                    <h3 className="ws-detail-subhead">Implementation steps</h3>
-                    <ol className="small" style={{ margin: 0, paddingLeft: 18 }}>
-                      {codeSteps.slice(0, 12).map((step, index) => (
-                        <li key={index}>{step}</li>
-                      ))}
-                    </ol>
-                  </div>
-                )}
               </div>
             </section>
           )}
