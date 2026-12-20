@@ -879,7 +879,7 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
         }),
       };
     }
-    const removalIntent = /\b(remove|removing|don'?t want|do not want|hide|no longer|get rid|disable|not shown|isn'?t shown|should not show|shouldn'?t show)\b/i.test(
+    const removalIntent = /\b(remove|removed|removing|removal|delete|deleting|don'?t want|do not want|hide|no longer|get rid|disable|not shown|isn'?t shown|should not show|shouldn'?t show)\b/i.test(
       `${ctx.title} ${ctx.description}`
     );
     // Only list real baseline design-system components here; proposed screen
@@ -1292,7 +1292,7 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
       ? ctx.acceptanceCriteria
       : ctx.stories.map((story) => story.title);
     const requestText = `${ctx.title} ${ctx.description}`;
-    const removal = /\b(remove|removing|don'?t want|do not want|hide|no longer|get rid|disable)\b/i.test(requestText);
+    const removal = /\b(remove|removed|removing|removal|delete|deleting|don'?t want|do not want|hide|no longer|get rid|disable)\b/i.test(requestText);
     const copyChange =
       extractCopyReplacement(ctx.description) || extractCopyReplacement(ctx.title);
     const requestSummary = copyChange
@@ -1410,7 +1410,7 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
   // bugs
   const risks: Array<{ title: string; severity: string; detail: string; source: string }> = [];
   const bugRequestText = `${ctx.title} ${ctx.description}`;
-  const removalRequest = /\b(remove|removing|don'?t want|do not want|hide|no longer|get rid|disable|not shown|isn'?t shown|should not show|shouldn'?t show)\b/i.test(
+  const removalRequest = /\b(remove|removed|removing|removal|delete|deleting|don'?t want|do not want|hide|no longer|get rid|disable|not shown|isn'?t shown|should not show|shouldn'?t show)\b/i.test(
     bugRequestText
   );
   if (!removalRequest) {
@@ -1672,7 +1672,7 @@ async function buildBundleContext(
 
   // Read the strongest candidate files from the pinned baseline commit and
   // turn the request into real before/after hunks (not just file names).
-  const removalIntent = /\b(remove|removing|don'?t want|do not want|hide|no longer|get rid|disable|not shown|isn'?t shown|should not show|shouldn'?t show)\b/i.test(
+  const removalIntent = /\b(remove|removed|removing|removal|delete|deleting|don'?t want|do not want|hide|no longer|get rid|disable|not shown|isn'?t shown|should not show|shouldn'?t show)\b/i.test(
     scopeSource
   );
   const colorReplacement = extractColorReplacement(`${request.title} ${request.description}`);
@@ -1835,10 +1835,16 @@ async function buildBundleContext(
       let replacementMatches: BundleContext["affectedFiles"] = [];
       const contentActionWords = new Set([
         "remove",
+        "removed",
         "removing",
+        "removal",
         "hide",
         "delete",
+        "deleting",
         "disable",
+        "site",
+        "option",
+        "options",
         "change",
         "replace",
         "from",
@@ -2396,9 +2402,17 @@ async function buildBundleContext(
       "show",
       "display",
       "remove",
+      "removed",
       "removing",
+      "removal",
+      "delete",
+      "deleting",
       "hide",
       "disable",
+      "site",
+      "option",
+      "options",
+      "want",
       "navigation",
       "header",
       "footer",

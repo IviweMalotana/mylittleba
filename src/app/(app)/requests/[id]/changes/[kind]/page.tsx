@@ -882,18 +882,8 @@ export default async function RequestChangePage(props: {
                                     />
                                     <p className="small muted ws-mock-retained-note">
                                       Existing screen retained in its original style; only the
-                                      listed change applies. No full redesign.
+                                      requested change applies. No full redesign.
                                     </p>
-                                    {screenChanges.length > 0 && (
-                                      <div className="ws-mock-proposed-list">
-                                        {screenChanges.slice(0, 4).map((line, i) => (
-                                          <div key={i} className="ws-mock-proposed-item">
-                                            <span className="ws-mock-step">{i + 1}</span>
-                                            <span>{line}</span>
-                                          </div>
-                                        ))}
-                                      </div>
-                                    )}
                                   </>
                                 ) : isCheckoutFlow ? (
                                   <div className="ws-mock-app" style={{ fontFamily: font }}>
@@ -982,11 +972,11 @@ export default async function RequestChangePage(props: {
                                       </span>
                                     </div>
                                     <div className="ws-mock-tile" style={{ borderRadius: radius }}>
-                                      <span className="ws-mock-label">Proposed change</span>
+                                      <span className="ws-mock-label">Updated flow</span>
                                       <ul className="ws-mock-list">
-                                        {screenChanges.slice(0, 5).map((line, i) => (
-                                          <li key={i}>{line}</li>
-                                        ))}
+                                        <li>Current state</li>
+                                        <li>Updated state</li>
+                                        <li>Confirmation</li>
                                       </ul>
                                     </div>
                                     <div
@@ -1104,10 +1094,7 @@ export default async function RequestChangePage(props: {
                                       </span>
                                     </div>
                                     <div className="ws-mock-grid">
-                                      {(screenChanges.length
-                                        ? screenChanges
-                                        : ["Primary content area", "Supporting details"]
-                                      )
+                                      {["Primary content area", "Supporting details"]
                                         .slice(0, 4)
                                         .map((line, i) => (
                                           <div
