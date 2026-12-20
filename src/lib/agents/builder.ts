@@ -158,19 +158,53 @@ Return the files to read as JSON.`,
   });
 
   // Step 2: generate the concrete changes, grounded in tree + real contents.
-  const json = await completeJson({
-    system: BUILD_SYSTEM,
-    user: `${requestBlock}
+  const plannedPaths = plan.files
+    .map((p) => String(p).trim().replace(/^\.\//, "").replace(/^\/+/, ""))
+    .filter(Boolean);
+  const allPlannedNew =
+    plannedPaths.length > 0 && plannedPaths.every((path) => !sourceFiles.includes(path));
+  let realConventionBlock = "";
+  if (allPlannedNew) {
+    const samples = [
+      sourceFiles.find((path) => /^src\/app\/api\/.+\/route\.tsx?$/.test(path)),
+      sourceFiles.find((path) => /^src\/lib\/(db|orders|offers|auth)\.ts$/.test(path)),
+      sourceFiles.find((path) => /^src\/app\/\(store\)\/[^/]+\/page\.tsx$/.test(path)),
+    ].filter((path): path is string => Boolean(path));
+    const parts: string[] = [];
+    for (const path of samples.slice(0, 3)) {
+      const file = await getFile(client, path, base);
+      if (file) parts.push(`=== ${path} (existing convention sample) ===\n${file.contents.slice(0, 3500)}`);
+    }
+    if (parts.length > 0) {
+      realConventionBlock = `\n\nFollow these real repository conventions closely (database helpers, auth/session, imports, styling):\n${parts.join("\n\n")}`;
+    }
+  }
+  const json = await completeJson(
+    allPlannedNew
+      ? {
+          system: `You are a senior engineer adding focused new files to an existing Next.js App Router + TypeScript app. Reply with one JSON object only: { "summary": string, "files": [{ "path": string, "contents": string }] }. Use the exact planned paths. Keep each new file concise and minimal (roughly 30-90 lines, no comments or boilerplate). Follow the existing repository conventions from the samples.`,
+          user: `${requestBlock}
+
+Create these new files:
+${plannedPaths.join("\n")}${realConventionBlock}
+
+Return the file changes as JSON.`,
+          maxTokens: 6000,
+        }
+      : {
+          system: BUILD_SYSTEM,
+          user: `${requestBlock}
 
 Repository file list:
 ${treeList.join("\n")}
 
-Current contents of the relevant files${context.length ? ":" : " â€” none could be read; be conservative."}
+Current contents of the relevant files${context.length ? ":" : " - none could be read; be conservative."}
 ${context.map((f) => `\n=== ${f.path} ===\n${f.contents}`).join("\n")}
 
 Return the file changes as JSON.`,
-    maxTokens: 4000,
-  });
+          maxTokens: 8000,
+        }
+  );
 
   const raw = Array.isArray(json.files)
     ? (json.files as unknown[])
@@ -195,11 +229,15 @@ Return the file changes as JSON.`,
   if (newFiles.length > 0) {
     await ctx.log(`Builder is creating ${newFiles.length} NEW file(s).`, { newFiles });
   }
-  if (newFiles.length === proposed.length && context.length > 0) {
-    // Everything "new" while real files were readable smells like hallucinated
-    // paths â€” refuse rather than commit junk.
+  if (
+    newFiles.length === proposed.length &&
+    context.length > 0 &&
+    !newFiles.every((path) => plannedPaths.includes(path))
+  ) {
+    // Everything new while real files were readable is likely hallucinated;
+    // planned new files are allowed.
     throw new Error(
-      `All proposed paths are new despite existing context (${newFiles.join(", ")}) â€” likely ungrounded`
+      `All proposed paths are new despite existing context (${newFiles.join(", ")}) - likely ungrounded`
     );
   }
 
