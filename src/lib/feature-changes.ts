@@ -770,7 +770,7 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
     // Only list real baseline design-system components here; proposed screen
     // names are not components and must not force a design-system review.
     const components = (ctx.design.designSystem?.components ?? [])
-      .filter((name) => ctx.keywords.some((k) => name.toLowerCase().includes(k)))
+      .filter((name) => ctx.scopeKeywords.some((k) => name.toLowerCase().includes(k)))
       .slice(0, 8);
     const styleKeywords = [
       "color",
@@ -1790,9 +1790,46 @@ async function buildBundleContext(
   let proposed = proposedResult.proposed;
   const affected = proposedResult.affected;
 
-  const routeSourceFiles = Array.from(
+  let routeSourceFiles = Array.from(
     new Set([...affectedFiles.map((file) => file.path), ...planFiles])
   );
+  const componentPaths = affectedFiles
+    .map((file) => file.path)
+    .filter((path) => /^src\/(components?|lib)\//i.test(path));
+  if (componentPaths.length > 0 && repo) {
+    const token = await getCompanyGithubToken(companyId).catch(() => null);
+    if (token) {
+      const moduleNames = componentPaths
+        .map((path) => path.split("/").pop()?.replace(/\.[a-z0-9]+$/i, "") ?? "")
+        .filter((name) => name.length >= 3);
+      const pagePaths = baselinePaths
+        .filter((path) => /^(src\/)?app\/.+\/page\.tsx?$/i.test(path))
+        .slice(0, 60);
+      const consumers: string[] = [];
+      for (let i = 0; i < pagePaths.length; i += 8) {
+        const batch = pagePaths.slice(i, i + 8);
+        const contents = await Promise.all(
+          batch.map(async (path) => ({
+            path,
+            content: await readBaselineSource(token, repo, path, baseSha || "HEAD"),
+          }))
+        );
+        for (const item of contents) {
+          if (!item.content) continue;
+          if (
+            moduleNames.some((name) =>
+              new RegExp(`from\\s+["'][^"']*${escapeRegExp(name)}["']`).test(item.content)
+            )
+          ) {
+            consumers.push(item.path);
+          }
+        }
+      }
+      if (consumers.length > 0) {
+        routeSourceFiles = Array.from(new Set([...routeSourceFiles, ...consumers]));
+      }
+    }
+  }
   if (!copyReplacement && !removalIntent && !colorReplacement && routeSourceFiles.length > 0) {
     const planRoutes = Array.from(
       new Set(
