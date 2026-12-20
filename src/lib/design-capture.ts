@@ -14,6 +14,20 @@ export interface DesignState {
   screenshot: string;
 }
 
+export interface GenericDesignEdit {
+  action: "remove" | "replace_text" | "style" | "add_control" | "none";
+  route?: string;
+  targetText?: string;
+  replacementText?: string;
+  selector?: string;
+  styleProperty?: string;
+  styleValue?: string;
+  controlType?: string;
+  controlLabel?: string;
+  controlPlaceholder?: string;
+  nearText?: string;
+}
+
 interface RoleAccount {
   role: string;
   email: string;
@@ -771,9 +785,13 @@ export async function captureProposedDesignScreens(args: {
   searchAdd?: { placeholder: string; pageTerm?: string } | null;
   navScope?: boolean;
   validationFix?: { message: string } | null;
+  genericEdit?: GenericDesignEdit | null;
 }): Promise<{ shots: Record<string, string>; beforeShots: Record<string, string> }> {
   const baseUrl = (args.previewUrl || "").trim().replace(/\/$/, "");
   const hasNewScreen = args.screens.some((screen) => screen.change === "new");
+  const hasGenericEdit = Boolean(
+    args.genericEdit && args.genericEdit.action && args.genericEdit.action !== "none"
+  );
   if (
     (!baseUrl && !hasNewScreen) ||
     args.screens.length === 0 ||
@@ -784,7 +802,8 @@ export async function captureProposedDesignScreens(args: {
       !args.navAdd &&
       !args.searchAdd &&
       !args.validationFix &&
-      !hasNewScreen)
+      !hasNewScreen &&
+      !hasGenericEdit)
   ) {
     return { shots: {}, beforeShots: {} };
   }
@@ -804,7 +823,8 @@ export async function captureProposedDesignScreens(args: {
     !args.navAdd &&
     !args.searchAdd &&
     !args.validationFix &&
-    !hasNewScreen
+    !hasNewScreen &&
+    !hasGenericEdit
   ) {
     return { shots: {}, beforeShots: {} };
   }
@@ -884,8 +904,174 @@ export async function captureProposedDesignScreens(args: {
         await page.goto(`${baseUrl}${route}`, { waitUntil: "networkidle", timeout: 25000 });
         await page.waitForTimeout(500);
         let removed = 0;
-        let removalBefore: Buffer | null = null;
-        if (args.removalIntent) {
+        let editBefore: Buffer | null = null;
+        if (args.genericEdit && args.genericEdit.action !== "none") {
+          const ge = args.genericEdit;
+          const genericStop = new Set([
+            "the", "and", "for", "with", "this", "that", "from", "into", "onto",
+            "button", "buttons", "link", "links", "page", "pages", "screen",
+            "screens", "site", "add", "remove", "removed", "change", "make",
+            "style", "color", "colour", "text", "near", "below", "above",
+            "field", "input", "form", "section", "area", "should", "look",
+          ]);
+          const geTerms = Array.from(
+            new Set(
+              ((ge.targetText || "").toLowerCase().match(/[a-z0-9']+/g) ?? []).filter(
+                (word) => word.length >= 3 && !genericStop.has(word)
+              )
+            )
+          );
+          const locator = `(() => {
+            const selector = ${JSON.stringify(ge.selector || "")};
+            const terms = ${JSON.stringify(geTerms)};
+            const norm = (el) => ((el.innerText || el.textContent || "").replace(/\\s+/g, " ").trim().toLowerCase());
+            const findTarget = () => {
+              if (selector) { try { const el = document.querySelector(selector); if (el) return el; } catch (e) {} }
+              if (terms.length === 0) return null;
+              const required = Math.max(1, Math.ceil(terms.length * 0.5));
+              const all = Array.from(document.querySelectorAll("a, button, input, textarea, select, h1, h2, h3, h4, p, li, label, strong, span, div, section"));
+              const scored = [];
+              for (const el of all) {
+                const text = norm(el);
+                if (!text || text.length > 500) continue;
+                const hits = terms.filter((k) => text.includes(k)).length;
+                if (hits < required) continue;
+                const childMatches = Array.from(el.querySelectorAll("*")).some((child) => {
+                  const t = norm(child);
+                  if (!t || t.length > 500) return false;
+                  return terms.filter((k) => t.includes(k)).length >= required;
+                });
+                if (childMatches) continue;
+                scored.push({ el, hits, len: text.length });
+              }
+              scored.sort((a, b) => b.hits - a.hits || a.len - b.len);
+              let found = scored.length ? scored[0].el : null;
+              if (found && ["STRONG", "EM", "SPAN", "B", "SMALL", "LABEL"].includes(found.tagName)) {
+                const block = found.closest("div, p, li");
+                if (block && block !== document.body && norm(block).length <= 320) found = block;
+              }
+              return found;
+            };`;
+          const located = Number(
+            await page.evaluate(`${locator}
+              const el = findTarget();
+              if (!el) return 0;
+              el.scrollIntoView({ block: "center" });
+              return 1;
+            })()`)
+          );
+          if (located > 0) {
+            await page.waitForTimeout(200);
+            editBefore = await page.screenshot({ type: "jpeg", quality: 55 });
+            if (ge.action === "remove") {
+              removed = Number(
+                await page.evaluate(`${locator}
+                  const el = findTarget();
+                  if (!el || el === document.body || el === document.documentElement) return 0;
+                  const parentLi = el.closest("li");
+                  el.remove();
+                  if (parentLi && !(parentLi.innerText || "").trim()) parentLi.remove();
+                  return 1;
+                })()`)
+              );
+            } else if (ge.action === "replace_text") {
+              const from = ge.targetText || "";
+              const to = ge.replacementText || "";
+              if (from && to) {
+                removed = Number(
+                  await page.evaluate(`${locator}
+                    const from = ${JSON.stringify(from)};
+                    const to = ${JSON.stringify(to)};
+                    const words = from.trim().split(/\\s+/).filter(Boolean).map(function (w) {
+                      return w.replace(/[.*+?^\${}()|[\\]\\\\]/g, "\\\\$&");
+                    });
+                    const re = new RegExp(words.join("\\\\s+"), "i");
+                    let count = 0;
+                    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+                    const nodes = [];
+                    while (walker.nextNode()) nodes.push(walker.currentNode);
+                    for (const node of nodes) {
+                      const value = node.nodeValue || "";
+                      if (re.test(value)) {
+                        node.nodeValue = value.replace(re, to);
+                        count++;
+                      }
+                    }
+                    if (count === 0) {
+                      const el = findTarget();
+                      if (el) { el.textContent = to; count = 1; }
+                    }
+                    return count;
+                  })()`)
+                );
+              }
+            } else if (ge.action === "style") {
+              const prop = (ge.styleProperty || "").replace(/[^a-z-]/gi, "");
+              const val = (ge.styleValue || "").replace(/[;{}]/g, "");
+              if (prop && val) {
+                removed = Number(
+                  await page.evaluate(`${locator}
+                    const el = findTarget();
+                    if (!el) return 0;
+                    el.style.setProperty(${JSON.stringify(prop)}, ${JSON.stringify(val)});
+                    return 1;
+                  })()`)
+                );
+              }
+            } else if (ge.action === "add_control") {
+              const controlType = (ge.controlType || "text").toLowerCase();
+              const label = ge.controlLabel || ge.targetText || "New field";
+              const placeholder = ge.controlPlaceholder || label;
+              const near = ge.nearText || ge.targetText || "";
+              removed = Number(
+                await page.evaluate(`${locator}
+                  const type = ${JSON.stringify(controlType)};
+                  const labelText = ${JSON.stringify(label)};
+                  const placeholder = ${JSON.stringify(placeholder)};
+                  const nearText = ${JSON.stringify(near)};
+                  const nearEl = nearText ? findTarget() : null;
+                  let host = nearEl ? (nearEl.closest("form") || nearEl.parentElement) : null;
+                  if (!host) host = document.querySelector("form") || document.querySelector("main") || document.body;
+                  if (!host) return 0;
+                  const isButton = type === "button";
+                  const tag = isButton ? "button" : type === "textarea" ? "textarea" : "select";
+                  const input = document.createElement(isButton || type === "textarea" || type === "select" ? tag : "input");
+                  if (isButton) {
+                    input.textContent = labelText;
+                    input.type = "button";
+                    input.style.cssText = "display:inline-block;margin:12px 0;padding:12px 18px;border:0;border-radius:8px;font:inherit;background:#111;color:#fff;cursor:pointer;";
+                  } else {
+                    if (input.tagName === "INPUT") {
+                      input.type = ["text", "email", "number", "tel", "search", "date"].includes(type) ? type : "text";
+                    }
+                    input.placeholder = placeholder;
+                    input.setAttribute("aria-label", labelText);
+                    input.style.cssText = "display:block;width:100%;max-width:420px;margin:12px 0;padding:12px 14px;border:1px solid #bdbdbd;border-radius:8px;font:inherit;background:#fff;color:#111;box-sizing:border-box;";
+                  }
+                  if (host.tagName === "FORM") {
+                    const submit = host.querySelector("button[type='submit'], button:not([type]), input[type='submit']");
+                    const anchor = submit || null;
+                    if (anchor && anchor.parentElement) {
+                      anchor.parentElement.insertBefore(input, anchor);
+                      if (!isButton && anchor.parentElement !== host) {
+                        const lab = document.createElement("label");
+                        lab.textContent = labelText;
+                        lab.style.cssText = "display:block;font-size:12px;margin:10px 0 4px;color:#333;";
+                        anchor.parentElement.insertBefore(lab, input);
+                      }
+                    } else {
+                      host.appendChild(input);
+                    }
+                  } else {
+                    host.insertBefore(input, host.firstChild);
+                  }
+                  input.scrollIntoView({ block: "center" });
+                  return 1;
+                })()`)
+              );
+            }
+          }
+        } else if (args.removalIntent) {
         await page.evaluate(`(() => {
           const keywords = ${JSON.stringify(terms)};
           const navScope = ${JSON.stringify(Boolean(args.navScope))};
@@ -907,7 +1093,7 @@ export async function captureProposedDesignScreens(args: {
           return 0;
         })()`);
         await page.waitForTimeout(200);
-        removalBefore = await page.screenshot({ type: "jpeg", quality: 55 });
+        editBefore = await page.screenshot({ type: "jpeg", quality: 55 });
         removed = Number(await page.evaluate(`(() => {
           const keywords = ${JSON.stringify(terms)};
           const navScope = ${JSON.stringify(Boolean(args.navScope))};
@@ -1154,6 +1340,29 @@ export async function captureProposedDesignScreens(args: {
               })()`)
             );
           } else {
+            const foundText = Number(
+              await page.evaluate(`(() => {
+                const from = ${JSON.stringify(repl.from)};
+                const words = from.trim().split(/\\s+/).filter(Boolean).map(function (w) {
+                  return w.replace(/[.*+?^\${}()|[\\]\\\\]/g, "\\\\$&");
+                });
+                const re = new RegExp(words.join("\\\\s+"), "i");
+                const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+                while (walker.nextNode()) {
+                  const node = walker.currentNode;
+                  const value = node.nodeValue || "";
+                  if (re.test(value) && node.parentElement) {
+                    node.parentElement.scrollIntoView({ block: "center" });
+                    return 1;
+                  }
+                }
+                return 0;
+              })()`)
+            );
+            if (foundText > 0) {
+              await page.waitForTimeout(200);
+              editBefore = await page.screenshot({ type: "jpeg", quality: 55 });
+            }
             removed = Number(
               await page.evaluate(`(() => {
                 const from = ${JSON.stringify(repl.from)};
@@ -1184,8 +1393,8 @@ export async function captureProposedDesignScreens(args: {
           const key = route || screen.name;
           shots[key] = `data:image/jpeg;base64,${buffer.toString("base64")}`;
           if (screen.name) shots[screen.name] = shots[key];
-          if (removalBefore) {
-            beforeShots[key] = `data:image/jpeg;base64,${removalBefore.toString("base64")}`;
+          if (editBefore) {
+            beforeShots[key] = `data:image/jpeg;base64,${editBefore.toString("base64")}`;
             if (screen.name) beforeShots[screen.name] = beforeShots[key];
           }
         }

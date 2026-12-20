@@ -1,9 +1,9 @@
 import { db } from "./db";
 import { decryptSecret } from "./crypto";
 import { getCompanyGithubToken } from "./github-token";
-import { captureProposedDesignScreens } from "./design-capture";
+import { captureProposedDesignScreens, type GenericDesignEdit } from "./design-capture";
 import { features } from "./env";
-import { aiReady } from "./ai/text";
+import { aiReady, completeJson } from "./ai/text";
 import {
   buildFeatureDemoHtml,
   type DemoBaselineScreen,
@@ -2536,6 +2536,93 @@ async function buildBundleContext(
     }
   }
 
+  let genericEdit: GenericDesignEdit | null = null;
+  const hasDeterministicCapture = Boolean(
+    removalIntent ||
+      copyReplacement ||
+      colorReplacement ||
+      addField ||
+      styleFix ||
+      navAdd ||
+      searchAdd ||
+      validationFix ||
+      proposed.some((screen) => screen.change === "new")
+  );
+  if (
+    !hasDeterministicCapture &&
+    options?.includeDesignShots !== false &&
+    design.previewUrl &&
+    proposed.length > 0 &&
+    features.ai &&
+    aiReady()
+  ) {
+    try {
+      const routeList = design.states
+        .filter((state) => (state.kind === "auth" || state.kind === "page") && state.route)
+        .map((state) => `${state.route} :: ${state.name} :: ${state.kind}/${state.state}`)
+        .slice(0, 40)
+        .join("\n");
+      const json = await completeJson({
+        system: `You convert a website UI change request into one compact JSON visual edit plan. Reply with JSON only using keys: action ("remove" | "replace_text" | "style" | "add_control" | "none"), route (pick an exact existing route from the list that contains the target), targetText (exact visible text or closest phrase from the request describing the element to target), replacementText, selector (optional CSS selector hint), styleProperty (CSS property for style), styleValue (CSS value e.g. #1E3A8A, 999px, 24px, 18px), controlType (text|email|search|button|textarea|select), controlLabel, controlPlaceholder, nearText. Use exact visible text copied from the request for targetText. Choose "none" only if the request cannot be represented as one of these visual edits.`,
+        user: `Request: ${request.title}\n${request.description}\n\nExisting screens:\n${routeList || "/ :: Home :: page/Default"}\n\nReturn JSON.`,
+        maxTokens: 600,
+      });
+      const action = String(json.action ?? "none");
+      if (["remove", "replace_text", "style", "add_control"].includes(action)) {
+        const asString = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+        const ge: GenericDesignEdit = {
+          action: action as GenericDesignEdit["action"],
+          route: asString(json.route),
+          targetText: asString(json.targetText),
+          replacementText: asString(json.replacementText),
+          selector: asString(json.selector),
+          styleProperty: asString(json.styleProperty),
+          styleValue: asString(json.styleValue),
+          controlType: asString(json.controlType),
+          controlLabel: asString(json.controlLabel),
+          controlPlaceholder: asString(json.controlPlaceholder),
+          nearText: asString(json.nearText),
+        };
+        if (ge.route && ge.route.startsWith("/")) {
+          const state = design.states.find(
+            (item) =>
+              item.route === ge.route &&
+              (item.kind === "auth" || item.kind === "page")
+          );
+          if (state) {
+            proposed = [
+              {
+                name: state.name,
+                route: state.route,
+                change: "changed",
+                purpose: `Requested change: ${request.title}`,
+                changes: acceptanceCriteria.slice(0, 4),
+                states: [state.state],
+                baselineId: state.id,
+              },
+            ];
+            if (!affected.some((item) => item.id && item.id === state.id)) affected.push(state);
+          } else {
+            const segment = ge.route.split("/").filter(Boolean).pop() || "Page";
+            proposed = [
+              {
+                name: segment.replace(/[-_]+/g, " ").replace(/\b\w/g, (char) => char.toUpperCase()),
+                route: ge.route,
+                change: "changed",
+                purpose: `Requested change: ${request.title}`,
+                changes: acceptanceCriteria.slice(0, 4),
+                states: ["Default"],
+                baselineId: "",
+              },
+            ];
+          }
+        }
+        if (ge.targetText || ge.selector) genericEdit = ge;
+      }
+    } catch {
+      /* fall through to Could not generate if no visual edit can be resolved */
+    }
+  }
   let designShots: Record<string, string> = {};
   let designBeforeShots: Record<string, string> = {};
   if (
@@ -2550,6 +2637,7 @@ async function buildBundleContext(
       navAdd ||
       searchAdd ||
       validationFix ||
+      genericEdit ||
       proposed.some((screen) => screen.change === "new"))
   ) {
     const genericScreenTerms = new Set([
@@ -2624,6 +2712,7 @@ async function buildBundleContext(
       searchAdd: searchAdd || undefined,
       navScope: /\b(nav|navigation|header|footer|menu)\b/i.test(scopeSource),
       validationFix: validationFix || undefined,
+      genericEdit: genericEdit || undefined,
     }).catch(() => ({ shots: {}, beforeShots: {} }));
     designShots = capturedDesign.shots ?? {};
     designBeforeShots = capturedDesign.beforeShots ?? {};
@@ -2634,7 +2723,8 @@ async function buildBundleContext(
         styleFix ||
         navAdd ||
         searchAdd ||
-        validationFix) &&
+        validationFix ||
+        genericEdit) &&
       proposed.length > 0
     ) {
       // For copy changes only keep screens where the old copy was actually
