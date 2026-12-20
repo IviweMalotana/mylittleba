@@ -1750,7 +1750,9 @@ async function buildBundleContext(
   let alreadyPresent = false;
   let alreadyPresentReason = "";
   const allNewPageIntent =
-    /\b(add|new|create)\b/i.test(scopeSource) && /\b(page|screen|dashboard)\b/i.test(scopeSource);
+    /\b(add|create|build)\s+(?:a\s+|an\s+)?(?:new\s+)?(?:[\w-]+\s+){0,4}(?:page|screen|dashboard)\b/i.test(
+      scopeSource
+    );
   if (allNewPageIntent) {
     const genericNewPageWords = new Set([
       "add",
