@@ -890,9 +890,11 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
       const diagramRank = (diagram: { label: string; kind?: string }) => {
         const text = `${diagram.label} ${diagram.kind ?? ""}`.toLowerCase();
         if (/data model|class model|\berd\b/.test(text)) return 0;
-        if (/component|context|architecture/.test(text)) return 1;
-        if (/use case|usecase|sequence/.test(text)) return 2;
-        return 3;
+        if (/component/.test(text)) return 1;
+        if (/\bapi\b|endpoint|route/.test(text)) return 2;
+        if (/context|architecture/.test(text)) return 3;
+        if (/use case|usecase|sequence/.test(text)) return 4;
+        return 5;
       };
       const dataModels = ctx.baselineDiagrams
         .filter((diagram) => /data model|class model|\berd\b/i.test(`${diagram.label} ${diagram.kind ?? ""}`))
@@ -903,7 +905,7 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
               (diagram, index, arr) => arr.findIndex((item) => item.label === diagram.label) === index
             )
           : ctx.baselineDiagrams.filter((diagram) =>
-              /data model|class model|\berd\b|component|context|use case|usecase/i.test(
+              /data model|class model|\berd\b|component|\bapi\b|endpoint|context|use case|usecase/i.test(
                 `${diagram.label} ${diagram.kind ?? ""}`
               )
             );
