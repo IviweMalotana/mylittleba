@@ -639,6 +639,7 @@ interface BundleContext {
   designShots: Record<string, string>;
   notFound: boolean;
   alreadyPresent: boolean;
+  alreadyPresentReason: string;
 }
 
 function buildProposedScreens(args: {
@@ -843,7 +844,7 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
   if (kind === "design") {
     if (ctx.notFound || ctx.alreadyPresent) {
       const message = ctx.alreadyPresent
-        ? "The requested change is already present in the synced baseline source, so no before/after screen is shown and no visual change is proposed."
+        ? `${ctx.alreadyPresentReason || "The requested change is already present in the synced baseline source."} No before/after screen is shown and no visual change is proposed.`
         : "The element or behaviour named in this request was not found in the synced baseline source, so no before/after screen is shown and no visual change is proposed.";
       return {
         summary: ctx.alreadyPresent ? "Already present in baseline" : "Target not found in baseline",
@@ -886,8 +887,12 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
       "rounded",
       "larger",
     ];
+    const copyOnlyChange = Boolean(
+      extractCopyReplacement(ctx.description) || extractCopyReplacement(ctx.title)
+    );
     const dsAffected =
       !removalIntent &&
+      !copyOnlyChange &&
       (ctx.keywords.some((k) => styleKeywords.includes(k)) || components.length > 0);
     const system = ctx.design.designSystem;
     const affectedTokens = dsAffected
@@ -971,7 +976,19 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
       /\b(data model|database|schema|table|entity|erd|class model|field|column|relation|migration|prisma)\b/.test(
         requestText
       );
-    let affected = copyOnlyChange ? [] : ctx.baselineDiagrams
+    const rawRequestText = `${ctx.title} ${ctx.description}`;
+    const visualStyleChange =
+      /\b(buttons?|padding|spacing|margin)\b/i.test(rawRequestText) &&
+      /\b(round(?:ed|er)?|radius|larger|bigger|size|equal|same|balanced)\b/i.test(rawRequestText);
+    const validationOnly = /\b(validation error|error message|clearer error|invalid email)\b/i.test(
+      rawRequestText
+    );
+    const visualOnlyChange =
+      copyOnlyChange ||
+      Boolean(extractColorReplacement(rawRequestText)) ||
+      visualStyleChange ||
+      validationOnly;
+    let affected = visualOnlyChange ? [] : ctx.baselineDiagrams
       .filter(
         (diagram) =>
           touchesDataModel ||
@@ -1492,6 +1509,13 @@ async function buildBundleContext(
     },
   });
   if (!request) throw new Error("Request not found.");
+  const existingCodeChange =
+    options?.includeCodeProposal === false
+      ? await db.featureChange.findUnique({
+          where: { requestId_kind: { requestId, kind: "code" } },
+          select: { dataJson: true },
+        })
+      : null;
 
   const outputs = await db.workspaceOutput.findMany({
     where: { companyId, kind: { in: ["code", "design", "uml", "tests", "release", "bugs", "stories"] } },
@@ -1693,8 +1717,94 @@ async function buildBundleContext(
           message: "Please enter a valid email address (for example name@example.com).",
         }
       : null;
+  const searchBoxMatch = scopeText.match(/\badd\s+(?:a\s+)?search\s+(?:box|bar|field|input)\b/i);
+  const searchPageTerm = scopeText.match(/\bon\s+the\s+([a-z0-9][a-z0-9 -]{1,24}?)\s+page\b/i)?.[1]?.trim() ?? "";
+  const searchTargetTerm = scopeText.match(/\bto\s+search\s+([a-z0-9][a-z0-9 -]{1,24})/i)?.[1]?.trim() ?? "";
+  const searchAdd = searchBoxMatch
+    ? {
+        placeholder: searchTargetTerm
+          ? `Search ${searchTargetTerm.replace(/\b\w/g, (char) => char.toLowerCase())}`
+          : "Search",
+        pageTerm: searchPageTerm.toLowerCase(),
+      }
+    : null;
   let removalNotFound = false;
   let alreadyPresent = false;
+  let alreadyPresentReason = "";
+  const allNewPageIntent =
+    /\b(add|new|create)\b/i.test(scopeSource) && /\b(page|screen|dashboard)\b/i.test(scopeSource);
+  if (allNewPageIntent) {
+    const genericNewPageWords = new Set([
+      "add",
+      "new",
+      "create",
+      "page",
+      "screen",
+      "dashboard",
+      "admin",
+      "customer",
+      "customers",
+      "user",
+      "users",
+      "site",
+      "view",
+      "show",
+      "display",
+      "manage",
+      "management",
+      "feature",
+      "module",
+      "section",
+      "where",
+      "with",
+      "their",
+      "that",
+      "this",
+      "from",
+      "into",
+      "search",
+      "list",
+      "listing",
+      "all",
+      "status",
+      "approval",
+      "number",
+      "email",
+      "name",
+      "order",
+      "orders",
+    ]);
+    const specificWords = scopeBase.filter(
+      (word) => word.length >= 4 && !genericNewPageWords.has(word)
+    );
+    if (specificWords.length > 0) {
+      const existingPage = baselinePaths
+        .filter((path) => /^(src\/)?app\/.+\/page\.tsx?$/i.test(path))
+        .find((path) => {
+          const segments = path
+            .toLowerCase()
+            .split("/")
+            .filter(
+              (part) =>
+                !/^\(.*\)$/.test(part) &&
+                !["src", "app", "page.tsx", "page.ts"].includes(part)
+            );
+          return segments.some((segment) =>
+            specificWords.some(
+              (word) =>
+                segment === word ||
+                segment === `${word}s` ||
+                `${segment}s` === word ||
+                (word.length >= 5 && (segment.startsWith(word) || word.startsWith(segment)))
+            )
+          );
+        });
+      if (existingPage) {
+        alreadyPresent = true;
+        alreadyPresentReason = `A matching page already exists in the baseline (${existingPage}).`;
+      }
+    }
+  }
   if (repo) {
     const ref = baseSha || "HEAD";
     const token = await getCompanyGithubToken(companyId).catch(() => null);
@@ -1842,6 +1952,7 @@ async function buildBundleContext(
               new RegExp(`label:\\s*["']${escapeRegExp(navAdd.label)}["']`, "i").test(content);
             if (existsInNav) {
               alreadyPresent = true;
+              alreadyPresentReason = `The ${navAdd.label} link is already present in the header navigation.`;
             } else {
               const updated = insertNavLink(content, navAdd.label, navAdd.href);
               if (updated !== content) {
@@ -2000,6 +2111,26 @@ async function buildBundleContext(
   // before/after diff grounded in the pinned baseline source.
   const groundedFiles = affectedFiles.filter((file) => (file.hunks ?? []).length > 0);
   affectedFiles.splice(0, affectedFiles.length, ...groundedFiles);
+  if (existingCodeChange) {
+    const existingData = parseJson<{
+      files?: Array<{
+        path?: string;
+        action?: string;
+        change?: string;
+        hunks?: CodeHunk[];
+      }>;
+    }>(existingCodeChange.dataJson, {});
+    for (const file of existingData.files ?? []) {
+      if (!file?.path || affectedFiles.some((item) => item.path === file.path)) continue;
+      if ((file.hunks ?? []).length === 0) continue;
+      affectedFiles.push({
+        path: file.path,
+        action: file.action === "new" ? "new" : "update",
+        change: file.change ?? changeCopy,
+        hunks: file.hunks ?? [],
+      });
+    }
+  }
 
   const designProposalRow = request.designProposals[0] ?? null;
   const proposal = designProposalRow
@@ -2152,12 +2283,20 @@ async function buildBundleContext(
 
   const visualFixFallback =
     styleFix?.kind === "buttons" ||
+    Boolean(removalIntent) ||
     Boolean(navAdd) ||
+    Boolean(searchAdd) ||
     Boolean(validationFix);
+  if (searchAdd && searchAdd.pageTerm) {
+    const narrowed = proposed.filter((screen) =>
+      `${screen.route ?? ""} ${screen.name ?? ""}`.toLowerCase().includes(searchAdd.pageTerm)
+    );
+    if (narrowed.length > 0) proposed = narrowed;
+  }
   if (visualFixFallback && design.states.length > 0) {
     const genericScreen =
       proposed.length === 0 || proposed.every((screen) => screen.route === "/feature");
-    if (genericScreen || styleFix?.kind === "buttons" || navAdd) {
+    if (genericScreen || styleFix?.kind === "buttons" || navAdd || searchAdd) {
       const primaryStates = design.states
         .filter((state) => (state.kind === "auth" || state.kind === "page") && state.route)
         .filter((state, index, arr) => arr.findIndex((item) => item.route === state.route) === index)
@@ -2216,6 +2355,7 @@ async function buildBundleContext(
       addField ||
       styleFix ||
       navAdd ||
+      searchAdd ||
       validationFix)
   ) {
     const genericScreenTerms = new Set([
@@ -2266,10 +2406,18 @@ async function buildBundleContext(
       addField: addField || undefined,
       styleFix: styleFix || undefined,
       navAdd: navAdd || undefined,
+      searchAdd: searchAdd || undefined,
+      navScope: /\b(nav|navigation|header|footer|menu)\b/i.test(scopeSource),
       validationFix: validationFix || undefined,
     }).catch(() => ({}));
     if (
-      (copyReplacement || colorReplacement || addField || styleFix || navAdd || validationFix) &&
+      (copyReplacement ||
+        colorReplacement ||
+        addField ||
+        styleFix ||
+        navAdd ||
+        searchAdd ||
+        validationFix) &&
       proposed.length > 0
     ) {
       // For copy changes only keep screens where the old copy was actually
@@ -2355,6 +2503,7 @@ async function buildBundleContext(
     designShots,
     notFound: removalNotFound,
     alreadyPresent,
+    alreadyPresentReason,
   };
 }
 

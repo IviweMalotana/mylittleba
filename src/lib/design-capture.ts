@@ -760,6 +760,8 @@ export async function captureProposedDesignScreens(args: {
     larger?: boolean;
   } | null;
   navAdd?: { label: string; href: string } | null;
+  searchAdd?: { placeholder: string; pageTerm?: string } | null;
+  navScope?: boolean;
   validationFix?: { message: string } | null;
 }): Promise<Record<string, string>> {
   const baseUrl = (args.previewUrl || "").trim().replace(/\/$/, "");
@@ -771,6 +773,7 @@ export async function captureProposedDesignScreens(args: {
       !args.addField &&
       !args.styleFix &&
       !args.navAdd &&
+      !args.searchAdd &&
       !args.validationFix)
   ) {
     return {};
@@ -789,6 +792,7 @@ export async function captureProposedDesignScreens(args: {
     !args.addField &&
     !args.styleFix &&
     !args.navAdd &&
+    !args.searchAdd &&
     !args.validationFix
   ) {
     return {};
@@ -816,6 +820,7 @@ export async function captureProposedDesignScreens(args: {
         if (args.removalIntent) {
         removed = Number(await page.evaluate(`(() => {
           const keywords = ${JSON.stringify(terms)};
+          const navScope = ${JSON.stringify(Boolean(args.navScope))};
           const norm = (el) => ((el.innerText || el.textContent || "").replace(/\\s+/g, " ").trim().toLowerCase());
           const matches = (el) => {
             const text = norm(el);
@@ -827,7 +832,7 @@ export async function captureProposedDesignScreens(args: {
           const removedTargets = [];
           for (const el of candidates) {
             if (!el.isConnected) continue;
-            if (el.closest("header, nav, footer")) continue;
+            if (!navScope && el.closest("header, nav, footer")) continue;
             const text = norm(el);
             const form = el.closest("form");
             let target = null;
@@ -835,7 +840,9 @@ export async function captureProposedDesignScreens(args: {
             else if (form && keywords.some((k) => text.includes(k))) target = form;
             else target = el;
             if (target && target !== document.body && target !== document.documentElement) {
+              const parentLi = target.closest("li");
               target.remove();
+              if (parentLi && !(parentLi.innerText || "").trim()) parentLi.remove();
               removedTargets.push(target);
             }
           }
@@ -867,6 +874,33 @@ export async function captureProposedDesignScreens(args: {
                 a.textContent = label;
                 a.style.marginLeft = "16px";
                 nav.appendChild(a);
+              }
+              return 1;
+            })()`)
+          );
+        } else if (!args.replacement && args.searchAdd) {
+          removed = Number(
+            await page.evaluate(`(() => {
+              const placeholder = ${JSON.stringify(args.searchAdd!.placeholder)};
+              if (document.querySelector(".ws-injected-search")) return 1;
+              const main = document.querySelector("main") || document.body;
+              const input = document.createElement("input");
+              input.type = "search";
+              input.className = "ws-injected-search";
+              input.placeholder = placeholder;
+              input.setAttribute("aria-label", placeholder);
+              const existing = document.querySelector("input:not([type=hidden]):not([type=file])");
+              if (existing) {
+                input.className = (existing.className || "") + " ws-injected-search";
+                input.style.cssText = "width:100%;max-width:420px;margin:16px 0;box-sizing:border-box;";
+              } else {
+                input.style.cssText = "width:100%;max-width:420px;margin:16px 0;padding:12px 14px;border:1px solid #cfcfcf;border-radius:8px;font:inherit;background:#fff;";
+              }
+              const anchor = main.querySelector("h1");
+              if (anchor && anchor.parentElement) {
+                anchor.parentElement.insertBefore(input, anchor.nextSibling);
+              } else {
+                main.insertBefore(input, main.firstChild);
               }
               return 1;
             })()`)
