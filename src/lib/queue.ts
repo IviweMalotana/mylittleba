@@ -1,7 +1,7 @@
 import { purgeDueCompanies } from "./company-deletion";
 import { runRetentionSweep } from "./retention";
 import { db } from "./db";
-import { runAfterApproval, runProposal, runToApproval } from "./agents/orchestrator";
+import { runAfterApproval, runGenerateKind, runProposal, runToApproval } from "./agents/orchestrator";
 import { seedRequirementsForCompany } from "./requirements/seed";
 import { extractDesignSystem } from "./agents/design";
 import { runValidationRun } from "./agents/validation";
@@ -36,6 +36,7 @@ export type JobKind =
   | "design_refresh"
   | "feature_qa"
   | "demo_build"
+  | "generate_kind"
   | "validate"
   | "prompt"
   | "sync_all"
@@ -51,6 +52,19 @@ const g = globalThis as unknown as { MyLittleBAWorkerStarted?: boolean };
 
 export async function enqueue(kind: JobKind, requestId: string): Promise<void> {
   await db.job.create({ data: { kind, requestId, status: "queued" } });
+  ensureWorker();
+}
+
+/** Queue on-demand generation of one request output kind. */
+export async function enqueueGenerateKind(kind: string, requestId: string): Promise<void> {
+  await db.job.create({
+    data: {
+      kind: "generate_kind",
+      requestId,
+      payload: JSON.stringify({ kind }),
+      status: "queued",
+    },
+  });
   ensureWorker();
 }
 
@@ -213,6 +227,16 @@ async function loop(): Promise<void> {
             const { runDemoBuild } = await import("./demo-build");
             result = await runDemoBuild(job.payload ?? "");
           }
+          else if (job.kind === "generate_kind") {
+            let kind = "";
+            try {
+              kind = String((JSON.parse(job.payload ?? "{}") as { kind?: string }).kind ?? "");
+            } catch {
+              kind = "";
+            }
+            if (job.requestId && kind) await runGenerateKind(job.requestId, kind);
+            result = JSON.stringify({ kind });
+          }
           else if (job.kind === "design_refresh") {
             const payload = job.payload
               ? (JSON.parse(job.payload) as { companyId?: string; repo?: string })
@@ -259,6 +283,7 @@ async function loop(): Promise<void> {
       if (companyId && !job.kind.startsWith("sync_")) {
         const { notifyCompany } = await import("./notifications");
         const labels: Record<string, string> = {
+          generate_kind: "Request output ready",
           demo_build: "Demo branch + PR ready",
           feature_qa: "Demo QA run finished",
           proposal: "Proposed changes ready",

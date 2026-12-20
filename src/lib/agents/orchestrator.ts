@@ -289,6 +289,52 @@ export async function runProposal(requestId: string): Promise<void> {
   }
 }
 
+/** Generate one request output on demand (after the code proposal exists). */
+export async function runGenerateKind(requestId: string, kind: string): Promise<void> {
+  const request = await db.request.findUnique({
+    where: { id: requestId },
+    include: { brd: true, plan: true, stories: true, diagrams: true },
+  });
+  if (!request || !request.brd || !request.plan) return;
+  const brd = {
+    narrative: request.brd.narrative,
+    gherkin: request.brd.gherkin,
+    acceptanceCriteria: JSON.parse(request.brd.acceptanceCriteria) as string[],
+    devOpsNotes: JSON.parse(request.brd.devOpsNotes) as string[],
+    model: request.brd.model,
+  };
+  const plan = {
+    summary: request.plan.summary,
+    steps: JSON.parse(request.plan.steps) as string[],
+    files: JSON.parse(request.plan.files) as string[],
+  };
+  const ctx = await buildContext(request);
+  if ((kind === "stories" || kind === "tests") && request.stories.length === 0) {
+    try {
+      await runStories(ctx, plan, brd);
+    } catch (err) {
+      await logEvent(requestId, "stories", `Stories failed: ${(err as Error).message}`, undefined, "warn");
+    }
+  }
+  if (kind === "uml" && request.diagrams.length === 0) {
+    try {
+      await runDiagramSuite(ctx, plan, brd, { lean: true });
+    } catch (err) {
+      await logEvent(requestId, "diagrams", `Diagram suite failed: ${(err as Error).message}`, undefined, "warn");
+    }
+  }
+  if (kind === "design" || kind === "demo") {
+    await generateFeatureChanges(request.companyId, requestId, { kinds: ["design", "demo"] });
+    return;
+  }
+  if (["code", "uml", "stories", "tests", "release", "bugs"].includes(kind)) {
+    await generateFeatureChanges(request.companyId, requestId, {
+      kinds: [kind as "code" | "uml" | "stories" | "tests" | "release" | "bugs"],
+      allowCodeWithoutStories: true,
+    });
+  }
+}
+
 export async function runAfterApproval(
   requestId: string,
   options: { lean?: boolean } = {}
@@ -369,23 +415,17 @@ export async function runAfterApproval(
       ctx = await buildContext(request);
 
       if (options.lean) {
-        // Auto-proposal path: generate stories + focused diagrams + proposed
-        // changes without running the full 13-handoff delivery-team sprint.
+        // Auto-proposal path: generate the code change proposal first. The BA
+        // can then choose which other outputs (design, UMLs, stories, tests,
+        // release notes, bugs) to generate.
         try {
-          await runDiagramSuite(ctx, plan, brd, { lean: true });
+          await generateFeatureChanges(request.companyId, requestId, {
+            kinds: ["code"],
+            allowCodeWithoutStories: true,
+          });
+          await logEvent(requestId, "changes", "Code change proposal generated. Other outputs can be generated on demand.");
         } catch (err) {
-          await logEvent(requestId, "diagrams", `Diagram suite failed: ${(err as Error).message}`, undefined, "warn");
-        }
-        try {
-          await runStories(ctx, plan, brd);
-        } catch (err) {
-          await logEvent(requestId, "stories", `Stories failed: ${(err as Error).message}`, undefined, "warn");
-        }
-        try {
-          await generateFeatureChanges(request.companyId, requestId);
-          await logEvent(requestId, "changes", "Proposed changes generated from the baseline snapshots.");
-        } catch (err) {
-          await logEvent(requestId, "changes", `Feature change outputs could not be generated: ${(err as Error).message}`, undefined, "warn");
+          await logEvent(requestId, "changes", `Code change output could not be generated: ${(err as Error).message}`, undefined, "warn");
         }
         await setStatus(requestId, "AWAITING_TEAM_VALIDATION");
         return;

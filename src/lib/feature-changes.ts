@@ -1370,7 +1370,11 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
   };
 }
 
-async function buildBundleContext(companyId: string, requestId: string): Promise<BundleContext> {
+async function buildBundleContext(
+  companyId: string,
+  requestId: string,
+  options?: { allowCodeWithoutStories?: boolean; includeDesignShots?: boolean }
+): Promise<BundleContext> {
   const request = await db.request.findFirst({
     where: { id: requestId, companyId },
     include: {
@@ -1715,7 +1719,7 @@ async function buildBundleContext(companyId: string, requestId: string): Promise
         !colorReplacement &&
         features.ai &&
         aiReady() &&
-        request.stories.length > 0 &&
+        (request.stories.length > 0 || options?.allowCodeWithoutStories) &&
         (planFiles.length > 0 || planSteps.length > 0 || acceptanceCriteria.length > 0)
       ) {
         try {
@@ -1893,6 +1897,7 @@ async function buildBundleContext(companyId: string, requestId: string): Promise
 
   let designShots: Record<string, string> = {};
   if (
+    options?.includeDesignShots !== false &&
     design.previewUrl &&
     proposed.length > 0 &&
     (removalIntent || copyReplacement || colorReplacement || addField)
@@ -2066,24 +2071,31 @@ async function upsertChange(
  */
 export async function generateFeatureChanges(
   companyId: string,
-  requestId: string
+  requestId: string,
+  options?: { kinds?: FeatureChangeKind[]; allowCodeWithoutStories?: boolean }
 ): Promise<{ kinds: number; demoVersion: number }> {
-  const ctx = await buildBundleContext(companyId, requestId);
+  const kinds = options?.kinds ?? [...FEATURE_CHANGE_KINDS];
+  const ctx = await buildBundleContext(companyId, requestId, {
+    allowCodeWithoutStories: options?.allowCodeWithoutStories,
+    includeDesignShots: kinds.includes("design") || kinds.includes("demo"),
+  });
 
-  for (const kind of FEATURE_CHANGE_KINDS) {
+  for (const kind of kinds) {
     if (kind === "demo") continue;
     const payload = featureBundleData(ctx, kind);
     const model = kind === "stories" && ctx.stories.length > 0 ? "pipeline" : "derived";
     await upsertChange(ctx, kind, payload, model);
   }
 
+  let demoVersion = 0;
+  if (kinds.includes("demo")) {
   // Demo: baseline design snapshot + this request's proposed changes.
   const previousDemo = await db.featureDemo.findFirst({
     where: { requestId },
     orderBy: { version: "desc" },
     select: { version: true },
   });
-  const demoVersion = (previousDemo?.version ?? 0) + 1;
+  demoVersion = (previousDemo?.version ?? 0) + 1;
   const html = buildFeatureDemoHtml({
     requestTitle: ctx.title,
     requestDescription: ctx.description,
@@ -2144,7 +2156,8 @@ export async function generateFeatureChanges(
     },
     "derived"
   );
-  return { kinds: FEATURE_CHANGE_KINDS.length, demoVersion };
+  }
+  return { kinds: kinds.length, demoVersion };
 }
 
 export function featureChangeKindLabel(kind: string): string {

@@ -114,6 +114,19 @@ export default async function RequestDetail(
     missing.length > 0 &&
     !failed &&
     kickoffStatuses.includes(request.status);
+  const activeGenJobs = await db.job.findMany({
+    where: { requestId: request.id, kind: "generate_kind", status: { in: ["queued", "running"] } },
+    select: { payload: true },
+  });
+  const activeKinds = new Set<string>();
+  for (const job of activeGenJobs) {
+    try {
+      const parsed = JSON.parse(job.payload ?? "{}") as { kind?: string };
+      if (parsed.kind) activeKinds.add(parsed.kind);
+    } catch {
+      /* ignore malformed payload */
+    }
+  }
   const errorEvent = request.events.find((event) => event.level === "error") ?? null;
   const latestEvent =
     request.events.find((event) => event.level !== "error") ?? request.events[0] ?? null;
@@ -174,7 +187,9 @@ export default async function RequestDetail(
 
   return (
     <div className="ws-chat">
-      {repoReady && syncReady && (generating || shouldKickoff) && <AutoRefresh />}
+      {repoReady && syncReady && (generating || shouldKickoff || activeKinds.size > 0) && (
+        <AutoRefresh />
+      )}
       <WorkspaceSidebar activeId={request.id} />
       <main className="ws-chat-main">
         <div className="ws-chat-head">
@@ -289,10 +304,20 @@ export default async function RequestDetail(
                           View change
                         </Link>
                       </>
+                    ) : failed ? (
+                      <span className="small muted">Not generated</span>
+                    ) : activeKinds.has(kind) || generating ? (
+                      <span className="small muted">Generating…</span>
+                    ) : canRun ? (
+                      <form action="/api/requests/generate" method="post">
+                        <input type="hidden" name="requestId" value={request.id} />
+                        <input type="hidden" name="kind" value={kind} />
+                        <button className="btn secondary small" type="submit">
+                          Generate
+                        </button>
+                      </form>
                     ) : (
-                      <span className="small muted">
-                        {failed ? "Not generated" : "Generating…"}
-                      </span>
+                      <span className="small muted">Not generated</span>
                     )}
                   </div>
                 </div>
