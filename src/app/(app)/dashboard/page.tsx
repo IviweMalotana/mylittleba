@@ -47,7 +47,8 @@ export default async function Workspace(
     company?.githubDefaultRepo && names.includes(company.githubDefaultRepo)
       ? company.githubDefaultRepo
       : names[0] ?? null;
-  const syncRequired = Boolean(company?.githubConnected && company.githubDefaultRepo);
+  const needsRepo = !company?.githubConnected || !company?.githubDefaultRepo;
+  const syncRequired = !needsRepo;
   const locked = syncRequired && !syncComplete(outputs);
   const syncRunning = outputs.some((output) => output.isRunning);
   const activeStep = outputs.find((output) => output.status === "running") ?? null;
@@ -74,7 +75,17 @@ export default async function Workspace(
           </p>
         )}
 
-        {locked ? (
+        {needsRepo ? (
+          <div className="notice ws-chat-lock">
+            <strong>Connect a repository first.</strong> Choose a GitHub repository in
+            Settings before new features can be generated.
+            <div style={{ marginTop: 12 }}>
+              <Link href="/settings#github" className="btn small">
+                Connect repository
+              </Link>
+            </div>
+          </div>
+        ) : locked ? (
           syncRunning ? (
             <div className="notice ws-chat-lock">
               <strong>

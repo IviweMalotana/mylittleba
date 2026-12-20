@@ -7,6 +7,7 @@ import { AutoRefresh } from "@/components/AutoRefresh";
 import { WorkspaceSidebar } from "@/components/WorkspaceSidebar";
 import { retryProposal } from "@/app/actions/requests";
 import { startProposal } from "@/lib/proposal";
+import { listWorkspaceOutputs, syncComplete } from "@/lib/sync";
 import {
   FEATURE_CHANGE_KINDS,
   featureChangeKindLabel,
@@ -76,6 +77,13 @@ export default async function RequestDetail(
   });
   if (!request) notFound();
 
+  const company = await db.company.findUnique({
+    where: { id: user.companyId },
+    select: { githubConnected: true, githubDefaultRepo: true },
+  });
+  const repoReady = Boolean(company?.githubConnected && company.githubDefaultRepo);
+  const syncReady = repoReady ? syncComplete(await listWorkspaceOutputs(user.companyId)) : false;
+
   const displayKinds = FEATURE_CHANGE_KINDS.filter((kind) => kind !== "demo");
   const byKind = new Map(request.featureChanges.map((change) => [change.kind, change]));
   const missing = displayKinds.filter((kind) => !byKind.has(kind));
@@ -95,16 +103,21 @@ export default async function RequestDetail(
     "TEAM_PLANNING",
   ];
   const shouldKickoff =
-    missing.length > 0 && kickoffStatuses.includes(request.status);
+    repoReady && syncReady && missing.length > 0 && kickoffStatuses.includes(request.status);
   if (shouldKickoff) {
     await startProposal(request.id).catch(() => null);
   }
-  const generating = missing.length > 0 && !failed && kickoffStatuses.includes(request.status);
+  const generating =
+    repoReady &&
+    syncReady &&
+    missing.length > 0 &&
+    !failed &&
+    kickoffStatuses.includes(request.status);
   const errorEvent = request.events.find((event) => event.level === "error") ?? null;
 
   return (
     <div className="ws-chat">
-      {(generating || shouldKickoff) && <AutoRefresh />}
+      {repoReady && syncReady && (generating || shouldKickoff) && <AutoRefresh />}
       <WorkspaceSidebar activeId={request.id} />
       <main className="ws-chat-main">
         <div className="ws-chat-head">
@@ -112,6 +125,28 @@ export default async function RequestDetail(
           <h1 className="ws-chat-title">{request.title}</h1>
         </div>
 
+        {!repoReady ? (
+          <div className="notice ws-chat-lock">
+            <strong>Connect a repository first.</strong> Choose a GitHub repository in
+            Settings before this feature can be generated.
+            <div style={{ marginTop: 12 }}>
+              <Link href="/settings#github" className="btn small">
+                Connect repository
+              </Link>
+            </div>
+          </div>
+        ) : !syncReady ? (
+          <div className="notice ws-chat-lock">
+            <strong>Complete Sync first.</strong> Sync the repository baseline in Settings
+            before this feature can be generated.
+            <div style={{ marginTop: 12 }}>
+              <Link href="/settings#sync" className="btn small">
+                Open Sync
+              </Link>
+            </div>
+          </div>
+        ) : (
+        <>
         {generating && (
           <section className="panel ws-generating" aria-live="polite">
             <div className="panel-body">
@@ -188,6 +223,8 @@ export default async function RequestDetail(
             );
           })}
         </ul>
+        </>
+        )}
 
       </main>
     </div>

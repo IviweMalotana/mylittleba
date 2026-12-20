@@ -299,10 +299,12 @@ export async function syncBlockMessage(companyId: string): Promise<string | null
     where: { id: companyId },
     select: { githubConnected: true, githubDefaultRepo: true },
   });
-  if (!company?.githubConnected || !company.githubDefaultRepo) return null;
+  if (!company?.githubConnected || !company.githubDefaultRepo) {
+    return "Connect a GitHub repository in Settings before filing requests.";
+  }
   const outputs = await listWorkspaceOutputs(companyId);
   if (syncComplete(outputs)) return null;
-  return "Complete Sync in the Workspace before filing requests or running agents.";
+  return "Complete Sync in Settings before filing requests.";
 }
 
 /**
