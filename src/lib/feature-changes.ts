@@ -888,12 +888,20 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
         /\b(add|new|create)\b/.test(requestText) &&
         /\b(page|feature|model|entity|table|database|api|section|flow|wishlist|wish list)\b/.test(requestText);
       if (addsNewThing) {
+        const diagramRank = (diagram: { label: string; kind?: string }) => {
+          const text = `${diagram.label} ${diagram.kind ?? ""}`.toLowerCase();
+          if (/data model|class model|\berd\b/.test(text)) return 0;
+          if (/component|context|architecture/.test(text)) return 1;
+          if (/use case|usecase|sequence/.test(text)) return 2;
+          return 3;
+        };
         affected = ctx.baselineDiagrams
           .filter((diagram) =>
             /data model|class model|\berd\b|component|context|use case|usecase/i.test(
               `${diagram.label} ${diagram.kind ?? ""}`
             )
           )
+          .sort((a, b) => diagramRank(a) - diagramRank(b))
           .slice(0, 2);
       }
     }
@@ -946,7 +954,7 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
               notes: "No updated version was generated; review this diagram for the change.",
             },
       };
-    });
+    }).filter((pair) => pair.after.source.trim() !== pair.before.source.trim());
 
     const content = [
       `# UML changes - ${ctx.title}`,
