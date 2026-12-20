@@ -788,6 +788,22 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
   content: string;
   dataJson: string;
 } {
+  if (kind !== "code" && kind !== "design" && (ctx.notFound || ctx.alreadyPresent)) {
+    const message = ctx.alreadyPresent
+      ? `${ctx.alreadyPresentReason || "The requested change is already present in the synced baseline source."} No separate change document was generated.`
+      : "The element or behaviour named in this request was not found in the synced baseline source, so no change document was generated for it.";
+    return {
+      summary: ctx.alreadyPresent ? "Already present in baseline" : "Target not found in baseline",
+      content: `# ${ctx.title}\n\n${message}\n`,
+      dataJson: JSON.stringify({
+        baseSha: ctx.baseSha,
+        notFound: ctx.notFound,
+        alreadyPresent: ctx.alreadyPresent,
+        notFoundMessage: message,
+        pairs: [],
+      }),
+    };
+  }
   if (kind === "code") {
     const files = ctx.affectedFiles;
     const withDiffs = files.filter((file) => (file.hunks ?? []).length > 0);
