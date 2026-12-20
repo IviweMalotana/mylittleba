@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useFormState, useFormStatus } from "react-dom";
-import { createRequest, type ReqActionState } from "@/app/actions/requests";
+import { useFormStatus } from "react-dom";
 
 interface DeepgramMessage {
   type?: string;
@@ -34,7 +33,6 @@ export function NewRequestChat({
   initialMessage?: string;
 }) {
   const [message, setMessage] = useState(initialMessage);
-  const [state, action] = useFormState<ReqActionState, FormData>(createRequest, undefined);
 
   // Deepgram live voice input (same streaming bridge as discovery).
   const [listening, setListening] = useState(false);
@@ -237,7 +235,7 @@ export function NewRequestChat({
         </div>
       </div>
 
-      <form action={action} className="panel" style={{ margin: 0, padding: 14 }}>
+      <form action="/api/requests" method="post" className="panel" style={{ margin: 0, padding: 14 }}>
         <input type="hidden" name="title" value={title} />
         {defaultRepo && <input type="hidden" name="repoFullName" value={defaultRepo} />}
         <div
@@ -305,7 +303,6 @@ export function NewRequestChat({
           </p>
         )}
         {voiceError && <p className="small error-text" style={{ margin: "8px 2px 0" }}>{voiceError}</p>}
-        {state?.error && <p className="small error-text" style={{ margin: "10px 2px 0" }}>{state.error}</p>}
       </form>
     </div>
   );

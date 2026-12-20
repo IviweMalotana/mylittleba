@@ -18,7 +18,7 @@ export const dynamic = "force-dynamic";
 
 export default async function Workspace(
   props: {
-    searchParams?: Promise<{ title?: string; description?: string; bug?: string; sync?: string }>;
+    searchParams?: Promise<{ title?: string; description?: string; bug?: string; sync?: string; error?: string }>;
   }
 ) {
   const searchParams = await props.searchParams;
@@ -104,6 +104,11 @@ export default async function Workspace(
           <h1>{heading}</h1>
         </div>
 
+        {searchParams?.error && (
+          <p className="error" style={{ marginBottom: 16 }}>
+            {searchParams.error}
+          </p>
+        )}
         {searchParams?.sync && (
           <p className="error" style={{ marginBottom: 16 }}>
             {searchParams.sync === "required"
