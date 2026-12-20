@@ -752,12 +752,13 @@ export async function captureProposedDesignScreens(args: {
   removalIntent: boolean;
   replacement?: { from: string; to: string; type?: "text" | "color" } | null;
   addField?: string;
+  styleFix?: { property: string; terms: string[] } | null;
 }): Promise<Record<string, string>> {
   const baseUrl = (args.previewUrl || "").trim().replace(/\/$/, "");
   if (
     !baseUrl ||
     args.screens.length === 0 ||
-    (!args.removalIntent && !args.replacement && !args.addField)
+    (!args.removalIntent && !args.replacement && !args.addField && !args.styleFix)
   ) {
     return {};
   }
@@ -769,7 +770,7 @@ export async function captureProposedDesignScreens(args: {
     )
   );
   if (args.removalIntent && terms.length === 0) return {};
-  if (!args.removalIntent && !args.replacement && !args.addField) return {};
+  if (!args.removalIntent && !args.replacement && !args.addField && !args.styleFix) return {};
 
   const { chromium } = await import("playwright-core");
   const browser = await chromium.launch({
@@ -824,6 +825,39 @@ export async function captureProposedDesignScreens(args: {
           }
           return removedTargets.length;
         })()`));
+        } else if (!args.replacement && !args.addField && args.styleFix) {
+          removed = Number(
+            await page.evaluate(`(() => {
+              const terms = ${JSON.stringify(args.styleFix.terms)};
+              const preferred = Array.from(document.querySelectorAll('[class*="upload-target"], [class*="dropzone"], [class*="upload-card"], [class*="upload"]'));
+              const candidates = preferred.length > 0 ? preferred : Array.from(document.querySelectorAll('[class*="card"], section, form, [role="button"]'));
+              let target = null;
+              let bestScore = -1;
+              for (const el of candidates) {
+                const rect = el.getBoundingClientRect();
+                if (rect.width < 80 || rect.height < 40) continue;
+                const cls = ((el.className || "") + " " + (el.id || "")).toString().toLowerCase();
+                const text = (el.innerText || "").toLowerCase();
+                let score = 0;
+                if (/upload-target|dropzone|upload-card/.test(cls)) score += 5;
+                for (const term of terms) {
+                  if (cls.includes(term)) score += 3;
+                  if (text.includes(term)) score += 1;
+                }
+                if (score > bestScore) { bestScore = score; target = el; }
+              }
+              if (!target) return 0;
+              const style = getComputedStyle(target);
+              const top = parseFloat(style.paddingTop) || 0;
+              const bottom = parseFloat(style.paddingBottom) || 0;
+              const equal = Math.max(top, bottom) > 0 ? Math.max(top, bottom) : 32;
+              target.style.paddingTop = equal + "px";
+              target.style.paddingBottom = equal + "px";
+              target.style.justifyContent = "center";
+              target.style.alignItems = "center";
+              return 1;
+            })()`)
+          );
         } else if (!args.replacement && args.addField) {
           removed = Number(
             await page.evaluate(`(() => {

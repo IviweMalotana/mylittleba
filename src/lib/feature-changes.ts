@@ -1535,6 +1535,20 @@ async function buildBundleContext(
     /\badd\s+(?:a\s+)?(?:required\s+)?([a-z][a-z0-9 ]{1,30}?)\s+field\b/i
   );
   const addField = addFieldMatch ? addFieldMatch[1].trim() : "";
+  const scopeText = `${request.title} ${request.description}`.toLowerCase();
+  const styleFix =
+    /\b(padding|spacing|margin)\b/.test(scopeText) &&
+    /\b(equal|same|symmetr\w*|top and bottom|bottom and top|balanced)\b/.test(scopeText)
+      ? {
+          property: "padding",
+          terms: scopeBase.filter(
+            (word) =>
+              !["padding", "equal", "same", "bottom", "spacing", "margin", "balanced"].includes(
+                word
+              )
+          ),
+        }
+      : null;
   if (repo) {
     const ref = baseSha || "HEAD";
     const token = await getCompanyGithubToken(companyId).catch(() => null);
@@ -1937,7 +1951,7 @@ async function buildBundleContext(
     options?.includeDesignShots !== false &&
     design.previewUrl &&
     proposed.length > 0 &&
-    (removalIntent || copyReplacement || colorReplacement || addField)
+    (removalIntent || copyReplacement || colorReplacement || addField || styleFix)
   ) {
     const genericScreenTerms = new Set([
       "sign",
@@ -1985,8 +1999,9 @@ async function buildBundleContext(
           ? { from: colorReplacement.from, to: colorReplacement.to, type: "color" as const }
           : null,
       addField: addField || undefined,
+      styleFix: styleFix || undefined,
     }).catch(() => ({}));
-    if ((copyReplacement || colorReplacement || addField) && proposed.length > 0) {
+    if ((copyReplacement || colorReplacement || addField || styleFix) && proposed.length > 0) {
       // For copy changes only keep screens where the old copy was actually
       // found and replaced on the live page.
       const matchingScreens = proposed.filter((screen) =>
