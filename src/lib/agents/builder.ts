@@ -271,7 +271,7 @@ export async function proposeCodeEdits(input: {
   const sourceFiles = entries
     .filter((e) => e.type === "blob" && SOURCE_EXT.test(e.path) && !EXCLUDED.test(e.path))
     .map((e) => e.path);
-  const treeList = prioritize(sourceFiles).slice(0, MAX_TREE_PATHS);
+  const treeList = prioritize(sourceFiles).slice(0, 220);
   const requestBlock = `Request: ${input.title}
 ${input.description}
 
@@ -319,7 +319,7 @@ Current contents of the relevant files${context.length ? ":" : " - none could be
 ${context.map((f) => `\n=== ${f.path} ===\n${f.contents}`).join("\n")}
 
 Return the file changes as JSON.`,
-    maxTokens: 4000,
+    maxTokens: 8000,
   });
   const raw = Array.isArray(json.files)
     ? (json.files as unknown[])
