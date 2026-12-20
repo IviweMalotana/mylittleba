@@ -1970,9 +1970,15 @@ async function buildBundleContext(
         // Removal requests: search real source content for the text being
         // removed instead of trusting file-path keywords.
         const mentionsAdminSurface = /\b(admin|settings?|dashboard|backend|api)\b/i.test(scopeSource);
+        const mentionsNonUiFile = /\b(email|emails|template|templates|api|backend|lib|function|server|database|faq|faqs)\b/i.test(scopeSource);
         const textPaths = baselinePaths
           .filter((path) => /\.(tsx?|jsx?|html|vue|svelte)$/i.test(path))
           .filter((path) => !/(node_modules|\.next|dist|build)/i.test(path))
+          .filter(
+            (path) =>
+              mentionsNonUiFile ||
+              /^(src\/)?(app|components?|content)\//i.test(path)
+          )
           .filter(
             (path) =>
               mentionsAdminSurface ||

@@ -897,7 +897,7 @@ export async function captureProposedDesignScreens(args: {
             const hits = keywords.filter((keyword) => text.includes(keyword)).length;
             return hits >= Math.min(requiredMatches, keywords.length);
           };
-          const all = Array.from(document.querySelectorAll("button, a, form, p, label, div, span, li, h1, h2, h3"));
+          const all = Array.from(document.querySelectorAll("button, a, form, p, label, div, span, li, h1, h2, h3, h4, strong, b, em, small"));
           const candidates = all.filter((el) => matches(el) && !Array.from(el.querySelectorAll("*")).some((child) => matches(child)));
           for (const el of candidates) {
             if (!navScope && el.closest("header, nav, footer")) continue;
@@ -919,7 +919,7 @@ export async function captureProposedDesignScreens(args: {
             const hits = keywords.filter((keyword) => text.includes(keyword)).length;
             return hits >= Math.min(requiredMatches, keywords.length);
           };
-          const all = Array.from(document.querySelectorAll("button, a, form, p, label, div, span, li, h1, h2, h3"));
+          const all = Array.from(document.querySelectorAll("button, a, form, p, label, div, span, li, h1, h2, h3, h4, strong, b, em, small"));
           const candidates = all.filter((el) => matches(el) && !Array.from(el.querySelectorAll("*")).some((child) => matches(child)));
           const removedTargets = [];
           for (const el of candidates) {
