@@ -816,6 +816,15 @@ export default async function RequestChangePage(props: {
                         const isWishlistScreen = /wishlist|saved\s+(items?|offers?)/i.test(
                           `${screen.name} ${screen.route} ${screenChanges.join(" ")}`
                         );
+                        const flowText = `${screen.name ?? ""} ${screen.route ?? ""} ${screenChanges.join(" ")} ${request.title} ${request.description}`.toLowerCase();
+                        const isCheckoutFlow =
+                          !isNewScreen && /checkout|guest|payment|paystack|cart/.test(flowText);
+                        const isBehaviouralFlow =
+                          !isNewScreen &&
+                          (isCheckoutFlow ||
+                            /\b(add|allow|support|enable|require|filter|notification|status|flow|tracking)\b/.test(
+                              flowText
+                            ));
                         return (
                           <div key={`${screen.name ?? index}`} className="ws-beforeafter-row">
                             <div className="ws-ba-side">
@@ -859,7 +868,7 @@ export default async function RequestChangePage(props: {
                                     alt={`${screen.name ?? "Screen"} proposed design`}
                                     className="ws-mock-real-shot"
                                   />
-                                ) : !isNewScreen && shot?.screenshot ? (
+                                ) : !isNewScreen && shot?.screenshot && !isBehaviouralFlow ? (
                                   <>
                                     {/* eslint-disable-next-line @next/next/no-img-element */}
                                     <img
@@ -882,6 +891,108 @@ export default async function RequestChangePage(props: {
                                       </div>
                                     )}
                                   </>
+                                ) : isCheckoutFlow ? (
+                                  <div className="ws-mock-app" style={{ fontFamily: font }}>
+                                    <div className="ws-mock-top">
+                                      <strong>{brand}</strong>
+                                      <div className="ws-mock-nav">
+                                        <span>Cart</span>
+                                        <span>Checkout</span>
+                                      </div>
+                                    </div>
+                                    <div className="ws-mock-steps">
+                                      <span className="done">1 Cart</span>
+                                      <span className="active" style={{ borderColor: primary }}>
+                                        2 Details
+                                      </span>
+                                      <span>3 Payment</span>
+                                    </div>
+                                    <div className="ws-mock-checkout-grid">
+                                      <div className="stack" style={{ gap: 8 }}>
+                                        <div className="ws-mock-tile" style={{ borderRadius: radius }}>
+                                          <span className="ws-mock-label">Contact</span>
+                                          <div className="ws-mock-input" style={{ borderRadius: innerRadius }}>
+                                            Email address
+                                          </div>
+                                          <div
+                                            className="ws-mock-radio active"
+                                            style={{ borderColor: primary, borderRadius: innerRadius }}
+                                          >
+                                            <span>Continue as guest</span>
+                                            <small>No account needed</small>
+                                          </div>
+                                          <div className="ws-mock-radio" style={{ borderRadius: innerRadius }}>
+                                            <span>Sign in to my account</span>
+                                          </div>
+                                        </div>
+                                        <div className="ws-mock-tile" style={{ borderRadius: radius }}>
+                                          <span className="ws-mock-label">Payment</span>
+                                          <div
+                                            className="ws-mock-radio active"
+                                            style={{ borderColor: primary, borderRadius: innerRadius }}
+                                          >
+                                            <span>Paystack · Card, EFT, transfer</span>
+                                          </div>
+                                          <div className="ws-mock-input" style={{ borderRadius: innerRadius }}>
+                                            Card number
+                                          </div>
+                                        </div>
+                                      </div>
+                                      <div className="ws-mock-tile" style={{ borderRadius: radius }}>
+                                        <span className="ws-mock-label">Order summary</span>
+                                        <div className="ws-mock-tile-line" />
+                                        <div className="ws-mock-tile-sub" />
+                                        <div className="ws-mock-total">
+                                          <span>Total</span>
+                                          <strong>R —</strong>
+                                        </div>
+                                        <div
+                                          className="ws-mock-tile-btn"
+                                          style={{ background: primary, borderRadius: innerRadius }}
+                                        >
+                                          Pay securely
+                                        </div>
+                                        <p className="small muted" style={{ margin: "6px 0 0" }}>
+                                          Tracking link sent by email
+                                        </p>
+                                      </div>
+                                    </div>
+                                    <div
+                                      className="ws-mock-banner"
+                                      style={{ borderColor: primary, borderRadius: radius }}
+                                    >
+                                      Existing checkout style retained; guest details, Paystack payment
+                                      and email tracking added.
+                                    </div>
+                                  </div>
+                                ) : isBehaviouralFlow ? (
+                                  <div className="ws-mock-app" style={{ fontFamily: font }}>
+                                    <div className="ws-mock-top">
+                                      <strong>{brand}</strong>
+                                      <span>{screen.name}</span>
+                                    </div>
+                                    <div className="ws-mock-steps">
+                                      <span className="done">Current</span>
+                                      <span className="active" style={{ borderColor: primary }}>
+                                        Proposed state
+                                      </span>
+                                    </div>
+                                    <div className="ws-mock-tile" style={{ borderRadius: radius }}>
+                                      <span className="ws-mock-label">Proposed change</span>
+                                      <ul className="ws-mock-list">
+                                        {screenChanges.slice(0, 5).map((line, i) => (
+                                          <li key={i}>{line}</li>
+                                        ))}
+                                      </ul>
+                                    </div>
+                                    <div
+                                      className="ws-mock-banner"
+                                      style={{ borderColor: primary, borderRadius: radius }}
+                                    >
+                                      Existing screen style retained; only the proposed behaviour and
+                                      states are added.
+                                    </div>
+                                  </div>
                                 ) : isLogin ? (
                                   <div className="ws-mock-auth" style={{ fontFamily: font }}>
                                     <div className="ws-mock-card" style={{ borderRadius: radius }}>
