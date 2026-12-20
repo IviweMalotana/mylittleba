@@ -132,14 +132,7 @@ export async function WorkspaceSidebar({ activeId }: { activeId?: string }) {
             )}
           </>
         ) : !company.githubDefaultRepo ? (
-          <>
-            <p className="small muted ws-side-conn-text">No repository</p>
-            {manage && (
-              <Link href="/settings#github" className="btn small ws-side-new">
-                Choose repository
-              </Link>
-            )}
-          </>
+          <p className="small muted ws-side-conn-text">No repository</p>
         ) : !synced ? (
           <>
             <div className="small ws-side-repo">{company.githubDefaultRepo}</div>
