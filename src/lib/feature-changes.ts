@@ -143,6 +143,52 @@ function escapeRegExp(value: string): string {
 }
 
 /** Parse "change <old> to <new>" / "replace <old> with <new>" request wording. */
+export function extractColorReplacement(
+  text: string
+): { from: string; to: string } | null {
+  const clean = text.replace(/\s+/g, " ").trim();
+  const match =
+    clean.match(/\bchange\b[^#]*?(#[0-9a-fA-F]{3,8})\b.*?\bto\b[^#]*?(#[0-9a-fA-F]{3,8})/i) ||
+    clean.match(/\breplace\b[^#]*?(#[0-9a-fA-F]{3,8})\b.*?\bwith\b[^#]*?(#[0-9a-fA-F]{3,8})/i);
+  if (!match) return null;
+  const from = match[1].toUpperCase();
+  const to = match[2].toUpperCase();
+  if (from === to) return null;
+  return { from, to };
+}
+
+/** Build diffs replacing one colour value across every matching line. */
+function buildColorHunks(
+  content: string,
+  replacement: { from: string; to: string }
+): CodeHunk[] {
+  const lines = content.split(/\r?\n/);
+  const fromLower = replacement.from.toLowerCase();
+  const hunks: CodeHunk[] = [];
+  const consumed = new Set<number>();
+  for (let i = 0; i < lines.length; i++) {
+    if (consumed.has(i)) continue;
+    if (!lines[i].toLowerCase().includes(fromLower)) continue;
+    const start = Math.max(0, i - 1);
+    const end = Math.min(lines.length - 1, i + 1);
+    const before: CodeHunk["before"] = [];
+    const after: CodeHunk["after"] = [];
+    for (let j = start; j <= end; j++) {
+      consumed.add(j);
+      const changed = j === i;
+      const newLine = lines[j].replace(
+        new RegExp(replacement.from.replace("#", "#"), "gi"),
+        replacement.to
+      );
+      before.push({ line: j + 1, text: lines[j], removed: changed });
+      after.push({ line: j + 1, text: changed ? newLine : lines[j], added: changed });
+    }
+    hunks.push({ start: start + 1, score: 100, blockRemoved: false, before, after });
+    if (hunks.length >= 4) break;
+  }
+  return hunks;
+}
+
 export function extractCopyReplacement(
   text: string
 ): { from: string; to: string } | null {
@@ -150,6 +196,16 @@ export function extractCopyReplacement(
   const isChange = /^change\s+/i.test(clean);
   const isReplace = /^replace\s+/i.test(clean);
   if (!isChange && !isReplace) return null;
+  const quoted = clean.match(
+    /\b(?:change|replace)\b[^"“'`]*["“'`]([^"”'`]{3,})["”'`].*?\b(?:to|with)\b[^"“'`]*["“'`]([^"”'`]{2,})["”'`]/i
+  );
+  if (quoted) {
+    const fromQuoted = quoted[1].trim();
+    const toQuoted = quoted[2].trim();
+    if (fromQuoted.toLowerCase() !== toQuoted.toLowerCase()) {
+      return { from: fromQuoted, to: toQuoted };
+    }
+  }
   const body = clean.replace(/^(change|replace)\s+/i, "").trim();
   const sep = isReplace ? /\s+with\s+/i : /\s+to\s+/i;
   let from = "";
@@ -283,7 +339,7 @@ function buildCodeHunks(args: {
   changeCopy: string;
 }): CodeHunk[] {
   const lines = args.content.split(/\r?\n/);
-  if (lines.length === 0) return [];
+  if (lines.length === 0 || !args.removalIntent) return [];
   const lowerKeywords = args.fileKeywords
     .map((k) => k.toLowerCase())
     .filter((k) => k.length >= 3);
@@ -293,6 +349,10 @@ function buildCodeHunks(args: {
     let score = 0;
     for (const keyword of lowerKeywords) {
       if (lower.includes(keyword)) score += keyword.length >= 6 ? 2 : 1;
+    }
+    for (let i = 0; i < lowerKeywords.length - 1; i++) {
+      const pair = `${lowerKeywords[i]} ${lowerKeywords[i + 1]}`;
+      if (lower.includes(pair)) score += 3;
     }
     if (/\bdemo owner\b/i.test(text)) score += 3;
     if (/\bsign in as demo\b/i.test(text)) score += 3;
@@ -1342,11 +1402,14 @@ async function buildBundleContext(companyId: string, requestId: string): Promise
       ),
     });
   }
-  const matchedPaths = baselinePaths
+  const allMatchedPaths = baselinePaths
     .filter((path) => !/\.(md|txt|png|jpe?g|gif|webp|svg|mp4|mov|webm|pdf|zip|ico|woff2?|ttf)$/i.test(path))
     .map((path) => ({ path, score: scoreText(path, fileKeywords) }))
     .filter((item) => item.score > 0)
-    .sort((a, b) => b.score - a.score)
+    .sort((a, b) => b.score - a.score);
+  const topPathScore = allMatchedPaths[0]?.score ?? 0;
+  const matchedPaths = allMatchedPaths
+    .filter((item) => item.score >= Math.max(1, Math.ceil(topPathScore * 0.6)))
     .slice(0, 10);
   for (const item of matchedPaths) {
     if (fileMap.has(item.path)) continue;
@@ -1365,6 +1428,7 @@ async function buildBundleContext(companyId: string, requestId: string): Promise
   );
   const copyReplacement =
     extractCopyReplacement(request.description) || extractCopyReplacement(request.title);
+  const colorReplacement = extractColorReplacement(`${request.title} ${request.description}`);
   if (affectedFiles.length > 0 && repo) {
     const ref = baseSha || "HEAD";
     const token = await getCompanyGithubToken(companyId).catch(() => null);
@@ -1463,6 +1527,32 @@ async function buildBundleContext(companyId: string, requestId: string): Promise
         }
         matches.sort((a, b) => b.score - a.score);
         replacementMatches = matches.slice(0, 4).map((item) => item.file);
+      } else if (colorReplacement) {
+        const textPaths = baselinePaths
+          .filter((path) => /\.(tsx?|jsx?|css|scss|less|html|json|svg|vue|svelte)$/i.test(path))
+          .filter((path) => !/(node_modules|\.next|dist|build|package-lock)/i.test(path))
+          .slice(0, 140);
+        const fromLower = colorReplacement.from.toLowerCase();
+        for (let i = 0; i < textPaths.length; i += 12) {
+          const batch = textPaths.slice(i, i + 12);
+          const contents = await Promise.all(
+            batch.map(async (path) => ({
+              path,
+              content: await readBaselineSource(token, repo, path, ref),
+            }))
+          );
+          for (const item of contents) {
+            if (!item.content || !item.content.toLowerCase().includes(fromLower)) continue;
+            const hunks = buildColorHunks(item.content, colorReplacement);
+            if (hunks.length === 0) continue;
+            replacementMatches.push({
+              path: item.path,
+              action: "update",
+              change: `Replace ${colorReplacement.from} with ${colorReplacement.to}`,
+              hunks,
+            });
+          }
+        }
       }
       if (replacementMatches.length > 0) {
         affectedFiles.splice(0, affectedFiles.length, ...replacementMatches);
@@ -1494,10 +1584,12 @@ async function buildBundleContext(companyId: string, requestId: string): Promise
       // When real code matches exist, show only those files — otherwise the
       // list is noise from keyword-only path matches.
       if (strongest.length > 0) {
+        const newFiles = affectedFiles.filter((file) => file.action === "new");
         affectedFiles.splice(
           0,
           affectedFiles.length,
-          ...strongest.slice(0, 6)
+          ...strongest.slice(0, 6),
+          ...newFiles.slice(0, 6)
         );
         for (const file of affectedFiles) {
           file.change = removalIntent
@@ -1541,8 +1633,33 @@ async function buildBundleContext(companyId: string, requestId: string): Promise
   let proposed = proposedResult.proposed;
   const affected = proposedResult.affected;
 
+  if (colorReplacement && design.states.length > 0) {
+    const genericNew = proposed.length === 0 || proposed.every((screen) => screen.route === "/feature");
+    if (genericNew) {
+      const primaryStates = design.states
+        .filter((state) => (state.kind === "auth" || state.kind === "page") && state.route)
+        .filter((state, index, arr) => arr.findIndex((item) => item.route === state.route) === index)
+        .slice(0, 2);
+      if (primaryStates.length > 0) {
+        proposed = primaryStates.map((state) => ({
+          name: state.name,
+          route: state.route,
+          change: "changed",
+          purpose: `Brand colour change applies to this screen.`,
+          changes: [`Replace ${colorReplacement.from} with ${colorReplacement.to}`],
+          states: [state.state],
+          baselineId: state.id,
+        }));
+      }
+    }
+  }
+
   let designShots: Record<string, string> = {};
-  if (design.previewUrl && proposed.length > 0 && (removalIntent || copyReplacement)) {
+  if (
+    design.previewUrl &&
+    proposed.length > 0 &&
+    (removalIntent || copyReplacement || colorReplacement)
+  ) {
     const genericScreenTerms = new Set([
       "sign",
       "signin",
@@ -1583,9 +1700,13 @@ async function buildBundleContext(companyId: string, requestId: string): Promise
       })),
       focusTerms: focusTerms.length > 0 ? focusTerms : scopeBase,
       removalIntent,
-      replacement: copyReplacement,
+      replacement: copyReplacement
+        ? { from: copyReplacement.from, to: copyReplacement.to, type: "text" as const }
+        : colorReplacement
+          ? { from: colorReplacement.from, to: colorReplacement.to, type: "color" as const }
+          : null,
     }).catch(() => ({}));
-    if (copyReplacement && proposed.length > 0) {
+    if ((copyReplacement || colorReplacement) && proposed.length > 0) {
       // For copy changes only keep screens where the old copy was actually
       // found and replaced on the live page.
       const matchingScreens = proposed.filter((screen) =>

@@ -750,7 +750,7 @@ export async function captureProposedDesignScreens(args: {
   screens: Array<{ name: string; route?: string; changes?: string[] }>;
   focusTerms: string[];
   removalIntent: boolean;
-  replacement?: { from: string; to: string } | null;
+  replacement?: { from: string; to: string; type?: "text" | "color" } | null;
 }): Promise<Record<string, string>> {
   const baseUrl = (args.previewUrl || "").trim().replace(/\/$/, "");
   if (
@@ -823,28 +823,58 @@ export async function captureProposedDesignScreens(args: {
           return removedTargets.length;
         })()`));
         } else if (args.replacement) {
-          removed = Number(
-            await page.evaluate(`(() => {
-              const from = ${JSON.stringify(args.replacement.from)};
-              const to = ${JSON.stringify(args.replacement.to)};
-              const words = from.trim().split(/\\s+/).filter(Boolean).map(function (w) {
-                return w.replace(/[.*+?^\${}()|[\\]\\\\]/g, "\\\\$&");
-              });
-              const re = new RegExp(words.join("\\\\s+"), "i");
-              let count = 0;
-              const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-              const nodes = [];
-              while (walker.nextNode()) nodes.push(walker.currentNode);
-              for (const node of nodes) {
-                const value = node.nodeValue || "";
-                if (re.test(value)) {
-                  node.nodeValue = value.replace(re, to);
-                  count++;
+          const repl = args.replacement;
+          if (repl.type === "color") {
+            removed = Number(
+              await page.evaluate(`(() => {
+                const fromHex = ${JSON.stringify(repl.from)};
+                const toHex = ${JSON.stringify(repl.to)};
+                function rgb(hex) {
+                  let h = hex.replace("#", "");
+                  if (h.length === 3) h = h.split("").map(function (c) { return c + c; }).join("");
+                  return "rgb(" + parseInt(h.slice(0,2),16) + ", " + parseInt(h.slice(2,4),16) + ", " + parseInt(h.slice(4,6),16) + ")";
                 }
-              }
-              return count;
-            })()`)
-          );
+                const fromRgb = rgb(fromHex);
+                const props = ["color","backgroundColor","borderTopColor","borderRightColor","borderBottomColor","borderLeftColor","fill","stroke"];
+                let count = 0;
+                document.querySelectorAll("*").forEach(function (el) {
+                  if (count > 800) return;
+                  const cs = getComputedStyle(el);
+                  for (const prop of props) {
+                    const value = cs[prop];
+                    if (value === fromRgb) {
+                      el.style[prop] = toHex;
+                      count++;
+                    }
+                  }
+                });
+                return count;
+              })()`)
+            );
+          } else {
+            removed = Number(
+              await page.evaluate(`(() => {
+                const from = ${JSON.stringify(repl.from)};
+                const to = ${JSON.stringify(repl.to)};
+                const words = from.trim().split(/\\s+/).filter(Boolean).map(function (w) {
+                  return w.replace(/[.*+?^\${}()|[\\]\\\\]/g, "\\\\$&");
+                });
+                const re = new RegExp(words.join("\\\\s+"), "i");
+                let count = 0;
+                const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+                const nodes = [];
+                while (walker.nextNode()) nodes.push(walker.currentNode);
+                for (const node of nodes) {
+                  const value = node.nodeValue || "";
+                  if (re.test(value)) {
+                    node.nodeValue = value.replace(re, to);
+                    count++;
+                  }
+                }
+                return count;
+              })()`)
+            );
+          }
         }
         if (removed > 0) {
           await page.waitForTimeout(250);
