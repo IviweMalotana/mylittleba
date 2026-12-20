@@ -310,13 +310,31 @@ Return the files to read as JSON.`,
 
   const allPlannedNew =
     input.planFiles.length > 0 && input.planFiles.every((path) => !sourceFiles.includes(path));
+  let conventionBlock = "";
+  if (allPlannedNew) {
+    const samples = [
+      sourceFiles.find((path) => /^src\/app\/api\/.+\/route\.tsx?$/.test(path) && path !== "src/app/api/requirements/route.ts"),
+      sourceFiles.find((path) => /^src\/lib\/(db|orders|offers|auth)\.ts$/.test(path)),
+      sourceFiles.find((path) => /^src\/app\/\(store\)\/[^/]+\/page\.tsx$/.test(path)),
+    ].filter((path): path is string => Boolean(path));
+    const parts: string[] = [];
+    for (const path of samples.slice(0, 3)) {
+      const file = await getFile(client, path, base);
+      if (file) {
+        parts.push(`=== ${path} (existing convention sample) ===\n${file.contents.slice(0, 3500)}`);
+      }
+    }
+    if (parts.length > 0) {
+      conventionBlock = `\n\nFollow these real repository conventions closely (database helpers, auth/session, imports, styling):\n${parts.join("\n\n")}`;
+    }
+  }
   const json = allPlannedNew
     ? await completeJson({
-        system: `You are a senior engineer adding focused new files to an existing Next.js App Router + TypeScript app. Reply with one JSON object only: { "summary": string, "files": [{ "path": string, "contents": string }] }. Use the exact planned paths. Keep each new file concise and minimal (roughly 30-90 lines, no comments or boilerplate). Use existing project conventions and imports where obvious.`,
+        system: `You are a senior engineer adding focused new files to an existing Next.js App Router + TypeScript app. Reply with one JSON object only: { "summary": string, "files": [{ "path": string, "contents": string }] }. Use the exact planned paths. Keep each new file concise and minimal (roughly 30-90 lines, no comments or boilerplate). Use the existing repository conventions from the samples rather than inventing new libraries or storage.`,
         user: `${requestBlock}
 
 Create these new files:
-${input.planFiles.join("\n")}
+${input.planFiles.join("\n")}${conventionBlock}
 
 Return the JSON now.`,
         maxTokens: 6000,

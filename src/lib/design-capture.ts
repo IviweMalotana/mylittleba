@@ -751,12 +751,13 @@ export async function captureProposedDesignScreens(args: {
   focusTerms: string[];
   removalIntent: boolean;
   replacement?: { from: string; to: string; type?: "text" | "color" } | null;
+  addField?: string;
 }): Promise<Record<string, string>> {
   const baseUrl = (args.previewUrl || "").trim().replace(/\/$/, "");
   if (
     !baseUrl ||
     args.screens.length === 0 ||
-    (!args.removalIntent && !args.replacement)
+    (!args.removalIntent && !args.replacement && !args.addField)
   ) {
     return {};
   }
@@ -768,6 +769,7 @@ export async function captureProposedDesignScreens(args: {
     )
   );
   if (args.removalIntent && terms.length === 0) return {};
+  if (!args.removalIntent && !args.replacement && !args.addField) return {};
 
   const { chromium } = await import("playwright-core");
   const browser = await chromium.launch({
@@ -822,6 +824,48 @@ export async function captureProposedDesignScreens(args: {
           }
           return removedTargets.length;
         })()`));
+        } else if (!args.replacement && args.addField) {
+          removed = Number(
+            await page.evaluate(`(() => {
+              const labelText = ${JSON.stringify(args.addField)};
+              const forms = Array.from(document.querySelectorAll("form"));
+              for (const form of forms) {
+                const inputs = Array.from(form.querySelectorAll("input, textarea, select")).filter(function (el) {
+                  return el.type !== "hidden" && el.type !== "submit" && el.type !== "checkbox" && el.type !== "radio";
+                });
+                if (inputs.length === 0) continue;
+                let wrapper = inputs[0].parentElement;
+                for (let i = 0; i < 3 && wrapper && wrapper.parentElement && wrapper.parentElement !== form; i++) {
+                  if (wrapper.querySelectorAll("input, textarea, select").length > 1) break;
+                  wrapper = wrapper.parentElement;
+                }
+                if (!wrapper || wrapper === form) continue;
+                const clone = wrapper.cloneNode(true);
+                clone.querySelectorAll("label").forEach(function (label) {
+                  label.textContent = labelText.charAt(0).toUpperCase() + labelText.slice(1);
+                });
+                clone.querySelectorAll("input, textarea, select").forEach(function (field) {
+                  const el = field;
+                  el.value = "";
+                  el.setAttribute("placeholder", labelText);
+                  el.setAttribute("name", labelText.toLowerCase().replace(/[^a-z0-9]+/g, "_"));
+                  el.setAttribute("required", "required");
+                  if (el.tagName === "INPUT") el.setAttribute("type", /phone|tel/i.test(labelText) ? "tel" : "text");
+                });
+                clone.querySelectorAll("[id]").forEach(function (node) { node.removeAttribute("id"); });
+                const submit = form.querySelector("button[type='submit'], button:not([type])");
+                if (submit && submit.parentElement) {
+                  if (submit.parentElement === form) form.insertBefore(clone, submit);
+                  else if (submit.parentElement.parentElement) submit.parentElement.parentElement.insertBefore(clone, submit.parentElement);
+                  else form.appendChild(clone);
+                } else {
+                  form.appendChild(clone);
+                }
+                return 1;
+              }
+              return 0;
+            })()`)
+          );
         } else if (args.replacement) {
           const repl = args.replacement;
           if (repl.type === "color") {

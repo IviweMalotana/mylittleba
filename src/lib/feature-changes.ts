@@ -869,7 +869,7 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
       /\b(data model|database|schema|table|entity|erd|class model|field|column|relation|migration|prisma)\b/.test(
         requestText
       );
-    const affected = copyOnlyChange ? [] : ctx.baselineDiagrams
+    let affected = copyOnlyChange ? [] : ctx.baselineDiagrams
       .filter(
         (diagram) =>
           touchesDataModel ||
@@ -883,6 +883,20 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
       .sort((a, b) => b.score - a.score)
       .slice(0, 3)
       .map((item) => item.diagram);
+    if (affected.length === 0 && !copyOnlyChange) {
+      const addsNewThing =
+        /\b(add|new|create)\b/.test(requestText) &&
+        /\b(page|feature|model|entity|table|database|api|section|flow|wishlist|wish list)\b/.test(requestText);
+      if (addsNewThing) {
+        affected = ctx.baselineDiagrams
+          .filter((diagram) =>
+            /data model|class model|\berd\b|component|context|use case|usecase/i.test(
+              `${diagram.label} ${diagram.kind ?? ""}`
+            )
+          )
+          .slice(0, 2);
+      }
+    }
 
     const usedAfter = new Set<string>();
     const pairs = affected.map((baseline) => {
@@ -1499,6 +1513,10 @@ async function buildBundleContext(companyId: string, requestId: string): Promise
   const copyReplacement = colorReplacement
     ? null
     : extractCopyReplacement(request.description) || extractCopyReplacement(request.title);
+  const addFieldMatch = `${request.title} ${request.description}`.match(
+    /\badd\s+(?:a\s+)?(?:required\s+)?([a-z][a-z0-9 ]{1,30}?)\s+field\b/i
+  );
+  const addField = addFieldMatch ? addFieldMatch[1].trim() : "";
   if (repo) {
     const ref = baseSha || "HEAD";
     const token = await getCompanyGithubToken(companyId).catch(() => null);
@@ -1831,7 +1849,7 @@ async function buildBundleContext(companyId: string, requestId: string): Promise
   if (
     design.previewUrl &&
     proposed.length > 0 &&
-    (removalIntent || copyReplacement || colorReplacement)
+    (removalIntent || copyReplacement || colorReplacement || addField)
   ) {
     const genericScreenTerms = new Set([
       "sign",
@@ -1878,8 +1896,9 @@ async function buildBundleContext(companyId: string, requestId: string): Promise
         : colorReplacement
           ? { from: colorReplacement.from, to: colorReplacement.to, type: "color" as const }
           : null,
+      addField: addField || undefined,
     }).catch(() => ({}));
-    if ((copyReplacement || colorReplacement) && proposed.length > 0) {
+    if ((copyReplacement || colorReplacement || addField) && proposed.length > 0) {
       // For copy changes only keep screens where the old copy was actually
       // found and replaced on the live page.
       const matchingScreens = proposed.filter((screen) =>
