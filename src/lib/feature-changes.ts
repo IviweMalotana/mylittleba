@@ -2473,6 +2473,38 @@ async function buildBundleContext(
     }
   }
 
+  if (proposed.length === 0 || proposed.every((screen) => screen.route === "/feature")) {
+    const routeHints: Array<[RegExp, string]> = [
+      [/\bhome\s*page\b|\bhomepage\b|\bhome\b/i, "/"],
+      [/\bcontact(?:\s+page|\s+form)?\b/i, "/contact"],
+      [/\bfind(?:\s+page|\s+offers)?\b/i, "/find"],
+      [/\b(?:account\s+)?login\b|\bsign[ -]?in\b/i, "/account/login"],
+      [/\babout(?:\s+page)?\b/i, "/about"],
+      [/\btrack\s+order\b|\btracking\b/i, "/track"],
+    ];
+    const hint = routeHints.find(([pattern]) => pattern.test(scopeSource));
+    if (hint) {
+      const state = design.states.find(
+        (item) =>
+          item.route === hint[1] && (item.kind === "auth" || item.kind === "page")
+      );
+      if (state) {
+        proposed = [
+          {
+            name: state.name,
+            route: state.route,
+            change: "changed",
+            purpose: `Requested change: ${request.title}`,
+            changes: acceptanceCriteria.slice(0, 4),
+            states: [state.state],
+            baselineId: state.id,
+          },
+        ];
+        if (!affected.some((item) => item.id && item.id === state.id)) affected.push(state);
+      }
+    }
+  }
+
   const visualFixFallback =
     styleFix?.kind === "buttons" ||
     Boolean(removalIntent) ||
@@ -2546,7 +2578,7 @@ async function buildBundleContext(
       navAdd ||
       searchAdd ||
       validationFix ||
-      proposed.some((screen) => screen.change === "new")
+      proposed.some((screen) => screen.change === "new" && screen.route !== "/feature")
   );
   if (
     !hasDeterministicCapture &&
@@ -2663,7 +2695,7 @@ async function buildBundleContext(
       searchAdd ||
       validationFix ||
       genericEdit ||
-      proposed.some((screen) => screen.change === "new"))
+      proposed.some((screen) => screen.change === "new" && screen.route !== "/feature"))
   ) {
     const genericScreenTerms = new Set([
       "sign",
