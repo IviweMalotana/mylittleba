@@ -1843,7 +1843,9 @@ async function buildBundleContext(companyId: string, requestId: string): Promise
           }));
         } else {
           proposed = planRoutes.slice(0, 2).map((route) => {
-            const segment = route.split("/").filter(Boolean).pop() || "New";
+            const segments = route.split("/").filter(Boolean);
+            const staticSegments = segments.filter((part) => !/^\[.+\]$/.test(part));
+            const segment = staticSegments[staticSegments.length - 1] || segments[0] || "New";
             const name = segment
               .replace(/^\[|\]$/g, "")
               .replace(/[-_]+/g, " ")

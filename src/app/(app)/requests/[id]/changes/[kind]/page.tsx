@@ -818,7 +818,7 @@ export default async function RequestChangePage(props: {
                         );
                         const flowText = `${screen.name ?? ""} ${screen.route ?? ""} ${screenChanges.join(" ")} ${request.title} ${request.description}`.toLowerCase();
                         const isCheckoutFlow =
-                          !isNewScreen && /checkout|guest|payment|paystack|cart/.test(flowText);
+                          /checkout|guest|payment|paystack|cart/.test(flowText);
                         const isBehaviouralFlow =
                           !isNewScreen &&
                           (isCheckoutFlow ||
