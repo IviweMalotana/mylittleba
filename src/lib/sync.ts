@@ -469,7 +469,7 @@ async function readRepoSnapshot(companyId: string): Promise<{
   let readme = "";
   if (readmeJson?.content) {
     try {
-      readme = Buffer.from(readmeJson.content, "base64").toString("utf8").slice(0, 6000);
+      readme = Buffer.from(readmeJson.content, "base64").toString("utf8").slice(0, 24000);
     } catch {
       readme = "";
     }
@@ -538,6 +538,22 @@ async function autoDiscoverPreviewUrl(snapshot: RepoSnapshot): Promise<string> {
     add(match[0]);
   }
   if (snapshot.token) {
+    const configPaths = snapshot.paths
+      .filter((path) =>
+        /^(\.env\.example|\.env\.sample|\.env\.local\.example|\.env\.production\.example|package\.json|vercel\.json|railway\.json|netlify\.toml)$/i.test(path)
+      )
+      .slice(0, 5);
+    for (const path of configPaths) {
+      const text = await readRepoFile(
+        snapshot.token,
+        snapshot.repo,
+        path,
+        snapshot.sha || snapshot.branch
+      );
+      for (const match of text.matchAll(/https?:\/\/[^\s)\]>`'"<\\]+/g)) {
+        add(match[0]);
+      }
+    }
     const deployments = await githubJson<Array<{ id?: number; sha?: string }>>(
       snapshot.token,
       `/repos/${snapshot.repo}/deployments?per_page=3`
