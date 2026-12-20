@@ -2,6 +2,8 @@ import { db } from "./db";
 import { decryptSecret } from "./crypto";
 import { getCompanyGithubToken } from "./github-token";
 import { captureProposedDesignScreens } from "./design-capture";
+import { features } from "./env";
+import { aiReady } from "./ai/text";
 import {
   buildFeatureDemoHtml,
   type DemoBaselineScreen,
@@ -255,6 +257,52 @@ export function extractCopyReplacement(
 function phraseRegex(phrase: string): RegExp {
   const words = phrase.trim().split(/\s+/).filter(Boolean).map(escapeRegExp);
   return new RegExp(words.join("\\s+"), "i");
+}
+
+/** Build one before/after hunk for a changed existing file (prefix/suffix diff). */
+function buildWholeFileHunks(oldContent: string, newContent: string): CodeHunk[] {
+  const oldLines = oldContent.split(/\r?\n/);
+  const newLines = newContent.split(/\r?\n/);
+  if (oldContent === newContent) return [];
+  let prefix = 0;
+  while (
+    prefix < oldLines.length &&
+    prefix < newLines.length &&
+    oldLines[prefix] === newLines[prefix]
+  ) {
+    prefix++;
+  }
+  let suffix = 0;
+  while (
+    suffix < oldLines.length - prefix &&
+    suffix < newLines.length - prefix &&
+    oldLines[oldLines.length - 1 - suffix] === newLines[newLines.length - 1 - suffix]
+  ) {
+    suffix++;
+  }
+  const contextBefore = Math.min(2, prefix);
+  const start = prefix - contextBefore;
+  const oldChangedEnd = oldLines.length - suffix;
+  const newChangedEnd = newLines.length - suffix;
+  const beforeEnd = Math.min(oldLines.length, oldChangedEnd + 2);
+  const afterEnd = Math.min(newLines.length, newChangedEnd + 2);
+  const before: CodeHunk["before"] = [];
+  const after: CodeHunk["after"] = [];
+  for (let i = start; i < beforeEnd; i++) {
+    before.push({
+      line: i + 1,
+      text: oldLines[i],
+      removed: i >= prefix && i < oldChangedEnd,
+    });
+  }
+  for (let i = start; i < afterEnd; i++) {
+    after.push({
+      line: i + 1,
+      text: newLines[i],
+      added: i >= prefix && i < newChangedEnd,
+    });
+  }
+  return [{ start: start + 1, score: 90, blockRemoved: false, before, after }];
 }
 
 /** Build a concrete before/after hunk that replaces the old copy with new copy. */
@@ -1613,6 +1661,48 @@ async function buildBundleContext(companyId: string, requestId: string): Promise
         }
       }
       }
+      if (
+        !copyReplacement &&
+        !removalIntent &&
+        !colorReplacement &&
+        features.ai &&
+        aiReady() &&
+        (planFiles.length > 0 || planSteps.length > 0 || acceptanceCriteria.length > 0)
+      ) {
+        try {
+          const { proposeCodeEdits } = await import("./agents/builder");
+          const proposed = await proposeCodeEdits({
+            token,
+            repo,
+            title: request.title,
+            description: request.description,
+            acceptanceCriteria,
+            planSummary: request.plan?.summary ?? "",
+            planSteps,
+            planFiles,
+          });
+          if (proposed.files.length > 0) {
+            const nextFiles: BundleContext["affectedFiles"] = [];
+            for (const file of proposed.files.slice(0, 6)) {
+              const exists = pathSet.has(file.path);
+              let hunks: CodeHunk[] = [];
+              if (exists) {
+                const oldContent = await readBaselineSource(token, repo, file.path, ref);
+                if (oldContent) hunks = buildWholeFileHunks(oldContent, file.contents);
+              }
+              nextFiles.push({
+                path: file.path,
+                action: exists ? "update" : "new",
+                change: truncate(proposed.summary, 220),
+                hunks,
+              });
+            }
+            affectedFiles.splice(0, affectedFiles.length, ...nextFiles);
+          }
+        } catch {
+          /* keep planner-file proposal */
+        }
+      }
     }
   }
 
@@ -1644,6 +1734,58 @@ async function buildBundleContext(companyId: string, requestId: string): Promise
   });
   let proposed = proposedResult.proposed;
   const affected = proposedResult.affected;
+
+  if (!copyReplacement && !removalIntent && !colorReplacement && planFiles.length > 0) {
+    const planRoutes = Array.from(
+      new Set(
+        planFiles
+          .map((file) => {
+            const clean = file.replace(/\\/g, "/");
+            const match = clean.match(/^(?:src\/)?app\/(.+)\/page\.tsx?$/i);
+            if (!match) return "";
+            const route = match[1]
+              .split("/")
+              .filter((part) => !/^\(.+\)$/.test(part))
+              .join("/");
+            if (route.startsWith("api/")) return "";
+            return `/${route}`.replace(/\/+/g, "/");
+          })
+          .filter(Boolean)
+      )
+    );
+    if (planRoutes.length > 0) {
+      const matching = proposed.filter(
+        (screen) =>
+          screen.route &&
+          planRoutes.some(
+            (route) => screen.route === route || screen.route.startsWith(`${route}/`)
+          )
+      );
+      if (matching.length > 0) {
+        proposed = matching;
+      } else {
+        const routeStates = planRoutes
+          .map((route) =>
+            design.states.find(
+              (state) =>
+                state.route === route && (state.kind === "auth" || state.kind === "page")
+            )
+          )
+          .filter((state): state is DemoBaselineScreen => Boolean(state));
+        if (routeStates.length > 0) {
+          proposed = routeStates.slice(0, 2).map((state) => ({
+            name: state.name,
+            route: state.route,
+            change: "changed",
+            purpose: `Affected by: ${request.title}`,
+            changes: acceptanceCriteria.slice(0, 3),
+            states: [state.state],
+            baselineId: state.id,
+          }));
+        }
+      }
+    }
+  }
 
   if (colorReplacement && design.states.length > 0) {
     const genericNew = proposed.length === 0 || proposed.every((screen) => screen.route === "/feature");

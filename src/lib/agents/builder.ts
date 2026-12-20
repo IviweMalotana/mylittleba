@@ -251,6 +251,90 @@ Return the file changes as JSON.`,
 }
 
 /**
+ * Propose real file edits for a request without committing them. Reuses the
+ * same grounded pick/read/generate flow as the builder so the request proposal
+ * can show actual before/after code for additive and behavioural changes.
+ */
+export async function proposeCodeEdits(input: {
+  token: string;
+  repo: string;
+  title: string;
+  description: string;
+  acceptanceCriteria: string[];
+  planSummary: string;
+  planSteps: string[];
+  planFiles: string[];
+}): Promise<{ summary: string; files: Array<{ path: string; contents: string }> }> {
+  const client: GhClient = { token: input.token, repo: input.repo };
+  const { base } = await getDefaultBranch(client);
+  const { entries } = await getTree(client, base);
+  const sourceFiles = entries
+    .filter((e) => e.type === "blob" && SOURCE_EXT.test(e.path) && !EXCLUDED.test(e.path))
+    .map((e) => e.path);
+  const treeList = prioritize(sourceFiles).slice(0, MAX_TREE_PATHS);
+  const requestBlock = `Request: ${input.title}
+${input.description}
+
+Acceptance criteria:
+${input.acceptanceCriteria.map((c, i) => `${i + 1}. ${c}`).join("\n")}
+
+Plan:
+${input.planSummary}
+${input.planSteps.map((s, i) => `${i + 1}. ${s}`).join("\n")}`;
+
+  const pick = await completeJson({
+    system: PICK_SYSTEM,
+    user: `${requestBlock}
+
+Planner's guesses: ${input.planFiles.join(", ") || "(none)"}
+
+Repository file list:
+${treeList.join("\n")}
+
+Return the files to read as JSON.`,
+    maxTokens: 400,
+  });
+  let chosen = (Array.isArray(pick.files) ? pick.files.map(String) : [])
+    .filter((p) => sourceFiles.includes(p))
+    .slice(0, MAX_CONTEXT_FILES);
+  if (chosen.length === 0) {
+    chosen = input.planFiles
+      .filter((p) => sourceFiles.includes(p))
+      .slice(0, MAX_CONTEXT_FILES);
+  }
+  const context: Array<{ path: string; contents: string }> = [];
+  for (const path of chosen) {
+    const file = await getFile(client, path, base);
+    if (file) context.push({ path, contents: file.contents });
+  }
+
+  const json = await completeJson({
+    system: BUILD_SYSTEM,
+    user: `${requestBlock}
+
+Repository file list:
+${treeList.join("\n")}
+
+Current contents of the relevant files${context.length ? ":" : " - none could be read; be conservative."}
+${context.map((f) => `\n=== ${f.path} ===\n${f.contents}`).join("\n")}
+
+Return the file changes as JSON.`,
+    maxTokens: 4000,
+  });
+  const raw = Array.isArray(json.files)
+    ? (json.files as unknown[])
+        .map((f) => f as { path?: unknown; contents?: unknown })
+        .filter((f) => typeof f.path === "string" && typeof f.contents === "string")
+        .map((f) => ({ path: String(f.path), contents: String(f.contents) }))
+    : [];
+  const { accepted } = filterProposedFiles(raw, sourceFiles);
+  return {
+    summary: String(json.summary ?? "").trim() || `Implement "${input.title}".`,
+    files: accepted,
+  };
+}
+
+/**
  * Validate proposed file paths against the REAL repo tree.
  *
  * A path that exists in the tree is always acceptable â€” including Next.js
