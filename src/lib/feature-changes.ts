@@ -1409,16 +1409,9 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
 
   // bugs
   const risks: Array<{ title: string; severity: string; detail: string; source: string }> = [];
-  for (const state of ctx.affectedStates.slice(0, 4)) {
-    risks.push({
-      title: `Regression risk on ${state.name}`,
-      severity: "medium",
-      detail: `Existing screen at ${state.route} is touched. Verify its current states (${state.state}) still behave before release.`,
-      source: "design",
-    });
-  }
-  const removalRequest = /\b(remove|removing|don'?t want|do not want|hide|no longer|get rid|disable)\b/i.test(
-    `${ctx.title} ${ctx.description}`
+  const bugRequestText = `${ctx.title} ${ctx.description}`;
+  const removalRequest = /\b(remove|removing|don'?t want|do not want|hide|no longer|get rid|disable|not shown|isn'?t shown|should not show|shouldn'?t show)\b/i.test(
+    bugRequestText
   );
   if (!removalRequest) {
     for (const file of ctx.affectedFiles.slice(0, 4)) {
@@ -1466,14 +1459,20 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
   const copyOnlyRequest = Boolean(
     extractCopyReplacement(ctx.description) || extractCopyReplacement(ctx.title)
   );
-  if (removalRequest || copyOnlyRequest) risks.length = 0;
-  const relatedBaselineBugs =
-    removalRequest || copyOnlyRequest
-      ? []
-      : ctx.baselineBugs.filter(
-          (bug) => scoreText(`${bug.title} ${bug.detail}`, ctx.keywords) > 0
-        );
-  for (const bug of relatedBaselineBugs.slice(0, 4)) {
+  const simpleVisualRequest =
+    removalRequest ||
+    copyOnlyRequest ||
+    /\b(colour|color|#[0-9a-f]{3,8})\b/i.test(bugRequestText) ||
+    /\b(buttons?|padding|spacing|margin)\b/i.test(bugRequestText) ||
+    /\b(link|links|header|nav|navigation|menu)\b/i.test(bugRequestText) ||
+    /\b(validation error|error message|clearer error|invalid email)\b/i.test(bugRequestText);
+  if (simpleVisualRequest) risks.length = 0;
+  const relatedBaselineBugs = simpleVisualRequest
+    ? []
+    : ctx.baselineBugs.filter(
+        (bug) => scoreText(`${bug.title} ${bug.detail}`, ctx.keywords) > 0
+      );
+  for (const bug of relatedBaselineBugs.slice(0, 2)) {
     risks.push({
       title: `Existing baseline issue: ${bug.title}`,
       severity: bug.severity || "medium",
@@ -1481,8 +1480,9 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
       source: `baseline-${bug.source || "scan"}`,
     });
   }
-  const content = risks.length
-    ? risks
+  const shownRisks = simpleVisualRequest ? [] : risks.slice(0, 2);
+  const content = shownRisks.length
+    ? shownRisks
         .flatMap((risk) => [
           `**${risk.title}**`,
           "",
@@ -1495,11 +1495,13 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
         .join("\n")
     : "No remaining bugs or risks - handled in the code change solution.";
   return {
-    summary: risks.length ? `${risks.length} risk${risks.length === 1 ? "" : "s"} remaining` : "No remaining risks",
+    summary: shownRisks.length
+      ? `${shownRisks.length} risk${shownRisks.length === 1 ? "" : "s"} remaining`
+      : "No remaining risks",
     content,
     dataJson: JSON.stringify({
       baseSha: ctx.baseSha,
-      bugs: risks,
+      bugs: shownRisks,
       baselineRelated: relatedBaselineBugs,
     }),
   };
