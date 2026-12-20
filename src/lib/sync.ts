@@ -397,6 +397,7 @@ interface RepoSnapshot {
   sha: string;
   paths: string[];
   readme: string;
+  homepage?: string;
   token?: string;
 }
 
@@ -441,6 +442,7 @@ async function readRepoSnapshot(companyId: string): Promise<{
     default_branch?: string;
     description?: string | null;
     language?: string | null;
+    homepage?: string | null;
   }>(token, `/repos/${repo}`);
   const branch = meta?.default_branch ?? "main";
   // Pin the whole sync to one commit: resolve the branch head first, then read
@@ -482,9 +484,93 @@ async function readRepoSnapshot(companyId: string): Promise<{
       sha,
       paths,
       readme,
+      homepage: meta?.homepage ?? "",
       token,
     },
   };
+}
+
+/**
+ * Try to discover the deployed app URL for a repository from its GitHub
+ * homepage, README links, and latest deployment status. This makes Design Sync
+ * work when a repo is newly connected/switched without asking the user to
+ * configure the URL manually — if the app is already live somewhere.
+ */
+async function autoDiscoverPreviewUrl(snapshot: RepoSnapshot): Promise<string> {
+  const blocked = [
+    "github.com",
+    "githubusercontent.com",
+    "railway.com",
+    "vercel.com",
+    "netlify.com",
+    "npmjs.com",
+    "nextjs.org",
+    "reactjs.org",
+    "tailwindcss.com",
+    "google.com",
+    "fonts.googleapis.com",
+    "localhost",
+    "127.0.0.1",
+    "0.0.0.0",
+    "example.com",
+  ];
+  const repoName = snapshot.repo.split("/")[1]?.toLowerCase() ?? "";
+  const normalisedRepo = repoName.replace(/[^a-z0-9]/g, "");
+  const candidates: string[] = [];
+  const add = (raw: string) => {
+    const cleaned = raw.trim().replace(/[)\].,;:`'"<>]+$/g, "");
+    if (!cleaned) return;
+    try {
+      const url = new URL(/^https?:\/\//i.test(cleaned) ? cleaned : `https://${cleaned}`);
+      if (url.protocol !== "http:" && url.protocol !== "https:") return;
+      const host = url.hostname.toLowerCase();
+      if (!host || blocked.some((domain) => host === domain || host.endsWith(`.${domain}`))) {
+        return;
+      }
+      if (/\.(png|jpe?g|gif|svg|webp|mp4|pdf|zip|css|js)$/i.test(url.pathname)) return;
+      candidates.push(url.origin);
+    } catch {
+      /* ignore */
+    }
+  };
+  if (snapshot.homepage) add(snapshot.homepage);
+  for (const match of snapshot.readme.matchAll(/https?:\/\/[^\s)\]>`'"<]+/g)) {
+    add(match[0]);
+  }
+  if (snapshot.token) {
+    const deployments = await githubJson<Array<{ id?: number; sha?: string }>>(
+      snapshot.token,
+      `/repos/${snapshot.repo}/deployments?per_page=3`
+    );
+    if (Array.isArray(deployments)) {
+      for (const deployment of deployments.slice(0, 2)) {
+        if (typeof deployment.id !== "number") continue;
+        const statuses = await githubJson<
+          Array<{ state?: string; environment_url?: string; target_url?: string }>
+        >(snapshot.token, `/repos/${snapshot.repo}/deployments/${deployment.id}/statuses?per_page=3`);
+        for (const status of statuses ?? []) {
+          if (status.environment_url) add(status.environment_url);
+          if (status.target_url) add(status.target_url);
+        }
+      }
+    }
+  }
+  const unique = Array.from(new Set(candidates));
+  if (unique.length === 0) return "";
+  const score = (raw: string) => {
+    const url = new URL(raw);
+    const host = url.hostname.toLowerCase().replace(/[^a-z0-9]/g, "");
+    let value = 0;
+    if (normalisedRepo && (host.includes(normalisedRepo) || host.includes(repoName))) value += 10;
+    if (/\.up\.railway\.app$/i.test(url.hostname)) value += 4;
+    if (/\.vercel\.app$/i.test(url.hostname)) value += 4;
+    if (/\.onrender\.com$/i.test(url.hostname)) value += 3;
+    if (url.protocol === "https:") value += 1;
+    if (url.pathname === "/" || url.pathname === "") value += 1;
+    return value;
+  };
+  unique.sort((a, b) => score(b) - score(a));
+  return unique[0] ?? "";
 }
 
 /**
@@ -2305,12 +2391,28 @@ export async function runSyncJob(
     let model = "fallback";
 
     if (kind === "design") {
-      const { ensurePreviewRestored } = await import("./preview-config");
+      const { ensurePreviewRestored, savePreviewForRepo } = await import("./preview-config");
       const preview = await ensurePreviewRestored(companyId);
-      const previewUrl = (preview?.appBaseUrl ?? "").trim();
+      let previewUrl = (preview?.appBaseUrl ?? "").trim();
+      if (!previewUrl) {
+        const discovered = await autoDiscoverPreviewUrl(snapshot);
+        if (discovered) {
+          previewUrl = discovered;
+          await db.company
+            .update({
+              where: { id: companyId },
+              data: {
+                appBaseUrl: discovered,
+                appLoginPath: preview?.appLoginPath ?? "/login",
+              },
+            })
+            .catch(() => null);
+          await savePreviewForRepo(companyId, snapshot.repo);
+        }
+      }
       if (!previewUrl) {
         throw new Error(
-          "No live preview app is configured. Add the rebuilt preview app URL in Workspace -> Live preview app, then Sync design."
+          "Could not detect a live app URL for this repository. Add the deployed app URL in Settings -> Live preview app, then Sync everything again."
         );
       }
       if (snapshot.sha) {

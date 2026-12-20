@@ -292,6 +292,68 @@ export default async function SettingsPage(
         </div>
       </section>
 
+      <section className="panel" id="preview">
+        <div className="panel-head">
+          <h2>Live preview app</h2>
+          <span className={`badge ${company?.appBaseUrl ? "ok" : ""}`}>
+            {company?.appBaseUrl ? "Configured" : "Not configured"}
+          </span>
+        </div>
+        <div className="panel-body stack">
+          {manage ? (
+            <form action="/api/workspace/preview" method="post" className="stack" style={{ gap: 8 }}>
+              <input type="hidden" name="next" value="/settings" />
+              <input
+                className="form-input"
+                name="appBaseUrl"
+                type="url"
+                required
+                defaultValue={company?.appBaseUrl ?? ""}
+                placeholder="https://your-app.example.com"
+                aria-label="Live app URL"
+              />
+              <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                <input
+                  className="form-input"
+                  style={{ maxWidth: 160 }}
+                  name="appLoginPath"
+                  defaultValue={company?.appLoginPath ?? "/login"}
+                  placeholder="/login"
+                  aria-label="Login path"
+                />
+                <input
+                  className="form-input"
+                  style={{ maxWidth: 260 }}
+                  name="appTestEmail"
+                  type="email"
+                  defaultValue={company?.appTestEmail ?? ""}
+                  placeholder="Demo test email (optional)"
+                  aria-label="Demo test account email"
+                />
+                <input
+                  className="form-input"
+                  style={{ maxWidth: 220 }}
+                  name="appTestPassword"
+                  type="password"
+                  autoComplete="off"
+                  placeholder={
+                    company?.appBaseUrl ? "Demo password (leave blank to keep)" : "Demo password (optional)"
+                  }
+                  aria-label="Demo test account password"
+                />
+                <button className="btn secondary small" type="submit">
+                  Save
+                </button>
+              </div>
+            </form>
+          ) : (
+            <p className="small muted" style={{ margin: 0 }}>
+              {company?.appBaseUrl ?? "Not configured"}
+            </p>
+          )}
+        </div>
+      </section>
+
       <section className="panel" id="sync">
         <div className="panel-head">
           <h2>Sync</h2>
