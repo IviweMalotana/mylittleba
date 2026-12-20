@@ -383,23 +383,25 @@ export async function runAfterApproval(
       });
     }
 
-    // Generate the first proposed-change bundle as soon as the plan exists so
-    // the request page can show code/design/UML deltas while the team drafts.
-    try {
-      await generateFeatureChanges(request.companyId, requestId);
-      await logEvent(
-        requestId,
-        "changes",
-        "Initial proposed changes generated from the baseline snapshots."
-      );
-    } catch (err) {
-      await logEvent(
-        requestId,
-        "changes",
-        `Initial proposed changes could not be generated: ${(err as Error).message}`,
-        undefined,
-        "warn"
-      );
+    // Non-lean (full delivery pipeline) generates the first bundle while the
+    // team drafts. Lean mode generates only the code proposal on demand below.
+    if (!options.lean) {
+      try {
+        await generateFeatureChanges(request.companyId, requestId);
+        await logEvent(
+          requestId,
+          "changes",
+          "Initial proposed changes generated from the baseline snapshots."
+        );
+      } catch (err) {
+        await logEvent(
+          requestId,
+          "changes",
+          `Initial proposed changes could not be generated: ${(err as Error).message}`,
+          undefined,
+          "warn"
+        );
+      }
     }
 
     // --- Delivery-team gate. After approval MyLittleBA runs the product owner and
