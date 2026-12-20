@@ -147,12 +147,51 @@ export function extractCopyReplacement(
   text: string
 ): { from: string; to: string } | null {
   const clean = text.replace(/\s+/g, " ").trim();
-  const match =
-    clean.match(/^change\s+(.+)\s+to\s+(.+)$/i) ||
-    clean.match(/^replace\s+(.+)\s+with\s+(.+)$/i);
-  if (!match) return null;
-  const from = match[1].trim().replace(/^["'`]|["'`]$/g, "");
-  const to = match[2].trim().replace(/^["'`]|["'`]$/g, "");
+  const isChange = /^change\s+/i.test(clean);
+  const isReplace = /^replace\s+/i.test(clean);
+  if (!isChange && !isReplace) return null;
+  const body = clean.replace(/^(change|replace)\s+/i, "").trim();
+  const sep = isReplace ? /\s+with\s+/i : /\s+to\s+/i;
+  let from = "";
+  let to = "";
+  if (isChange) {
+    // Prefer the unambiguous sentence boundary form: "change <old>. to <new>"
+    const dotTo = body.search(/\.\s+to\s+/i);
+    if (dotTo > 0) {
+      from = body.slice(0, dotTo + 1).trim();
+      to = body.slice(dotTo).replace(/^\.\s+to\s+/i, "").trim();
+    }
+  }
+  if (!from || !to) {
+    const matches = Array.from(body.matchAll(new RegExp(sep.source, "gi")));
+    let bestScore = -Infinity;
+    for (const match of matches) {
+      if (typeof match.index !== "number") continue;
+      const left = body.slice(0, match.index).trim();
+      const right = body.slice(match.index + match[0].length).trim();
+      if (!left || !right) continue;
+      if (right.toLowerCase().startsWith(left.toLowerCase())) continue;
+      if (left.toLowerCase().endsWith(right.toLowerCase())) continue;
+      const leftWords = new Set(left.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean));
+      const rightWords = new Set(right.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean));
+      const shared = [...leftWords].filter((word) => rightWords.has(word)).length;
+      const sharedRatio = shared / Math.max(1, Math.min(leftWords.size, rightWords.size));
+      const balance = 1 - Math.abs(left.length - right.length) / Math.max(left.length, right.length);
+      const sameStart =
+        left.toLowerCase().split(/\s+/).slice(0, 3).join(" ") ===
+        right.toLowerCase().split(/\s+/).slice(0, 3).join(" ")
+          ? 1
+          : 0;
+      const score = sharedRatio * 2 + balance + sameStart * 1.5;
+      if (score > bestScore) {
+        bestScore = score;
+        from = left;
+        to = right;
+      }
+    }
+  }
+  from = from.replace(/^["'`]|["'`]$/g, "").trim();
+  to = to.replace(/^["'`]|["'`]$/g, "").trim();
   if (from.length < 8 || to.length < 4 || from.toLowerCase() === to.toLowerCase()) return null;
   return { from, to };
 }
