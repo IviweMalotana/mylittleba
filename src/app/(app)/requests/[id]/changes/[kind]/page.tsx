@@ -813,6 +813,9 @@ export default async function RequestChangePage(props: {
                           (screen.name && proposedShots[screen.name]) ||
                           "";
                         const isNewScreen = screen.change === "new" || !before;
+                        const isWishlistScreen = /wishlist|saved\s+(items?|offers?)/i.test(
+                          `${screen.name} ${screen.route} ${screenChanges.join(" ")}`
+                        );
                         return (
                           <div key={`${screen.name ?? index}`} className="ws-beforeafter-row">
                             <div className="ws-ba-side">
@@ -868,6 +871,16 @@ export default async function RequestChangePage(props: {
                                       Existing screen retained in its original style; only the
                                       listed change applies. No full redesign.
                                     </p>
+                                    {screenChanges.length > 0 && (
+                                      <div className="ws-mock-proposed-list">
+                                        {screenChanges.slice(0, 4).map((line, i) => (
+                                          <div key={i} className="ws-mock-proposed-item">
+                                            <span className="ws-mock-step">{i + 1}</span>
+                                            <span>{line}</span>
+                                          </div>
+                                        ))}
+                                      </div>
+                                    )}
                                   </>
                                 ) : isLogin ? (
                                   <div className="ws-mock-auth" style={{ fontFamily: font }}>
@@ -903,24 +916,99 @@ export default async function RequestChangePage(props: {
                                       </div>
                                     </div>
                                   </div>
+                                ) : isWishlistScreen ? (
+                                  <div className="ws-mock-app" style={{ fontFamily: font }}>
+                                    <div className="ws-mock-top">
+                                      <strong>{brand}</strong>
+                                      <div className="ws-mock-nav">
+                                        <span>Find an item</span>
+                                        <span>How it works</span>
+                                        <span>Track order</span>
+                                      </div>
+                                    </div>
+                                    <div className="ws-mock-page-head">
+                                      <div>
+                                        <h4>Saved items</h4>
+                                        <p className="ws-mock-sub">
+                                          Offers you saved to review later.
+                                        </p>
+                                      </div>
+                                      <span
+                                        className="ws-mock-count"
+                                        style={{ borderRadius: innerRadius }}
+                                      >
+                                        3 saved
+                                      </span>
+                                    </div>
+                                    <div className="ws-mock-grid">
+                                      {[1, 2, 3].map((item) => (
+                                        <div
+                                          key={item}
+                                          className="ws-mock-tile"
+                                          style={{ borderRadius: radius }}
+                                        >
+                                          <div className="ws-mock-thumb" />
+                                          <div className="ws-mock-tile-line" />
+                                          <div className="ws-mock-tile-sub" />
+                                          <div
+                                            className="ws-mock-tile-btn"
+                                            style={{ background: primary, borderRadius: innerRadius }}
+                                          >
+                                            View offer
+                                          </div>
+                                        </div>
+                                      ))}
+                                    </div>
+                                    <div
+                                      className="ws-mock-banner"
+                                      style={{ borderColor: primary, borderRadius: radius }}
+                                    >
+                                      Save offers while browsing; come back here any time.
+                                    </div>
+                                  </div>
                                 ) : (
                                   <div className="ws-mock-app" style={{ fontFamily: font }}>
                                     <div className="ws-mock-top">
                                       <strong>{brand}</strong>
-                                      <span>{screen.name}</span>
-                                    </div>
-                                    <h4>{screen.name}</h4>
-                                    <p className="ws-mock-sub">{screen.purpose}</p>
-                                    {screenChanges.length > 0 && (
-                                      <div className="ws-mock-card" style={{ borderRadius: radius }}>
-                                        <span className="ws-mock-label">Proposed change</span>
-                                        <ul className="ws-mock-list">
-                                          {screenChanges.slice(0, 5).map((line, i) => (
-                                            <li key={i}>{line}</li>
-                                          ))}
-                                        </ul>
+                                      <div className="ws-mock-nav">
+                                        <span>Home</span>
+                                        <span>Explore</span>
+                                        <span>Account</span>
                                       </div>
-                                    )}
+                                    </div>
+                                    <div className="ws-mock-page-head">
+                                      <div>
+                                        <h4>{screen.name}</h4>
+                                        <p className="ws-mock-sub">{screen.purpose}</p>
+                                      </div>
+                                      <span
+                                        className="ws-mock-count"
+                                        style={{ background: primary, color: "#fff", borderRadius: innerRadius }}
+                                      >
+                                        Continue
+                                      </span>
+                                    </div>
+                                    <div className="ws-mock-grid">
+                                      {(screenChanges.length
+                                        ? screenChanges
+                                        : ["Primary content area", "Supporting details"]
+                                      )
+                                        .slice(0, 4)
+                                        .map((line, i) => (
+                                          <div
+                                            key={i}
+                                            className="ws-mock-tile"
+                                            style={{ borderRadius: radius }}
+                                          >
+                                            <span className="ws-mock-label">{`Section ${i + 1}`}</span>
+                                            <div className="ws-mock-tile-line" />
+                                            <div className="ws-mock-tile-sub" />
+                                            <p className="small muted" style={{ margin: "6px 0 0" }}>
+                                              {line}
+                                            </p>
+                                          </div>
+                                        ))}
+                                    </div>
                                   </div>
                                 )}
                               </div>

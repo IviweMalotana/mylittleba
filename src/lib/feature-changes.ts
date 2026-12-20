@@ -1827,6 +1827,23 @@ async function buildBundleContext(companyId: string, requestId: string): Promise
             states: [state.state],
             baselineId: state.id,
           }));
+        } else {
+          proposed = planRoutes.slice(0, 2).map((route) => {
+            const segment = route.split("/").filter(Boolean).pop() || "New";
+            const name = segment
+              .replace(/^\[|\]$/g, "")
+              .replace(/[-_]+/g, " ")
+              .replace(/\b\w/g, (char) => char.toUpperCase());
+            return {
+              name,
+              route,
+              change: "new" as const,
+              purpose: `New screen for: ${request.title}`,
+              changes: acceptanceCriteria.length ? acceptanceCriteria.slice(0, 4) : [request.description || request.title],
+              states: ["Default", "Empty", "Loading", "Error", "Success"],
+              baselineId: "",
+            };
+          });
         }
       }
     }
