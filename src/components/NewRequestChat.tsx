@@ -201,7 +201,18 @@ export function NewRequestChat({
   }
 
   const trimmed = message.trim();
-  const title = trimmed.split("\n")[0].slice(0, 80) || "New feature request";
+  const deriveTitle = (text: string): string => {
+    const clean = text.replace(/\s+/g, " ").trim();
+    if (/^change\s+/i.test(clean)) {
+      const dotTo = clean.search(/\.\s+to\s+/i);
+      if (dotTo > 0) {
+        const next = clean.slice(dotTo).replace(/^\.\s+to\s+/i, "").trim();
+        if (next) return `Copy update: ${next.slice(0, 70)}`;
+      }
+    }
+    return clean.split("\n")[0].slice(0, 80) || "New feature request";
+  };
+  const title = deriveTitle(trimmed);
 
   return (
     <div className="stack" style={{ gap: 14 }}>

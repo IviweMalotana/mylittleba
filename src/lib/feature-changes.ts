@@ -1005,8 +1005,11 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
       : ctx.stories.map((story) => story.title);
     const requestText = `${ctx.title} ${ctx.description}`;
     const removal = /\b(remove|removing|don'?t want|do not want|hide|no longer|get rid|disable)\b/i.test(requestText);
-    const requestSummary =
-      ctx.description.trim().toLowerCase() !== ctx.title.trim().toLowerCase()
+    const copyChange =
+      extractCopyReplacement(ctx.description) || extractCopyReplacement(ctx.title);
+    const requestSummary = copyChange
+      ? `The copy is updated to: "${truncate(copyChange.to, 260)}"`
+      : ctx.description.trim().toLowerCase() !== ctx.title.trim().toLowerCase()
         ? truncate(ctx.description, 320)
         : ctx.title;
     const screenList = ctx.proposedScreens.map(
@@ -1172,12 +1175,16 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
       source: "code",
     });
   }
-  if (removalRequest) risks.length = 0;
-  const relatedBaselineBugs = removalRequest
-    ? []
-    : ctx.baselineBugs.filter(
-        (bug) => scoreText(`${bug.title} ${bug.detail}`, ctx.keywords) > 0
-      );
+  const copyOnlyRequest = Boolean(
+    extractCopyReplacement(ctx.description) || extractCopyReplacement(ctx.title)
+  );
+  if (removalRequest || copyOnlyRequest) risks.length = 0;
+  const relatedBaselineBugs =
+    removalRequest || copyOnlyRequest
+      ? []
+      : ctx.baselineBugs.filter(
+          (bug) => scoreText(`${bug.title} ${bug.detail}`, ctx.keywords) > 0
+        );
   for (const bug of relatedBaselineBugs.slice(0, 4)) {
     risks.push({
       title: `Existing baseline issue: ${bug.title}`,
