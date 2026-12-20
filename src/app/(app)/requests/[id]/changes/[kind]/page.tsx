@@ -374,7 +374,9 @@ export default async function RequestChangePage(props: {
     ? (data.proposedScreens as ProposedScreen[])
     : [];
   const notFoundMessage =
-    data.notFound && typeof data.notFoundMessage === "string" ? data.notFoundMessage : "";
+    (data.notFound || data.alreadyPresent) && typeof data.notFoundMessage === "string"
+      ? data.notFoundMessage
+      : "";
   const designSystem = (data.designSystem ?? {}) as {
     affected?: boolean;
     components?: string[];

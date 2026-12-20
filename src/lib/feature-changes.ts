@@ -638,6 +638,7 @@ interface BundleContext {
   methodologyNotes: string[];
   designShots: Record<string, string>;
   notFound: boolean;
+  alreadyPresent: boolean;
 }
 
 function buildProposedScreens(args: {
@@ -810,9 +811,11 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
             ]),
           ])
         : [
-            ctx.notFound
-              ? "- The element or behaviour named in this request was not found in the synced baseline source, so no diff was invented. Check the wording or re-sync if the code changed."
-              : "- No concrete diff could be grounded in the baseline files. Re-sync code or refine the request wording.",
+            ctx.alreadyPresent
+              ? "- The requested change is already present in the synced baseline source, so no diff was generated."
+              : ctx.notFound
+                ? "- The element or behaviour named in this request was not found in the synced baseline source, so no diff was invented. Check the wording or re-sync if the code changed."
+                : "- No concrete diff could be grounded in the baseline files. Re-sync code or refine the request wording.",
           ]),
       "",
       ...(ctx.planSteps.length
@@ -822,9 +825,11 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
     return {
       summary: withDiffs.length
         ? `${withDiffs.length} file${withDiffs.length === 1 ? "" : "s"} with proposed edits`
-        : ctx.notFound
-          ? "Target not found in baseline"
-          : "No concrete diff generated",
+        : ctx.alreadyPresent
+          ? "Already present in baseline"
+          : ctx.notFound
+            ? "Target not found in baseline"
+            : "No concrete diff generated",
       content: lines.join("\n"),
       dataJson: JSON.stringify({
         baseSha: ctx.baseSha,
@@ -836,16 +841,18 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
   }
 
   if (kind === "design") {
-    if (ctx.notFound) {
-      const message =
-        "The element or behaviour named in this request was not found in the synced baseline source, so no before/after screen is shown and no visual change is proposed.";
+    if (ctx.notFound || ctx.alreadyPresent) {
+      const message = ctx.alreadyPresent
+        ? "The requested change is already present in the synced baseline source, so no before/after screen is shown and no visual change is proposed."
+        : "The element or behaviour named in this request was not found in the synced baseline source, so no before/after screen is shown and no visual change is proposed.";
       return {
-        summary: "Target not found in baseline",
+        summary: ctx.alreadyPresent ? "Already present in baseline" : "Target not found in baseline",
         content: `# Design changes — ${ctx.title}\n\n${message}\n`,
         dataJson: JSON.stringify({
           baseSha: ctx.baseSha,
           previewUrl: ctx.design.previewUrl,
-          notFound: true,
+          notFound: ctx.notFound,
+          alreadyPresent: ctx.alreadyPresent,
           notFoundMessage: message,
           baselineStates: [],
           affectedStateIds: [],
@@ -1687,6 +1694,7 @@ async function buildBundleContext(
         }
       : null;
   let removalNotFound = false;
+  let alreadyPresent = false;
   if (repo) {
     const ref = baseSha || "HEAD";
     const token = await getCompanyGithubToken(companyId).catch(() => null);
@@ -1829,16 +1837,23 @@ async function buildBundleContext(
         if (navPath) {
           const content = await readBaselineSource(token, repo, navPath, ref);
           if (content) {
-            const updated = insertNavLink(content, navAdd.label, navAdd.href);
-            if (updated !== content) {
-              const hunks = buildWholeFileHunks(content, updated);
-              if (hunks.length > 0) {
-                replacementMatches.push({
-                  path: navPath,
-                  action: "update",
-                  change: `Add ${navAdd.label} link (${navAdd.href}) to navigation`,
-                  hunks,
-                });
+            const existsInNav =
+              new RegExp(`href\\s*[:=]\\s*["']${escapeRegExp(navAdd.href)}["']`).test(content) ||
+              new RegExp(`label:\\s*["']${escapeRegExp(navAdd.label)}["']`, "i").test(content);
+            if (existsInNav) {
+              alreadyPresent = true;
+            } else {
+              const updated = insertNavLink(content, navAdd.label, navAdd.href);
+              if (updated !== content) {
+                const hunks = buildWholeFileHunks(content, updated);
+                if (hunks.length > 0) {
+                  replacementMatches.push({
+                    path: navPath,
+                    action: "update",
+                    change: `Add ${navAdd.label} link (${navAdd.href}) to navigation`,
+                    hunks,
+                  });
+                }
               }
             }
           }
@@ -1922,6 +1937,7 @@ async function buildBundleContext(
       if (
         options?.includeCodeProposal !== false &&
         !removalNotFound &&
+        !alreadyPresent &&
         !copyReplacement &&
         !removalIntent &&
         !colorReplacement &&
@@ -1932,40 +1948,49 @@ async function buildBundleContext(
         (request.stories.length > 0 || options?.allowCodeWithoutStories) &&
         (planFiles.length > 0 || planSteps.length > 0 || acceptanceCriteria.length > 0)
       ) {
-        try {
-          const { proposeCodeEdits } = await import("./agents/builder");
-          const proposed = await proposeCodeEdits({
-            token,
-            repo,
-            title: request.title,
-            description: request.description,
-            acceptanceCriteria,
-            planSummary: request.plan?.summary ?? "",
-            planSteps,
-            planFiles,
-          });
-          if (proposed.files.length > 0) {
-            const nextFiles: BundleContext["affectedFiles"] = [];
-            for (const file of proposed.files.slice(0, 6)) {
-              const exists = pathSet.has(file.path);
-              let hunks: CodeHunk[] = [];
-              if (exists) {
-                const oldContent = await readBaselineSource(token, repo, file.path, ref);
-                if (oldContent) hunks = buildWholeFileHunks(oldContent, file.contents);
-              } else {
-                hunks = buildNewFileHunks(file.contents);
+        const allNewIntent =
+          /\b(add|new|create)\b/i.test(`${request.title} ${request.description}`) &&
+          /\b(page|screen|dashboard|feature|module|section)\b/i.test(
+            `${request.title} ${request.description}`
+          );
+        const attempts = allNewIntent ? 2 : 1;
+        for (let attempt = 0; attempt < attempts; attempt++) {
+          try {
+            const { proposeCodeEdits } = await import("./agents/builder");
+            const proposed = await proposeCodeEdits({
+              token,
+              repo,
+              title: request.title,
+              description: request.description,
+              acceptanceCriteria,
+              planSummary: request.plan?.summary ?? "",
+              planSteps,
+              planFiles,
+            });
+            if (proposed.files.length > 0) {
+              const nextFiles: BundleContext["affectedFiles"] = [];
+              for (const file of proposed.files.slice(0, 6)) {
+                const exists = pathSet.has(file.path);
+                let hunks: CodeHunk[] = [];
+                if (exists) {
+                  const oldContent = await readBaselineSource(token, repo, file.path, ref);
+                  if (oldContent) hunks = buildWholeFileHunks(oldContent, file.contents);
+                } else {
+                  hunks = buildNewFileHunks(file.contents);
+                }
+                nextFiles.push({
+                  path: file.path,
+                  action: exists ? "update" : "new",
+                  change: truncate(proposed.summary, 220),
+                  hunks,
+                });
               }
-              nextFiles.push({
-                path: file.path,
-                action: exists ? "update" : "new",
-                change: truncate(proposed.summary, 220),
-                hunks,
-              });
+              affectedFiles.splice(0, affectedFiles.length, ...nextFiles);
+              break;
             }
-            affectedFiles.splice(0, affectedFiles.length, ...nextFiles);
+          } catch {
+            /* try again for all-new requests, otherwise keep planner proposal */
           }
-        } catch {
-          /* keep planner-file proposal */
         }
       }
     }
@@ -2004,7 +2029,7 @@ async function buildBundleContext(
   });
   let proposed = proposedResult.proposed;
   const affected = proposedResult.affected;
-  if (removalNotFound) {
+  if (removalNotFound || alreadyPresent) {
     proposed = [];
     affected.length = 0;
   }
@@ -2329,6 +2354,7 @@ async function buildBundleContext(
     methodologyNotes: baselineDesignNotes,
     designShots,
     notFound: removalNotFound,
+    alreadyPresent,
   };
 }
 
