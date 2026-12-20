@@ -1737,7 +1737,10 @@ async function buildBundleContext(
       : null;
   const searchBoxMatch = scopeText.match(/\badd\s+(?:a\s+)?search\s+(?:box|bar|field|input)\b/i);
   const searchPageTerm = scopeText.match(/\bon\s+the\s+([a-z0-9][a-z0-9 -]{1,24}?)\s+page\b/i)?.[1]?.trim() ?? "";
-  const searchTargetTerm = scopeText.match(/\bto\s+search\s+([a-z0-9][a-z0-9 -]{1,24})/i)?.[1]?.trim() ?? "";
+  const searchTargetTerm =
+    scopeText.match(
+      /\bto\s+search\s+([a-z0-9]+(?:\s+(?!(?:on|in|for|from|with|to|by|and|or|the|a|an)\b)[a-z0-9]+){0,2})/i
+    )?.[1]?.trim() ?? "";
   const searchAdd = searchBoxMatch
     ? {
         placeholder: searchTargetTerm
