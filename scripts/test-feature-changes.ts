@@ -102,6 +102,40 @@ function main() {
   });
   check("empty demo still renders safely", empty.includes("<!doctype html>") && empty.includes("No baseline screenshot"));
 
+  const noShot = buildFeatureDemoHtml({
+    requestTitle: "Remove Fresh finds notice",
+    requestDescription: "remove this Fresh finds land here. Send a screenshot...",
+    version: 1,
+    baseSha: "",
+    previewUrl: "https://sales.example.com",
+    designSystem: null,
+    baselineScreens: [screen({ id: "page-1", name: "Home", route: "/" })],
+    proposedScreens: [
+      {
+        name: "Home",
+        route: "/",
+        change: "changed",
+        purpose: "Remove notice",
+        changes: ["REQ-01 remove notice"],
+        states: ["Default"],
+        baselineId: "page-1",
+      },
+    ],
+    notes: [],
+    demoRoles: [],
+    stories: [],
+  });
+  check(
+    "demo without after shot says Could not generate",
+    noShot.includes("Could not generate")
+  );
+  check(
+    "demo has no fake fallback layout",
+    !/Proposed screen layout|States to cover|Proposed by this feature request|Existing screen retained|New screen mock/.test(
+      noShot
+    )
+  );
+
   console.log("");
   if (failures > 0) {
     console.error(`FAILED: ${failures} assertion(s) failed.`);

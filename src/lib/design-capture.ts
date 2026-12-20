@@ -927,8 +927,20 @@ export async function captureProposedDesignScreens(args: {
         await page.waitForTimeout(500);
         let removed = 0;
         let editBefore: Buffer | null = null;
-        if (args.genericEdit && args.genericEdit.action !== "none") {
-          const ge = args.genericEdit;
+        const genericSteps = args.genericEdit
+          ? args.genericEdit.edits && args.genericEdit.edits.length > 0
+            ? args.genericEdit.edits
+            : [args.genericEdit]
+          : [];
+        if (
+          args.genericEdit &&
+          genericSteps.some((step) => step && step.action && step.action !== "none")
+        ) {
+          const geRoot = args.genericEdit;
+          let genericTotal = 0;
+          for (const step of genericSteps.slice(0, 6)) {
+            if (!step || !step.action || step.action === "none") continue;
+            const ge = { ...geRoot, ...step } as GenericDesignEdit;
           const genericStop = new Set([
             "the", "and", "for", "with", "this", "that", "from", "into", "onto",
             "button", "buttons", "link", "links", "page", "pages", "screen",
@@ -983,8 +995,10 @@ export async function captureProposedDesignScreens(args: {
             })()`)
           );
           if (located > 0) {
-            await page.waitForTimeout(200);
-            editBefore = await page.screenshot({ type: "jpeg", quality: 55 });
+            if (!editBefore) {
+              await page.waitForTimeout(200);
+              editBefore = await page.screenshot({ type: "jpeg", quality: 55 });
+            }
             if (ge.action === "remove" || ge.action === "hide") {
               removed = Number(
                 await page.evaluate(`${locator}
@@ -1194,6 +1208,10 @@ export async function captureProposedDesignScreens(args: {
               );
             }
           }
+          genericTotal += removed;
+          removed = 0;
+          }
+          removed = genericTotal;
         } else if (args.removalIntent) {
         await page.evaluate(`(() => {
           const keywords = ${JSON.stringify(terms)};

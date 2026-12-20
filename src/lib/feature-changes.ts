@@ -1,7 +1,11 @@
 import { db } from "./db";
 import { decryptSecret } from "./crypto";
 import { getCompanyGithubToken } from "./github-token";
-import { captureProposedDesignScreens, type GenericDesignEdit } from "./design-capture";
+import {
+  captureProposedDesignScreens,
+  type GenericDesignEdit,
+  type GenericEditStep,
+} from "./design-capture";
 import { features } from "./env";
 import { aiReady, completeJson } from "./ai/text";
 import {
@@ -2201,12 +2205,7 @@ async function buildBundleContext(
         (request.stories.length > 0 || options?.allowCodeWithoutStories) &&
         (planFiles.length > 0 || planSteps.length > 0 || acceptanceCriteria.length > 0)
       ) {
-        const allNewIntent =
-          /\b(add|new|create)\b/i.test(`${request.title} ${request.description}`) &&
-          /\b(page|screen|dashboard|feature|module|section)\b/i.test(
-            `${request.title} ${request.description}`
-          );
-        const attempts = allNewIntent ? 2 : 1;
+        const attempts = 2;
         for (let attempt = 0; attempt < attempts; attempt++) {
           try {
             const { proposeCodeEdits } = await import("./agents/builder");
@@ -2595,48 +2594,68 @@ async function buildBundleContext(
         .slice(0, 40)
         .join("\n");
       const json = await completeJson({
-        system: `You convert a website UI change request into one compact JSON visual edit plan. Reply with JSON only using keys: action ("remove" | "hide" | "replace_text" | "style" | "add_control" | "add_section" | "set_attribute" | "none"), route (pick an exact existing route from the list that contains the target), targetText (exact visible text or closest phrase from the request describing the element to target), replacementText, selector (optional CSS selector hint), styleProperty (CSS property for style), styleValue (CSS value e.g. #1E3A8A, 999px, 24px, 18px), styles (optional object of CSS property/value pairs), controlType (text|email|search|button|textarea|select), controlLabel, controlPlaceholder, nearText, sectionTitle, sectionText, bullets (string array), attribute, attributeValue, position (before|after), all (boolean to apply to all selector matches). Map any phrasing like "make X blue", "round X", "bigger X", "hide X", "add a testimonial section", "change link target", "add a field" to these actions. Use exact visible text copied from the request for targetText. Choose "none" only if the request cannot be represented as one of these visual edits.`,
+        system: `You convert a website UI change request into one compact JSON visual edit plan. Reply with JSON only using keys: route (pick an exact existing route from the list that contains the target) and edits (array of 1 to 5 edit objects; if the request asks for several changes, return each as a separate edit in order). Each edit object uses keys: action ("remove" | "hide" | "replace_text" | "style" | "add_control" | "add_section" | "set_attribute" | "none"), targetText (exact visible text or closest phrase from the request describing the element to target), replacementText, selector (optional CSS selector hint), styleProperty (CSS property for style), styleValue (CSS value e.g. #1E3A8A, 999px, 24px, 18px), styles (optional object of CSS property/value pairs), controlType (text|email|search|button|textarea|select), controlLabel, controlPlaceholder, nearText, sectionTitle, sectionText, bullets (string array), attribute, attributeValue, position (before|after), all (boolean to apply to all selector matches). Map any phrasing like "make X blue", "round X", "bigger X", "hide X", "add a testimonial section", "change link target", "add a field" to these actions. Use exact visible text copied from the request for targetText. For multi-part requests return multiple edits instead of dropping parts.`,
         user: `Request: ${request.title}\n${request.description}\n\nExisting screens:\n${routeList || "/ :: Home :: page/Default"}\n\nReturn JSON.`,
         maxTokens: 700,
       });
-      const action = String(json.action ?? "none");
-      if (["remove", "hide", "replace_text", "style", "add_control", "add_section", "set_attribute"].includes(action)) {
-        const asString = (value: unknown) => (typeof value === "string" ? value.trim() : "");
-        const asStyles = (value: unknown): Record<string, string> => {
-          if (!value || typeof value !== "object" || Array.isArray(value)) return {};
-          const out: Record<string, string> = {};
-          for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
-            if (typeof key === "string" && key.trim() && (typeof val === "string" || typeof val === "number")) {
-              out[key.trim()] = String(val).trim();
-            }
+      const allowedActions = new Set([
+        "remove",
+        "hide",
+        "replace_text",
+        "style",
+        "add_control",
+        "add_section",
+        "set_attribute",
+      ]);
+      const asString = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+      const asStyles = (value: unknown): Record<string, string> => {
+        if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+        const out: Record<string, string> = {};
+        for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
+          if (typeof key === "string" && key.trim() && (typeof val === "string" || typeof val === "number")) {
+            out[key.trim()] = String(val).trim();
           }
-          return out;
+        }
+        return out;
+      };
+      const parseStep = (raw: unknown): GenericEditStep | null => {
+        if (!raw || typeof raw !== "object") return null;
+        const obj = raw as Record<string, unknown>;
+        const action = String(obj.action ?? "none");
+        if (!allowedActions.has(action)) return null;
+        return {
+          action: action as GenericEditStep["action"],
+          targetText: asString(obj.targetText),
+          replacementText: asString(obj.replacementText),
+          selector: asString(obj.selector),
+          styleProperty: asString(obj.styleProperty),
+          styleValue: asString(obj.styleValue),
+          styles: asStyles(obj.styles),
+          controlType: asString(obj.controlType),
+          controlLabel: asString(obj.controlLabel),
+          controlPlaceholder: asString(obj.controlPlaceholder),
+          nearText: asString(obj.nearText),
+          attribute: asString(obj.attribute),
+          attributeValue: asString(obj.attributeValue),
+          sectionTitle: asString(obj.sectionTitle),
+          sectionText: asString(obj.sectionText),
+          bullets: Array.isArray(obj.bullets) ? obj.bullets.map(String).filter(Boolean) : [],
+          all: Boolean(obj.all),
+          position: asString(obj.position),
         };
-        const ge: GenericDesignEdit = {
-          action: action as GenericDesignEdit["action"],
-          route: asString(json.route),
-          targetText: asString(json.targetText),
-          replacementText: asString(json.replacementText),
-          selector: asString(json.selector),
-          styleProperty: asString(json.styleProperty),
-          styleValue: asString(json.styleValue),
-          styles: asStyles(json.styles),
-          controlType: asString(json.controlType),
-          controlLabel: asString(json.controlLabel),
-          controlPlaceholder: asString(json.controlPlaceholder),
-          nearText: asString(json.nearText),
-          attribute: asString(json.attribute),
-          attributeValue: asString(json.attributeValue),
-          sectionTitle: asString(json.sectionTitle),
-          sectionText: asString(json.sectionText),
-          bullets: Array.isArray(json.bullets) ? json.bullets.map(String).filter(Boolean) : [],
-          all: Boolean(json.all),
-          position: asString(json.position),
-        };
-        if (ge.route && ge.route.startsWith("/")) {
+      };
+      const rawSteps = Array.isArray(json.edits) ? json.edits : [json];
+      const steps = rawSteps
+        .map(parseStep)
+        .filter((step): step is GenericEditStep => Boolean(step))
+        .slice(0, 6);
+      if (steps.length > 0) {
+        const route = asString(json.route);
+        const ge: GenericDesignEdit = { ...steps[0], route, edits: steps };
+        if (route && route.startsWith("/")) {
           const state = design.states.find(
             (item) =>
-              item.route === ge.route &&
+              item.route === route &&
               (item.kind === "auth" || item.kind === "page")
           );
           if (state) {
@@ -2653,11 +2672,11 @@ async function buildBundleContext(
             ];
             if (!affected.some((item) => item.id && item.id === state.id)) affected.push(state);
           } else {
-            const segment = ge.route.split("/").filter(Boolean).pop() || "Page";
+            const segment = route.split("/").filter(Boolean).pop() || "Page";
             proposed = [
               {
                 name: segment.replace(/[-_]+/g, " ").replace(/\b\w/g, (char) => char.toUpperCase()),
-                route: ge.route,
+                route,
                 change: "changed",
                 purpose: `Requested change: ${request.title}`,
                 changes: acceptanceCriteria.slice(0, 4),
@@ -2667,14 +2686,7 @@ async function buildBundleContext(
             ];
           }
         }
-        if (
-          ge.targetText ||
-          ge.selector ||
-          ge.action === "add_section" ||
-          ge.action === "add_control"
-        ) {
-          genericEdit = ge;
-        }
+        genericEdit = ge;
       }
     } catch {
       /* fall through to Could not generate if no visual edit can be resolved */
