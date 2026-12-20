@@ -519,13 +519,18 @@ export async function runDiagramSuite(
   ctx: AgentContext,
   plan: PlanResult,
   brd: BrdResult,
-  options: { onlyMissing?: boolean } = {}
+  options: { onlyMissing?: boolean; lean?: boolean } = {}
 ): Promise<Diagram[]> {
   const requestId = ctx.request.id;
+  const specs = options.lean
+    ? DIAGRAM_SPECS.filter((spec) =>
+        ["process", "sequence", "erd", "class", "architecture", "state"].includes(spec.kind)
+      )
+    : DIAGRAM_SPECS;
   const existing = options.onlyMissing
     ? await db.diagram.findMany({ where: { requestId } })
     : [];
-  if (options.onlyMissing && existing.length >= DIAGRAM_SPECS.length) return existing;
+  if (options.onlyMissing && existing.length >= specs.length) return existing;
   const keep = new Set(existing.map((diagram) => diagram.kind));
   const design = await loadDesignContext(ctx.request.companyId);
   const integrations = [
@@ -564,8 +569,8 @@ export async function runDiagramSuite(
     // full suite is too large for one JSON reply.
     const batchSize = 6;
     const batches: DiagramSpec[][] = [];
-    for (let index = 0; index < DIAGRAM_SPECS.length; index += batchSize) {
-      batches.push(DIAGRAM_SPECS.slice(index, index + batchSize));
+    for (let index = 0; index < specs.length; index += batchSize) {
+      batches.push(specs.slice(index, index + batchSize));
     }
 
     const collected: unknown[] = [];

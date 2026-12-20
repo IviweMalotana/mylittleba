@@ -280,16 +280,19 @@ export async function runProposal(requestId: string): Promise<void> {
         "BRD accepted automatically to generate the proposed changes."
       );
     }
-    await runAfterApproval(requestId);
+    await runAfterApproval(requestId, { lean: true });
     return;
   }
 
   if (request.status === "PLANNING" || request.status === "TEAM_PLANNING") {
-    await runAfterApproval(requestId);
+    await runAfterApproval(requestId, { lean: true });
   }
 }
 
-export async function runAfterApproval(requestId: string): Promise<void> {
+export async function runAfterApproval(
+  requestId: string,
+  options: { lean?: boolean } = {}
+): Promise<void> {
   let request = await db.request.findUniqueOrThrow({ where: { id: requestId } });
   const brdRow = await db.brd.findUnique({ where: { requestId } });
   if (!brdRow) throw new Error("Cannot run build phase before a BRD exists");
@@ -364,6 +367,29 @@ export async function runAfterApproval(requestId: string): Promise<void> {
     if (teamTasks.length === 0) {
       request = await setStatus(requestId, "TEAM_PLANNING");
       ctx = await buildContext(request);
+
+      if (options.lean) {
+        // Auto-proposal path: generate stories + focused diagrams + proposed
+        // changes without running the full 13-handoff delivery-team sprint.
+        try {
+          await runDiagramSuite(ctx, plan, brd, { lean: true });
+        } catch (err) {
+          await logEvent(requestId, "diagrams", `Diagram suite failed: ${(err as Error).message}`, undefined, "warn");
+        }
+        try {
+          await runStories(ctx, plan, brd);
+        } catch (err) {
+          await logEvent(requestId, "stories", `Stories failed: ${(err as Error).message}`, undefined, "warn");
+        }
+        try {
+          await generateFeatureChanges(request.companyId, requestId);
+          await logEvent(requestId, "changes", "Proposed changes generated from the baseline snapshots.");
+        } catch (err) {
+          await logEvent(requestId, "changes", `Feature change outputs could not be generated: ${(err as Error).message}`, undefined, "warn");
+        }
+        await setStatus(requestId, "AWAITING_TEAM_VALIDATION");
+        return;
+      }
 
       // Jira tickets are filed on the first team-planning run only. This block
       // returns to the BA, so a later resume never re-files them. The ticket
