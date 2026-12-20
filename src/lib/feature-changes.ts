@@ -2316,7 +2316,7 @@ async function buildBundleContext(
   if (visualFixFallback && design.states.length > 0) {
     const genericScreen =
       proposed.length === 0 || proposed.every((screen) => screen.route === "/feature");
-    if (genericScreen || styleFix?.kind === "buttons" || navAdd || searchAdd) {
+    if (genericScreen || styleFix?.kind === "buttons" || navAdd) {
       const primaryStates = design.states
         .filter((state) => (state.kind === "auth" || state.kind === "page") && state.route)
         .filter((state, index, arr) => arr.findIndex((item) => item.route === state.route) === index)
