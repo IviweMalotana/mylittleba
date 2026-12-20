@@ -135,7 +135,64 @@ export interface CodeHunk {
   score: number;
   blockRemoved: boolean;
   before: Array<{ line: number; text: string; removed: boolean }>;
-  after: Array<{ line: number; text: string }>;
+  after: Array<{ line: number; text: string; added?: boolean }>;
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** Parse "change <old> to <new>" / "replace <old> with <new>" request wording. */
+export function extractCopyReplacement(
+  text: string
+): { from: string; to: string } | null {
+  const clean = text.replace(/\s+/g, " ").trim();
+  const match =
+    clean.match(/^change\s+(.+)\s+to\s+(.+)$/i) ||
+    clean.match(/^replace\s+(.+)\s+with\s+(.+)$/i);
+  if (!match) return null;
+  const from = match[1].trim().replace(/^["'`]|["'`]$/g, "");
+  const to = match[2].trim().replace(/^["'`]|["'`]$/g, "");
+  if (from.length < 8 || to.length < 4 || from.toLowerCase() === to.toLowerCase()) return null;
+  return { from, to };
+}
+
+function phraseRegex(phrase: string): RegExp {
+  const words = phrase.trim().split(/\s+/).filter(Boolean).map(escapeRegExp);
+  return new RegExp(words.join("\\s+"), "i");
+}
+
+/** Build a concrete before/after hunk that replaces the old copy with new copy. */
+function buildReplacementHunks(
+  content: string,
+  replacement: { from: string; to: string }
+): CodeHunk[] {
+  const regex = phraseRegex(replacement.from);
+  const match = regex.exec(content);
+  if (!match || typeof match.index !== "number") return [];
+  const lines = content.split(/\r?\n/);
+  const startLine = content.slice(0, match.index).split("\n").length; // 1-based
+  const matchedLineCount = match[0].split("\n").length;
+  const endLine = startLine + matchedLineCount - 1;
+  const contextStart = Math.max(0, startLine - 1 - 2);
+  const contextEnd = Math.min(lines.length - 1, endLine - 1 + 2);
+  const indent = (lines[startLine - 1] ?? "").match(/^\s*/)?.[0] ?? "";
+  const before: CodeHunk["before"] = [];
+  const after: CodeHunk["after"] = [];
+  for (let i = contextStart; i <= contextEnd; i++) {
+    const lineNumber = i + 1;
+    if (lineNumber >= startLine && lineNumber <= endLine) {
+      before.push({ line: lineNumber, text: lines[i], removed: true });
+      if (lineNumber === startLine) {
+        const cleanNew = replacement.to.replace(/\s+/g, " ").trim();
+        after.push({ line: lineNumber, text: `${indent}${cleanNew}`, added: true });
+      }
+    } else {
+      before.push({ line: lineNumber, text: lines[i], removed: false });
+      after.push({ line: lineNumber, text: lines[i] });
+    }
+  }
+  return [{ start: contextStart + 1, score: 100, blockRemoved: false, before, after }];
 }
 
 interface CodeFileContent {
@@ -641,11 +698,14 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
 
   if (kind === "uml") {
     const requestText = `${ctx.title} ${ctx.description}`.toLowerCase();
+    const copyOnlyChange = Boolean(
+      extractCopyReplacement(ctx.description) || extractCopyReplacement(ctx.title)
+    );
     const touchesDataModel =
       /\b(data model|database|schema|table|entity|erd|class model|field|column|relation|migration|prisma)\b/.test(
         requestText
       );
-    const affected = ctx.baselineDiagrams
+    const affected = copyOnlyChange ? [] : ctx.baselineDiagrams
       .filter(
         (diagram) =>
           touchesDataModel ||
@@ -1257,10 +1317,49 @@ async function buildBundleContext(companyId: string, requestId: string): Promise
   const removalIntent = /\b(remove|removing|don'?t want|do not want|hide|no longer|get rid|disable)\b/i.test(
     scopeSource
   );
+  const copyReplacement =
+    extractCopyReplacement(request.description) || extractCopyReplacement(request.title);
   if (affectedFiles.length > 0 && repo) {
     const ref = baseSha || "HEAD";
     const token = await getCompanyGithubToken(companyId).catch(() => null);
     if (token) {
+      let replacementMatches: BundleContext["affectedFiles"] = [];
+      if (copyReplacement) {
+        // Copy changes: search real source content for the old text instead of
+        // guessing from file paths.
+        const textPaths = baselinePaths
+          .filter((path) => /\.(tsx?|jsx?|html|vue|svelte|mdx?)$/i.test(path))
+          .filter((path) => !/(node_modules|\.next|dist|build|package-lock)/i.test(path))
+          .slice(0, 140);
+        const regex = phraseRegex(copyReplacement.from);
+        for (let i = 0; i < textPaths.length; i += 12) {
+          const batch = textPaths.slice(i, i + 12);
+          const contents = await Promise.all(
+            batch.map(async (path) => ({
+              path,
+              content: await readBaselineSource(token, repo, path, ref),
+            }))
+          );
+          for (const item of contents) {
+            if (!item.content || !regex.test(item.content)) continue;
+            const hunks = buildReplacementHunks(item.content, copyReplacement);
+            if (hunks.length === 0) continue;
+            replacementMatches.push({
+              path: item.path,
+              action: "update",
+              change: truncate(
+                `Replace "${truncate(copyReplacement.from, 90)}" with "${truncate(copyReplacement.to, 90)}"`,
+                220
+              ),
+              hunks,
+            });
+          }
+          if (replacementMatches.length >= 4) break;
+        }
+      }
+      if (replacementMatches.length > 0) {
+        affectedFiles.splice(0, affectedFiles.length, ...replacementMatches);
+      } else {
       const candidates = affectedFiles
         .filter((file) => file.action === "update")
         .slice(0, 8);
@@ -1302,6 +1401,7 @@ async function buildBundleContext(companyId: string, requestId: string): Promise
             : changeCopy;
         }
       }
+      }
     }
   }
 
@@ -1333,7 +1433,7 @@ async function buildBundleContext(companyId: string, requestId: string): Promise
   });
 
   let designShots: Record<string, string> = {};
-  if (design.previewUrl && proposed.length > 0 && removalIntent) {
+  if (design.previewUrl && proposed.length > 0 && (removalIntent || copyReplacement)) {
     const genericScreenTerms = new Set([
       "sign",
       "signin",
@@ -1370,6 +1470,7 @@ async function buildBundleContext(companyId: string, requestId: string): Promise
       })),
       focusTerms: focusTerms.length > 0 ? focusTerms : scopeBase,
       removalIntent,
+      replacement: copyReplacement,
     }).catch(() => ({}));
   }
 

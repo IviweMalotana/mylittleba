@@ -1453,3 +1453,5 @@ pre {
   margin-top: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 2px 8px; padding: 8px;
 }
 .ws-side-output-links-open a { padding: 2px 0; }
+
+.ws-code-line.added { background: #e8f5e9; color: #1f5f2f; }

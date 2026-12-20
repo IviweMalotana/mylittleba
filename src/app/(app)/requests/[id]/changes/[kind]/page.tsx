@@ -190,7 +190,7 @@ export default async function RequestChangePage(props: {
           start?: number;
           blockRemoved?: boolean;
           before?: Array<{ line?: number; text?: string; removed?: boolean }>;
-          after?: Array<{ line?: number; text?: string }>;
+          after?: Array<{ line?: number; text?: string; added?: boolean }>;
         }>;
       }>)
     : [];
@@ -580,7 +580,10 @@ export default async function RequestChangePage(props: {
                                   <pre className="ws-code-block ws-code-after">
                                     {(hunk.after ?? []).length > 0 ? (
                                       (hunk.after ?? []).map((line, i) => (
-                                        <span key={i} className="ws-code-line">
+                                        <span
+                                          key={i}
+                                          className={line.added ? "ws-code-line added" : "ws-code-line"}
+                                        >
                                           <span className="ws-code-num">{line.line ?? i + 1}</span>
                                           <span className="ws-code-text">{line.text}</span>
                                         </span>

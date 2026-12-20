@@ -750,9 +750,16 @@ export async function captureProposedDesignScreens(args: {
   screens: Array<{ name: string; route?: string; changes?: string[] }>;
   focusTerms: string[];
   removalIntent: boolean;
+  replacement?: { from: string; to: string } | null;
 }): Promise<Record<string, string>> {
   const baseUrl = (args.previewUrl || "").trim().replace(/\/$/, "");
-  if (!baseUrl || args.screens.length === 0 || !args.removalIntent) return {};
+  if (
+    !baseUrl ||
+    args.screens.length === 0 ||
+    (!args.removalIntent && !args.replacement)
+  ) {
+    return {};
+  }
   const terms = Array.from(
     new Set(
       args.focusTerms
@@ -760,7 +767,7 @@ export async function captureProposedDesignScreens(args: {
         .filter((term) => term.length >= 3)
     )
   );
-  if (terms.length === 0) return {};
+  if (args.removalIntent && terms.length === 0) return {};
 
   const { chromium } = await import("playwright-core");
   const browser = await chromium.launch({
@@ -780,7 +787,9 @@ export async function captureProposedDesignScreens(args: {
       try {
         await page.goto(`${baseUrl}${route}`, { waitUntil: "networkidle", timeout: 25000 });
         await page.waitForTimeout(500);
-        const removed = Number(await page.evaluate(`(() => {
+        let removed = 0;
+        if (args.removalIntent) {
+        removed = Number(await page.evaluate(`(() => {
           const keywords = ${JSON.stringify(terms)};
           const norm = (el) => ((el.innerText || el.textContent || "").replace(/\\s+/g, " ").trim().toLowerCase());
           const matches = (el) => {
@@ -813,6 +822,30 @@ export async function captureProposedDesignScreens(args: {
           }
           return removedTargets.length;
         })()`));
+        } else if (args.replacement) {
+          removed = Number(
+            await page.evaluate(`(() => {
+              const from = ${JSON.stringify(args.replacement.from)};
+              const to = ${JSON.stringify(args.replacement.to)};
+              const words = from.trim().split(/\\s+/).filter(Boolean).map(function (w) {
+                return w.replace(/[.*+?^\${}()|[\\]\\\\]/g, "\\\\$&");
+              });
+              const re = new RegExp(words.join("\\\\s+"), "i");
+              let count = 0;
+              const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+              const nodes = [];
+              while (walker.nextNode()) nodes.push(walker.currentNode);
+              for (const node of nodes) {
+                const value = node.nodeValue || "";
+                if (re.test(value)) {
+                  node.nodeValue = value.replace(re, to);
+                  count++;
+                }
+              }
+              return count;
+            })()`)
+          );
+        }
         if (removed > 0) {
           await page.waitForTimeout(250);
           const buffer = await page.screenshot({ type: "jpeg", quality: 55 });
