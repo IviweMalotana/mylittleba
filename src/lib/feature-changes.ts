@@ -1373,7 +1373,11 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
 async function buildBundleContext(
   companyId: string,
   requestId: string,
-  options?: { allowCodeWithoutStories?: boolean; includeDesignShots?: boolean }
+  options?: {
+    allowCodeWithoutStories?: boolean;
+    includeDesignShots?: boolean;
+    includeCodeProposal?: boolean;
+  }
 ): Promise<BundleContext> {
   const request = await db.request.findFirst({
     where: { id: requestId, companyId },
@@ -1728,6 +1732,7 @@ async function buildBundleContext(
       }
       }
       if (
+        options?.includeCodeProposal !== false &&
         !copyReplacement &&
         !removalIntent &&
         !colorReplacement &&
@@ -2130,6 +2135,7 @@ export async function generateFeatureChanges(
   const ctx = await buildBundleContext(companyId, requestId, {
     allowCodeWithoutStories: options?.allowCodeWithoutStories,
     includeDesignShots: kinds.includes("design") || kinds.includes("demo"),
+    includeCodeProposal: kinds.includes("code"),
   });
 
   for (const kind of kinds) {
