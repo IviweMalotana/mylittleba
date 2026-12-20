@@ -1388,11 +1388,12 @@ async function buildBundleContext(companyId: string, requestId: string): Promise
   // accept entries that actually look like repository paths.
   const looksLikePath = (value: string) =>
     !/\s/.test(value) && (value.includes("/") || /\.[a-z0-9]{1,6}$/i.test(value));
+  let planFilePathCount = 0;
   for (const raw of planFiles) {
     if (typeof raw !== "string" || !raw.trim()) continue;
     const path = raw.trim().replace(/^\.\//, "").replace(/^\/+/, "");
     if (!looksLikePath(path) || path.length > 180) continue;
-    if (scoreText(path, fileKeywords) === 0 && pathSet.size > 0) continue;
+    planFilePathCount++;
     fileMap.set(path, {
       path,
       action: pathSet.has(path) ? "update" : "new",
@@ -1409,9 +1410,12 @@ async function buildBundleContext(companyId: string, requestId: string): Promise
     .filter((item) => item.score > 0)
     .sort((a, b) => b.score - a.score);
   const topPathScore = allMatchedPaths[0]?.score ?? 0;
-  const matchedPaths = allMatchedPaths
-    .filter((item) => item.score >= Math.max(1, Math.ceil(topPathScore * 0.6)))
-    .slice(0, 10);
+  const matchedPaths =
+    planFilePathCount > 0
+      ? []
+      : allMatchedPaths
+          .filter((item) => item.score >= Math.max(1, Math.ceil(topPathScore * 0.6)))
+          .slice(0, 10);
   for (const item of matchedPaths) {
     if (fileMap.has(item.path)) continue;
     fileMap.set(item.path, {
@@ -1427,9 +1431,10 @@ async function buildBundleContext(companyId: string, requestId: string): Promise
   const removalIntent = /\b(remove|removing|don'?t want|do not want|hide|no longer|get rid|disable)\b/i.test(
     scopeSource
   );
-  const copyReplacement =
-    extractCopyReplacement(request.description) || extractCopyReplacement(request.title);
   const colorReplacement = extractColorReplacement(`${request.title} ${request.description}`);
+  const copyReplacement = colorReplacement
+    ? null
+    : extractCopyReplacement(request.description) || extractCopyReplacement(request.title);
   if (repo) {
     const ref = baseSha || "HEAD";
     const token = await getCompanyGithubToken(companyId).catch(() => null);
