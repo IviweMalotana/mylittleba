@@ -1677,6 +1677,14 @@ async function buildBundleContext(
         "want",
         "dont",
         "don't",
+        "sign",
+        "signin",
+        "login",
+        "logout",
+        "auth",
+        "shown",
+        "show",
+        "quick",
       ]);
       const removalKeywords = scopeBase.filter((word) => !contentActionWords.has(word));
       if (copyReplacement) {
