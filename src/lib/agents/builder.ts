@@ -309,7 +309,12 @@ Return the files to read as JSON.`,
   }
 
   const json = await completeJson({
-    system: BUILD_SYSTEM,
+    system: `${BUILD_SYSTEM}
+
+Proposal mode: keep the reply compact so it fits comfortably in one response.
+- For existing files, keep unchanged code exactly as it was and limit edits to what the request needs.
+- For new files, write a focused minimal implementation (aim for 60-120 lines per file, no boilerplate comments).
+- Return at most 4 files.`,
     user: `${requestBlock}
 
 Repository file list:
