@@ -271,21 +271,22 @@ function buildReplacementHunks(
   const endLine = startLine + matchedLineCount - 1;
   const contextStart = Math.max(0, startLine - 1 - 2);
   const contextEnd = Math.min(lines.length - 1, endLine - 1 + 2);
-  const indent = (lines[startLine - 1] ?? "").match(/^\s*/)?.[0] ?? "";
+  const cleanNew = replacement.to.replace(/\s+/g, " ").trim();
+  const updatedContent =
+    content.slice(0, match.index) + cleanNew + content.slice(match.index + match[0].length);
+  const updatedLines = updatedContent.split(/\r?\n/);
+  const trailingContext = lines.length - 1 - contextEnd;
+  const updatedContextEnd = updatedLines.length - 1 - trailingContext;
   const before: CodeHunk["before"] = [];
   const after: CodeHunk["after"] = [];
   for (let i = contextStart; i <= contextEnd; i++) {
     const lineNumber = i + 1;
-    if (lineNumber >= startLine && lineNumber <= endLine) {
-      before.push({ line: lineNumber, text: lines[i], removed: true });
-      if (lineNumber === startLine) {
-        const cleanNew = replacement.to.replace(/\s+/g, " ").trim();
-        after.push({ line: lineNumber, text: `${indent}${cleanNew}`, added: true });
-      }
-    } else {
-      before.push({ line: lineNumber, text: lines[i], removed: false });
-      after.push({ line: lineNumber, text: lines[i] });
-    }
+    const removed = lineNumber >= startLine && lineNumber <= endLine;
+    before.push({ line: lineNumber, text: lines[i], removed });
+  }
+  for (let i = contextStart; i <= updatedContextEnd; i++) {
+    const added = i >= startLine - 1 && i < startLine - 1 + Math.max(1, cleanNew.split("\n").length);
+    after.push({ line: i + 1, text: updatedLines[i] ?? "", added });
   }
   return [{ start: contextStart + 1, score: 100, blockRemoved: false, before, after }];
 }
@@ -1429,7 +1430,7 @@ async function buildBundleContext(companyId: string, requestId: string): Promise
   const copyReplacement =
     extractCopyReplacement(request.description) || extractCopyReplacement(request.title);
   const colorReplacement = extractColorReplacement(`${request.title} ${request.description}`);
-  if (affectedFiles.length > 0 && repo) {
+  if (repo) {
     const ref = baseSha || "HEAD";
     const token = await getCompanyGithubToken(companyId).catch(() => null);
     if (token) {
@@ -1492,7 +1493,7 @@ async function buildBundleContext(companyId: string, requestId: string): Promise
           .filter((path) => /\.(tsx?|jsx?|html|vue|svelte)$/i.test(path))
           .filter((path) => !/(node_modules|\.next|dist|build)/i.test(path))
           .slice(0, 140);
-        const matches: Array<{ file: BundleContext["affectedFiles"][number]; score: number }> = [];
+        let matches: Array<{ file: BundleContext["affectedFiles"][number]; score: number }> = [];
         for (let i = 0; i < textPaths.length; i += 12) {
           const batch = textPaths.slice(i, i + 12);
           const contents = await Promise.all(
@@ -1526,6 +1527,12 @@ async function buildBundleContext(companyId: string, requestId: string): Promise
           }
         }
         matches.sort((a, b) => b.score - a.score);
+        if (/\b(nav|navigation|header|footer|menu)\b/i.test(scopeSource)) {
+          const navMatches = matches.filter((item) =>
+            /(header|footer|nav|menu)/i.test(item.file.path)
+          );
+          if (navMatches.length > 0) matches = navMatches;
+        }
         replacementMatches = matches.slice(0, 4).map((item) => item.file);
       } else if (colorReplacement) {
         const textPaths = baselinePaths
