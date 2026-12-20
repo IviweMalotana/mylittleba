@@ -957,8 +957,20 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
         : "No design-system token or component change is expected — the feature reuses the existing baseline tokens and components.",
       "",
     ];
+    const capturedScreens = ctx.proposedScreens.filter(
+      (screen) =>
+        Boolean(screen.route && ctx.designShots[screen.route]) ||
+        Boolean(screen.name && ctx.designShots[screen.name])
+    ).length;
+    const missingScreens = ctx.proposedScreens.length - capturedScreens;
+    const designSummary =
+      ctx.proposedScreens.length > 0 && capturedScreens === 0
+        ? "Could not generate — after preview unavailable"
+        : `${capturedScreens} screen${capturedScreens === 1 ? "" : "s"} · ${dsAffected ? "design system review" : "design system unchanged"}${
+            missingScreens > 0 ? ` · ${missingScreens} could not generate` : ""
+          }`;
     return {
-      summary: `${ctx.proposedScreens.length} screen${ctx.proposedScreens.length === 1 ? "" : "s"} · ${dsAffected ? "design system review" : "design system unchanged"}`,
+      summary: designSummary,
       content: lines.join("\n"),
       dataJson: JSON.stringify({
         baseSha: ctx.baseSha,
@@ -2462,7 +2474,8 @@ async function buildBundleContext(
       styleFix ||
       navAdd ||
       searchAdd ||
-      validationFix)
+      validationFix ||
+      proposed.some((screen) => screen.change === "new"))
   ) {
     const genericScreenTerms = new Set([
       "sign",
@@ -2513,7 +2526,15 @@ async function buildBundleContext(
         name: screen.name,
         route: screen.route,
         changes: screen.changes,
+        purpose: screen.purpose,
+        change: screen.change,
+        baselineId: screen.baselineId,
       })),
+      designSystem: {
+        primary: design.designSystem?.primary,
+        radius: design.designSystem?.radius,
+        brand: design.designSystem?.brandName,
+      },
       focusTerms: focusTerms.length > 0 ? focusTerms : scopeBase,
       removalIntent,
       replacement: copyReplacement

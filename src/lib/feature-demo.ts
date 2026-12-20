@@ -390,40 +390,12 @@ export function buildFeatureDemoHtml(input: FeatureDemoInput): string {
       wrap.appendChild(frame);
       return wrap;
     }
-    var baselineShot = "";
-    if (screen.baselineId && data.screens) {
-      var base = data.screens.find(function (s) { return s.kind === "baseline" && s.baselineId === screen.baselineId && s.screenshot; });
-      if (base) baselineShot = base.screenshot;
-    }
-    if (screen.change !== "new" && baselineShot) {
-      frame.appendChild(el("img", { class: "shot", src: baselineShot, alt: screen.name + " existing screen" }));
-      var retained = el("div", { class: "panel", style: "margin-top:12px" });
-      retained.appendChild(el("h3", { text: "Existing screen retained" }));
-      retained.appendChild(el("p", { class: "muted", style: "font-size:13px;line-height:1.5;margin:0",
-        text: "Only the requested change applies. A live after preview was not captured for this change." }));
-      frame.appendChild(retained);
-      wrap.appendChild(frame);
-      return wrap;
-    }
-    var body = el("div", { class: "proposed" });
-    body.appendChild(el("div", { class: "proposed-nav" }, [
-      el("strong", { text: data.brand })
-    ]));
-    var left = el("div");
-    left.appendChild(el("h2", { text: screen.name }));
-    left.appendChild(el("div", { class: "route", text: screen.route || "flow" }));
-    left.appendChild(el("p", { class: "muted", style: "font-size:13px;line-height:1.5", text: screen.purpose || "" }));
-    var mock = el("div", { class: "panel", style: "margin-top:16px" });
-    mock.appendChild(el("h3", { text: screen.change === "new" ? "New screen mock" : "After preview unavailable" }));
-    mock.appendChild(el("p", { class: "muted", style: "font-size:12px;line-height:1.5;margin:0 0 12px",
-      text: "Rendered with the baseline design system (primary " + data.primary + ", radius " + data.radius + ")." }));
-    mock.appendChild(el("div", { style: "height:12px;width:38%;background:" + data.primary + ";border-radius:" + data.radius + ";margin-bottom:12px" }));
-    mock.appendChild(el("div", { style: "height:10px;width:78%;background:#ececec;border-radius:4px;margin-bottom:8px" }));
-    mock.appendChild(el("div", { style: "height:10px;width:56%;background:#ececec;border-radius:4px;margin-bottom:14px" }));
-    mock.appendChild(el("div", { style: "height:120px;width:100%;border:1px solid #e2e2e2;border-radius:" + data.radius + ";background:#fafafa" }));
-    left.appendChild(mock);
-    body.appendChild(left);
-    frame.appendChild(body);
+    var missing = el("div", { class: "missing", style: "padding:36px 20px;text-align:center" }, [
+      el("strong", { text: "Could not generate" }),
+      el("p", { class: "muted", style: "font-size:12px;line-height:1.5;margin:8px 0 0",
+        text: "The proposed screen preview could not be generated for this change." })
+    ]);
+    frame.appendChild(missing);
     wrap.appendChild(frame);
     return wrap;
   }

@@ -747,7 +747,15 @@ export async function captureDesignStates(companyId: string): Promise<{
  */
 export async function captureProposedDesignScreens(args: {
   previewUrl: string;
-  screens: Array<{ name: string; route?: string; changes?: string[] }>;
+  screens: Array<{
+    name: string;
+    route?: string | null;
+    changes?: string[];
+    purpose?: string;
+    change?: string;
+    baselineId?: string;
+  }>;
+  designSystem?: { primary?: string; radius?: string; brand?: string };
   focusTerms: string[];
   removalIntent: boolean;
   replacement?: { from: string; to: string; type?: "text" | "color" } | null;
@@ -765,8 +773,9 @@ export async function captureProposedDesignScreens(args: {
   validationFix?: { message: string } | null;
 }): Promise<{ shots: Record<string, string>; beforeShots: Record<string, string> }> {
   const baseUrl = (args.previewUrl || "").trim().replace(/\/$/, "");
+  const hasNewScreen = args.screens.some((screen) => screen.change === "new");
   if (
-    !baseUrl ||
+    (!baseUrl && !hasNewScreen) ||
     args.screens.length === 0 ||
     (!args.removalIntent &&
       !args.replacement &&
@@ -774,7 +783,8 @@ export async function captureProposedDesignScreens(args: {
       !args.styleFix &&
       !args.navAdd &&
       !args.searchAdd &&
-      !args.validationFix)
+      !args.validationFix &&
+      !hasNewScreen)
   ) {
     return { shots: {}, beforeShots: {} };
   }
@@ -793,7 +803,8 @@ export async function captureProposedDesignScreens(args: {
     !args.styleFix &&
     !args.navAdd &&
     !args.searchAdd &&
-    !args.validationFix
+    !args.validationFix &&
+    !hasNewScreen
   ) {
     return { shots: {}, beforeShots: {} };
   }
@@ -813,7 +824,62 @@ export async function captureProposedDesignScreens(args: {
     const page = await context.newPage();
     for (const screen of args.screens.slice(0, 3)) {
       const route = (screen.route || "/").trim();
-      if (!route.startsWith("/")) continue;
+      if (screen.change === "new") {
+        const key = route || screen.name;
+        if (!route.startsWith("/")) continue;
+        try {
+          const esc = (value: string) =>
+            value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+          const primary = args.designSystem?.primary || "#111111";
+          const radius = args.designSystem?.radius || "12px";
+          const brand = args.designSystem?.brand || "App";
+          const name = esc(screen.name || route);
+          const purpose = esc(screen.purpose || `New screen for ${route}`);
+          const html = `<!doctype html><html><head><meta charset="utf-8"><style>
+            *{box-sizing:border-box}body{margin:0;font-family:'Plus Jakarta Sans',system-ui,sans-serif;background:#faf9f6;color:#111}
+            .top{display:flex;justify-content:space-between;align-items:center;padding:20px 44px;border-bottom:1px solid #e5e5e5;background:#fff}
+            .brand{font-weight:700;letter-spacing:.14em;text-transform:uppercase;font-size:13px}
+            nav{display:flex;gap:18px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#555}
+            main{max-width:1040px;margin:0 auto;padding:48px 44px}
+            .eyebrow{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#777;margin:0 0 10px}
+            h1{font-size:38px;margin:0 0 12px;font-weight:600}
+            .sub{color:#666;max-width:640px;line-height:1.6;margin:0 0 28px;font-size:15px}
+            .card{background:#fff;border:1px solid #e6e6e6;border-radius:${radius};padding:24px;margin-bottom:18px}
+            .row{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:16px}
+            .tile{border:1px solid #ededed;border-radius:${radius};padding:16px;background:#fff}
+            .line{height:10px;background:#ececec;border-radius:4px;margin:8px 0}
+            .accent{height:34px;width:130px;background:${primary};border-radius:${radius}}
+            .bar{height:12px;width:42%;background:${primary};border-radius:${radius}}
+          </style></head><body>
+          <div class="top"><span class="brand">${esc(brand)}</span><nav><span>Home</span><span>Explore</span><span>Account</span></nav></div>
+          <main>
+            <p class="eyebrow">New screen · ${esc(route)}</p>
+            <h1>${name}</h1>
+            <p class="sub">${purpose}</p>
+            <div class="card">
+              <div class="bar"></div>
+              <div class="row">
+                ${[1, 2, 3].map(() => `<div class="tile"><div class="line" style="width:46%"></div><div class="line" style="width:82%"></div><div class="line" style="width:64%"></div></div>`).join("")}
+              </div>
+            </div>
+            <div class="card">
+              <div class="line" style="width:30%"></div>
+              <div class="line" style="width:72%"></div>
+              <div class="accent" style="margin-top:16px"></div>
+            </div>
+          </main></body></html>`;
+          await page.setViewportSize({ width: 1280, height: 800 });
+          await page.setContent(html, { waitUntil: "load" });
+          await page.waitForTimeout(150);
+          const buffer = await page.screenshot({ type: "jpeg", quality: 55 });
+          shots[key] = `data:image/jpeg;base64,${buffer.toString("base64")}`;
+          if (screen.name) shots[screen.name] = shots[key];
+        } catch {
+          // Left empty so the UI reports "Could not generate".
+        }
+        continue;
+      }
+      if (!baseUrl || !route.startsWith("/")) continue;
       try {
         await page.goto(`${baseUrl}${route}`, { waitUntil: "networkidle", timeout: 25000 });
         await page.waitForTimeout(500);
