@@ -398,6 +398,7 @@ interface RepoSnapshot {
   paths: string[];
   readme: string;
   homepage?: string;
+  hasPages?: boolean;
   token?: string;
 }
 
@@ -443,6 +444,7 @@ async function readRepoSnapshot(companyId: string): Promise<{
     description?: string | null;
     language?: string | null;
     homepage?: string | null;
+    has_pages?: boolean;
   }>(token, `/repos/${repo}`);
   const branch = meta?.default_branch ?? "main";
   // Pin the whole sync to one commit: resolve the branch head first, then read
@@ -485,6 +487,7 @@ async function readRepoSnapshot(companyId: string): Promise<{
       paths,
       readme,
       homepage: meta?.homepage ?? "",
+      hasPages: Boolean(meta?.has_pages),
       token,
     },
   };
@@ -534,6 +537,10 @@ async function autoDiscoverPreviewUrl(snapshot: RepoSnapshot): Promise<string> {
     }
   };
   if (snapshot.homepage) add(snapshot.homepage);
+  const [owner, rawRepoName] = snapshot.repo.split("/");
+  if (snapshot.hasPages && owner && rawRepoName) {
+    add(`https://${owner.toLowerCase()}.github.io/${rawRepoName}/`);
+  }
   for (const match of snapshot.readme.matchAll(/https?:\/\/[^\s)\]>`'"<]+/g)) {
     add(match[0]);
   }
@@ -568,6 +575,34 @@ async function autoDiscoverPreviewUrl(snapshot: RepoSnapshot): Promise<string> {
           if (status.environment_url) add(status.environment_url);
           if (status.target_url) add(status.target_url);
         }
+      }
+    }
+  }
+  // If the repo metadata did not name the live URL, probe common hosts based
+  // on the repository name (Railway, Vercel, Render, Netlify). Only accept a
+  // guess that actually responds.
+  if (candidates.length === 0 && rawRepoName) {
+    const slug = rawRepoName.toLowerCase();
+    const guesses = [
+      `https://${slug}.up.railway.app`,
+      `https://${slug}-production.up.railway.app`,
+      `https://${slug}.vercel.app`,
+      `https://${slug}.onrender.com`,
+      `https://${slug}.netlify.app`,
+    ];
+    for (const guess of guesses) {
+      try {
+        const res = await fetch(guess, {
+          method: "GET",
+          redirect: "manual",
+          signal: AbortSignal.timeout(6000),
+        });
+        if (res.status !== 404 && res.status < 500) {
+          add(guess);
+          break;
+        }
+      } catch {
+        /* try next host */
       }
     }
   }
