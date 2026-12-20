@@ -1908,9 +1908,19 @@ async function buildBundleContext(
       } else if (removalIntent && removalKeywords.length > 0) {
         // Removal requests: search real source content for the text being
         // removed instead of trusting file-path keywords.
+        const mentionsAdminSurface = /\b(admin|settings?|dashboard|backend|api)\b/i.test(scopeSource);
         const textPaths = baselinePaths
           .filter((path) => /\.(tsx?|jsx?|html|vue|svelte)$/i.test(path))
           .filter((path) => !/(node_modules|\.next|dist|build)/i.test(path))
+          .filter(
+            (path) =>
+              mentionsAdminSurface ||
+              !(/(^|\/)\(admin\)\//i.test(path) ||
+                /(^|\/)admin\//i.test(path) ||
+                /(^|\/)settings\//i.test(path) ||
+                /\/actions\.ts$/i.test(path) ||
+                /(^|\/)api\//i.test(path))
+          )
           .slice(0, 140);
         let matches: Array<{ file: BundleContext["affectedFiles"][number]; score: number }> = [];
         for (let i = 0; i < textPaths.length; i += 12) {
@@ -2199,6 +2209,56 @@ async function buildBundleContext(
   if (removalNotFound || alreadyPresent) {
     proposed = [];
     affected.length = 0;
+  }
+  if (removalIntent && !removalNotFound && !alreadyPresent) {
+    const removalRoutes = Array.from(
+      new Set(
+        affectedFiles
+          .map((file) => {
+            const match = file.path.replace(/\\/g, "/").match(/^(?:src\/)?app\/(.+)\/page\.tsx?$/i);
+            if (!match) return "";
+            return `/${match[1]
+              .split("/")
+              .filter((part) => !/^\(.+\)$/.test(part))
+              .join("/")}`.replace(/\/+/g, "/");
+          })
+          .filter(Boolean)
+      )
+    );
+    if (removalRoutes.length > 0) {
+      const chosenRoute = removalRoutes.includes("/") ? "/" : removalRoutes[0];
+      const state = design.states.find(
+        (item) =>
+          item.route === chosenRoute && (item.kind === "auth" || item.kind === "page")
+      );
+      if (state) {
+        proposed = [
+          {
+            name: state.name,
+            route: state.route,
+            change: "changed",
+            purpose: `Remove the requested element from this screen: ${request.title}`,
+            changes: acceptanceCriteria.slice(0, 4),
+            states: [state.state],
+            baselineId: state.id,
+          },
+        ];
+        if (!affected.some((item) => item.id && item.id === state.id)) affected.push(state);
+      } else if (chosenRoute !== "/feature") {
+        const segment = chosenRoute.split("/").filter(Boolean).pop() || "Page";
+        proposed = [
+          {
+            name: segment.replace(/[-_]+/g, " ").replace(/\b\w/g, (char) => char.toUpperCase()),
+            route: chosenRoute,
+            change: "changed",
+            purpose: `Remove the requested element from this screen: ${request.title}`,
+            changes: acceptanceCriteria.slice(0, 4),
+            states: ["Default"],
+            baselineId: "",
+          },
+        ];
+      }
+    }
   }
 
   let routeSourceFiles = Array.from(
