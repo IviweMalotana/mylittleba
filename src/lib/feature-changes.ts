@@ -637,6 +637,7 @@ interface BundleContext {
   planSummary: string;
   methodologyNotes: string[];
   designShots: Record<string, string>;
+  designBeforeShots: Record<string, string>;
   notFound: boolean;
   alreadyPresent: boolean;
   alreadyPresentReason: string;
@@ -974,6 +975,7 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
         affectedStateIds: ctx.affectedStates.map((state) => state.id ?? "").filter(Boolean),
         proposedScreens: ctx.proposedScreens,
         proposedShots: ctx.designShots,
+        proposedBeforeShots: ctx.designBeforeShots,
         designSystem: {
           affected: dsAffected,
           components: dsAffected ? components : [],
@@ -2448,6 +2450,7 @@ async function buildBundleContext(
   }
 
   let designShots: Record<string, string> = {};
+  let designBeforeShots: Record<string, string> = {};
   if (
     options?.includeDesignShots !== false &&
     design.previewUrl &&
@@ -2504,7 +2507,7 @@ async function buildBundleContext(
     const focusTerms = extractKeywords(scopeSource).filter(
       (term) => !genericScreenTerms.has(term)
     );
-    designShots = await captureProposedDesignScreens({
+    const capturedDesign = await captureProposedDesignScreens({
       previewUrl: design.previewUrl,
       screens: proposed.map((screen) => ({
         name: screen.name,
@@ -2524,7 +2527,9 @@ async function buildBundleContext(
       searchAdd: searchAdd || undefined,
       navScope: /\b(nav|navigation|header|footer|menu)\b/i.test(scopeSource),
       validationFix: validationFix || undefined,
-    }).catch(() => ({}));
+    }).catch(() => ({ shots: {}, beforeShots: {} }));
+    designShots = capturedDesign.shots ?? {};
+    designBeforeShots = capturedDesign.beforeShots ?? {};
     if (
       (copyReplacement ||
         colorReplacement ||
@@ -2616,6 +2621,7 @@ async function buildBundleContext(
     planSummary: request.plan?.summary ?? "",
     methodologyNotes: baselineDesignNotes,
     designShots,
+    designBeforeShots,
     notFound: removalNotFound,
     alreadyPresent,
     alreadyPresentReason,

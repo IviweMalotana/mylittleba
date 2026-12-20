@@ -385,6 +385,10 @@ export default async function RequestChangePage(props: {
   const proposedShots = (data.proposedShots && typeof data.proposedShots === "object"
     ? data.proposedShots
     : {}) as Record<string, string>;
+  const proposedBeforeShots = (data.proposedBeforeShots &&
+  typeof data.proposedBeforeShots === "object"
+    ? data.proposedBeforeShots
+    : {}) as Record<string, string>;
 
   const umlPairs = Array.isArray(data.pairs)
     ? (data.pairs as Array<{
@@ -816,6 +820,11 @@ export default async function RequestChangePage(props: {
                           (screen.route && proposedShots[screen.route]) ||
                           (screen.name && proposedShots[screen.name]) ||
                           "";
+                        const beforeShot =
+                          (screen.route && proposedBeforeShots[screen.route]) ||
+                          (screen.name && proposedBeforeShots[screen.name]) ||
+                          shot?.screenshot ||
+                          "";
                         const isNewScreen = screen.change === "new" || !before;
                         const isWishlistScreen = /wishlist|saved\s+(items?|offers?)/i.test(
                           `${screen.name} ${screen.route} ${screenChanges.join(" ")}`
@@ -833,10 +842,10 @@ export default async function RequestChangePage(props: {
                           <div key={`${screen.name ?? index}`} className="ws-beforeafter-row">
                             <div className="ws-ba-side">
                               <span className="ws-ba-label">Before - baseline screen</span>
-                              {shot?.screenshot ? (
+                              {beforeShot ? (
                                 // eslint-disable-next-line @next/next/no-img-element
                                 <img
-                                  src={shot.screenshot}
+                                  src={beforeShot}
                                   alt={`${before?.name ?? "Baseline screen"} baseline`}
                                   className="ws-ba-shot"
                                 />

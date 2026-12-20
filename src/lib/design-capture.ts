@@ -763,7 +763,7 @@ export async function captureProposedDesignScreens(args: {
   searchAdd?: { placeholder: string; pageTerm?: string } | null;
   navScope?: boolean;
   validationFix?: { message: string } | null;
-}): Promise<Record<string, string>> {
+}): Promise<{ shots: Record<string, string>; beforeShots: Record<string, string> }> {
   const baseUrl = (args.previewUrl || "").trim().replace(/\/$/, "");
   if (
     !baseUrl ||
@@ -776,7 +776,7 @@ export async function captureProposedDesignScreens(args: {
       !args.searchAdd &&
       !args.validationFix)
   ) {
-    return {};
+    return { shots: {}, beforeShots: {} };
   }
   const terms = Array.from(
     new Set(
@@ -785,7 +785,7 @@ export async function captureProposedDesignScreens(args: {
         .filter((term) => term.length >= 3)
     )
   );
-  if (args.removalIntent && terms.length === 0) return {};
+  if (args.removalIntent && terms.length === 0) return { shots: {}, beforeShots: {} };
   if (
     !args.removalIntent &&
     !args.replacement &&
@@ -795,7 +795,7 @@ export async function captureProposedDesignScreens(args: {
     !args.searchAdd &&
     !args.validationFix
   ) {
-    return {};
+    return { shots: {}, beforeShots: {} };
   }
 
   const { chromium } = await import("playwright-core");
@@ -804,6 +804,7 @@ export async function captureProposedDesignScreens(args: {
     executablePath: chromiumExecutablePath(),
   });
   const shots: Record<string, string> = {};
+  const beforeShots: Record<string, string> = {};
   try {
     const context = await browser.newContext({
       viewport: { width: 1280, height: 800 },
@@ -817,7 +818,28 @@ export async function captureProposedDesignScreens(args: {
         await page.goto(`${baseUrl}${route}`, { waitUntil: "networkidle", timeout: 25000 });
         await page.waitForTimeout(500);
         let removed = 0;
+        let removalBefore: Buffer | null = null;
         if (args.removalIntent) {
+        await page.evaluate(`(() => {
+          const keywords = ${JSON.stringify(terms)};
+          const navScope = ${JSON.stringify(Boolean(args.navScope))};
+          const norm = (el) => ((el.innerText || el.textContent || "").replace(/\\s+/g, " ").trim().toLowerCase());
+          const matches = (el) => {
+            const text = norm(el);
+            if (!text || text.length > 260) return false;
+            return keywords.some((keyword) => text.includes(keyword));
+          };
+          const all = Array.from(document.querySelectorAll("button, a, form, p, label, div, span, li, h1, h2, h3"));
+          const candidates = all.filter((el) => matches(el) && !Array.from(el.querySelectorAll("*")).some((child) => matches(child)));
+          for (const el of candidates) {
+            if (!navScope && el.closest("header, nav, footer")) continue;
+            el.scrollIntoView({ block: "center" });
+            return 1;
+          }
+          return 0;
+        })()`);
+        await page.waitForTimeout(200);
+        removalBefore = await page.screenshot({ type: "jpeg", quality: 55 });
         removed = Number(await page.evaluate(`(() => {
           const keywords = ${JSON.stringify(terms)};
           const navScope = ${JSON.stringify(Boolean(args.navScope))};
@@ -1082,6 +1104,10 @@ export async function captureProposedDesignScreens(args: {
           const key = route || screen.name;
           shots[key] = `data:image/jpeg;base64,${buffer.toString("base64")}`;
           if (screen.name) shots[screen.name] = shots[key];
+          if (removalBefore) {
+            beforeShots[key] = `data:image/jpeg;base64,${removalBefore.toString("base64")}`;
+            if (screen.name) beforeShots[screen.name] = beforeShots[key];
+          }
         }
       } catch {
         // A failed capture falls back to the schematic mock in the UI.
@@ -1091,5 +1117,5 @@ export async function captureProposedDesignScreens(args: {
   } finally {
     await browser.close().catch(() => null);
   }
-  return shots;
+  return { shots, beforeShots };
 }
