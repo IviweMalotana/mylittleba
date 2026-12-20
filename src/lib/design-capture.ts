@@ -890,10 +890,12 @@ export async function captureProposedDesignScreens(args: {
           const keywords = ${JSON.stringify(terms)};
           const navScope = ${JSON.stringify(Boolean(args.navScope))};
           const norm = (el) => ((el.innerText || el.textContent || "").replace(/\\s+/g, " ").trim().toLowerCase());
+          const requiredMatches = keywords.length >= 2 ? Math.max(2, Math.ceil(keywords.length * 0.6)) : 1;
           const matches = (el) => {
             const text = norm(el);
             if (!text || text.length > 260) return false;
-            return keywords.some((keyword) => text.includes(keyword));
+            const hits = keywords.filter((keyword) => text.includes(keyword)).length;
+            return hits >= Math.min(requiredMatches, keywords.length);
           };
           const all = Array.from(document.querySelectorAll("button, a, form, p, label, div, span, li, h1, h2, h3"));
           const candidates = all.filter((el) => matches(el) && !Array.from(el.querySelectorAll("*")).some((child) => matches(child)));
@@ -910,10 +912,12 @@ export async function captureProposedDesignScreens(args: {
           const keywords = ${JSON.stringify(terms)};
           const navScope = ${JSON.stringify(Boolean(args.navScope))};
           const norm = (el) => ((el.innerText || el.textContent || "").replace(/\\s+/g, " ").trim().toLowerCase());
+          const requiredMatches = keywords.length >= 2 ? Math.max(2, Math.ceil(keywords.length * 0.6)) : 1;
           const matches = (el) => {
             const text = norm(el);
             if (!text || text.length > 260) return false;
-            return keywords.some((keyword) => text.includes(keyword));
+            const hits = keywords.filter((keyword) => text.includes(keyword)).length;
+            return hits >= Math.min(requiredMatches, keywords.length);
           };
           const all = Array.from(document.querySelectorAll("button, a, form, p, label, div, span, li, h1, h2, h3"));
           const candidates = all.filter((el) => matches(el) && !Array.from(el.querySelectorAll("*")).some((child) => matches(child)));

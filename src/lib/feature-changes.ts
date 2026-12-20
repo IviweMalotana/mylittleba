@@ -1720,6 +1720,7 @@ async function buildBundleContext(
     "screens", "button", "buttons", "link", "links", "option", "options",
     "navigation", "header", "footer", "menu", "show", "shown", "quick", "sign",
     "signin", "login", "logout", "auth", "screenshot", "screenshots", "find",
+    "item", "items",
     "you", "your", "we", "our", "us", "a", "an", "to", "of", "in", "on", "is",
     "are", "be", "as", "by", "it", "its", "at", "if", "or", "can", "will",
     "could", "would", "should", "about", "into", "onto", "what", "we're", "were",
@@ -1998,7 +1999,11 @@ async function buildBundleContext(
               const matchedKeywords = removalKeywords.filter((keyword) =>
                 lower.includes(keyword)
               ).length;
-              if (matchedKeywords < 2) continue;
+              const requiredMatches = Math.max(
+                2,
+                Math.ceil(removalKeywords.length * 0.6)
+              );
+              if (matchedKeywords < requiredMatches) continue;
             }
             const hunks = buildCodeHunks({
               content: item.content,

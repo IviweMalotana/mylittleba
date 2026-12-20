@@ -656,135 +656,6 @@ export default async function RequestChangePage(props: {
 
           {kind === "design" && (
             <>
-              {selectedDemo && (
-                <section className="panel" id="feature-demo">
-                  <div className="panel-head">
-                    <div>
-                      <h2>Feature demo · v{selectedDemo.version}</h2>
-                      <p className="small muted" style={{ margin: "4px 0 0" }}>
-                        {latestBaseline
-                          ? `Built from Baseline demo v${latestBaseline.version}.`
-                          : "Built from the synced baseline snapshot."}{" "}
-                        {selectedDemo.summary}
-                      </p>
-                    </div>
-                    <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-                      {latestBaseline && (
-                        <a
-                          className="btn secondary small"
-                          href={`/api/baseline-demos?v=${latestBaseline.version}`}
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          Baseline demo v{latestBaseline.version} ↗
-                        </a>
-                      )}
-                      <a
-                        className="btn small"
-                        href={`/api/feature-demos/${request.id}?v=${selectedDemo.version}`}
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        Open feature demo v{selectedDemo.version} ↗
-                      </a>
-                    </div>
-                  </div>
-                  <div className="panel-body stack">
-                    <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
-                      {demoVersions.slice(0, 12).map((demo) => (
-                        <Link
-                          key={demo.version}
-                          href={`/requests/${request.id}/changes/design?demoVersion=${demo.version}`}
-                          className={`btn small ${demo.version === selectedDemo.version ? "" : "secondary"}`}
-                          title={demo.summary || `Feature demo v${demo.version}`}
-                        >
-                          v{demo.version}
-                        </Link>
-                      ))}
-                      {demoVersions.length > 12 && (
-                        <span className="small muted">
-                          latest 12 of {demoVersions.length} versions
-                        </span>
-                      )}
-                    </div>
-                    <div id="demo-build" className="stack" style={{ gap: 8 }}>
-                      <div className="row" style={{ gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-                        <form action={startDemoBuild}>
-                          <input type="hidden" name="requestId" value={request.id} />
-                          <button className="btn secondary small" type="submit" disabled={demoBuildBusy}>
-                            {demoBuildBusy
-                              ? "Building branch + PR..."
-                              : demoBuild
-                                ? "Rebuild branch + PR"
-                                : "Push demo branch + open PR"}
-                          </button>
-                        </form>
-                        {demoBuildBusy && (
-                          <span className="small muted">
-                            Writing the change to a separate branch and opening a pull request…
-                          </span>
-                        )}
-                        {demoBuild && (demoBuild.branch || demoBuild.prUrl) && (
-                          <span className="small muted">
-                            {demoBuild.branch ? (
-                              <>
-                                Branch <span className="mono">{demoBuild.branch}</span>
-                              </>
-                            ) : null}
-                            {demoBuild.prNumber && demoBuild.prUrl ? (
-                              <>
-                                {" "}·{" "}
-                                <a href={demoBuild.prUrl} target="_blank" rel="noreferrer">
-                                  PR #{demoBuild.prNumber} ↗
-                                </a>
-                              </>
-                            ) : demoBuild.prUrl ? (
-                              <>
-                                {" "}·{" "}
-                                <a href={demoBuild.prUrl} target="_blank" rel="noreferrer">
-                                  Review branch ↗
-                                </a>
-                              </>
-                            ) : null}
-                            {demoBuild.previewUrl ? (
-                              <>
-                                {" "}·{" "}
-                                <a href={demoBuild.previewUrl} target="_blank" rel="noreferrer">
-                                  Preview ↗
-                                </a>
-                              </>
-                            ) : null}
-                          </span>
-                        )}
-                      </div>
-                      {demoBuild?.status === "pushed" && demoBuild.summary && (
-                        <p className="small muted" style={{ margin: 0 }}>
-                          {demoBuild.summary}
-                        </p>
-                      )}
-                      {demoBuild?.status === "error" && (
-                        <p className="small error-text" style={{ margin: 0 }}>
-                          {demoBuild.error || demoBuild.summary}
-                        </p>
-                      )}
-                    </div>
-                    <iframe
-                      key={selectedDemo.version}
-                      title={`Feature demo v${selectedDemo.version}: ${request.title}`}
-                      src={`/api/feature-demos/${request.id}?v=${selectedDemo.version}&embed=1`}
-                      sandbox="allow-scripts"
-                      referrerPolicy="no-referrer"
-                      style={{
-                        width: "100%",
-                        height: 620,
-                        border: "1px solid #e6e6e6",
-                        borderRadius: 8,
-                        background: "#fff",
-                      }}
-                    />
-                  </div>
-                </section>
-              )}
               <section className="panel">
                 <div className="panel-head">
                   <h2>Before vs proposed design</h2>
@@ -852,18 +723,7 @@ export default async function RequestChangePage(props: {
                                   className="ws-ba-shot"
                                 />
                               ) : (
-                                <div className="ws-ba-shot ws-mock-missing">No baseline screenshot stored</div>
-                              )}
-                              <div className="small" style={{ fontWeight: 550 }}>
-                                {before?.name ?? "No matching baseline screen"}
-                              </div>
-                              {before?.route && (
-                                <div className="small muted mono">{before.route}</div>
-                              )}
-                              {before?.state && (
-                                <p className="small muted" style={{ margin: "2px 0 0" }}>
-                                  State: {before.state}
-                                </p>
+                                <div className="ws-ba-shot ws-mock-missing">Could not generate</div>
                               )}
                             </div>
                             <div className="ws-ba-arrow" aria-hidden>{"\u2192"}</div>
@@ -901,30 +761,30 @@ export default async function RequestChangePage(props: {
                 </div>
               </section>
 
-              <section className="panel">
-                <div className="panel-head">
-                  <h2>Design system impact</h2>
-                </div>
-                <div className="panel-body stack">
-                  <p className="small" style={{ margin: 0 }}>
-                    {designSystem.affected
-                      ? "Design-system review is required for this change."
-                      : "No design-system token or component change is expected - the feature reuses the baseline tokens and components."}
-                  </p>
-                  {Array.isArray(designSystem.components) && designSystem.components.length > 0 && (
+              {designSystem.affected && (
+                <section className="panel">
+                  <div className="panel-head">
+                    <h2>Design system impact</h2>
+                  </div>
+                  <div className="panel-body stack">
                     <p className="small" style={{ margin: 0 }}>
-                      <strong>Components:</strong> {designSystem.components.join(", ")}
+                      Design-system review is required for this change.
                     </p>
-                  )}
-                  {Array.isArray(designSystem.tokens) && designSystem.tokens.length > 0 && (
-                    <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>
-                      {designSystem.tokens.map((token, i) => (
-                        <li key={i}>{token}</li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              </section>
+                    {Array.isArray(designSystem.components) && designSystem.components.length > 0 && (
+                      <p className="small" style={{ margin: 0 }}>
+                        <strong>Components:</strong> {designSystem.components.join(", ")}
+                      </p>
+                    )}
+                    {Array.isArray(designSystem.tokens) && designSystem.tokens.length > 0 && (
+                      <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>
+                        {designSystem.tokens.map((token, i) => (
+                          <li key={i}>{token}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </section>
+              )}
             </>
           )}
 
