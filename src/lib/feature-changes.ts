@@ -1786,10 +1786,13 @@ async function buildBundleContext(companyId: string, requestId: string): Promise
   let proposed = proposedResult.proposed;
   const affected = proposedResult.affected;
 
-  if (!copyReplacement && !removalIntent && !colorReplacement && planFiles.length > 0) {
+  const routeSourceFiles = Array.from(
+    new Set([...affectedFiles.map((file) => file.path), ...planFiles])
+  );
+  if (!copyReplacement && !removalIntent && !colorReplacement && routeSourceFiles.length > 0) {
     const planRoutes = Array.from(
       new Set(
-        planFiles
+        routeSourceFiles
           .map((file) => {
             const clean = file.replace(/\\/g, "/");
             const match = clean.match(/^(?:src\/)?app\/(.+)\/page\.tsx?$/i);
@@ -1868,6 +1871,11 @@ async function buildBundleContext(companyId: string, requestId: string): Promise
         .filter((state, index, arr) => arr.findIndex((item) => item.route === state.route) === index)
         .slice(0, 2);
       if (primaryStates.length > 0) {
+        for (const state of primaryStates) {
+          if (!affected.some((item) => item.id && item.id === state.id)) {
+            affected.push(state);
+          }
+        }
         proposed = primaryStates.map((state) => ({
           name: state.name,
           route: state.route,

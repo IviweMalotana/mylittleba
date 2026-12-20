@@ -346,10 +346,19 @@ Return the files to read as JSON.`,
     if (file) context.push({ path, contents: file.contents });
   }
 
+  const pathLike = (value: string) =>
+    !/\s/.test(value) && (value.includes("/") || /\.[a-z0-9]{1,6}$/i.test(value));
+  const plannedFilesClean = input.planFiles
+    .map((path) => String(path).trim().replace(/^\.\//, "").replace(/^\/+/, ""))
+    .filter((path) => path && pathLike(path));
   const allPlannedNew =
-    input.planFiles.length > 0 && input.planFiles.every((path) => !sourceFiles.includes(path));
+    plannedFilesClean.length > 0 && plannedFilesClean.every((path) => !sourceFiles.includes(path));
+  const allNewRequest =
+    /\b(add|new|create)\b/i.test(`${input.title} ${input.description}`) &&
+    /\b(page|screen|feature|module|section)\b/i.test(`${input.title} ${input.description}`);
+  const useNewFilePrompt = allPlannedNew || (plannedFilesClean.length === 0 && allNewRequest);
   let conventionBlock = "";
-  if (allPlannedNew) {
+  if (useNewFilePrompt) {
     const samples = [
       sourceFiles.find((path) => /^src\/app\/api\/.+\/route\.tsx?$/.test(path) && path !== "src/app/api/requirements/route.ts"),
       sourceFiles.find((path) => /^src\/lib\/(db|orders|offers|auth)\.ts$/.test(path)),
@@ -365,14 +374,21 @@ Return the files to read as JSON.`,
     if (parts.length > 0) {
       conventionBlock = `\n\nFollow these real repository conventions closely (database helpers, auth/session, imports, styling):\n${parts.join("\n\n")}`;
     }
+    if (!allPlannedNew) {
+      const routeExamples = sourceFiles
+        .filter((path) => /^src\/app\/[^/]+\/.+\/page\.tsx$/.test(path) || /^src\/app\/api\/.+\/route\.ts$/.test(path))
+        .slice(0, 8);
+      if (routeExamples.length > 0) {
+        conventionBlock += `\n\nExample existing route paths to match structure:\n${routeExamples.join("\n")}`;
+      }
+    }
   }
-  const json = allPlannedNew
+  const json = useNewFilePrompt
     ? await completeJson({
-        system: `You are a senior engineer adding focused new files to an existing Next.js App Router + TypeScript app. Reply with one JSON object only: { "summary": string, "files": [{ "path": string, "contents": string }] }. Use the exact planned paths. Keep each new file concise and minimal (roughly 30-90 lines, no comments or boilerplate). Use the existing repository conventions from the samples rather than inventing new libraries or storage.`,
+        system: `You are a senior engineer adding focused new files to an existing Next.js App Router + TypeScript app. Reply with one JSON object only: { "summary": string, "files": [{ "path": string, "contents": string }] }. ${allPlannedNew ? "Use the exact planned paths." : "Choose the new file path(s) yourself following the repository's App Router structure (page.tsx + api route where relevant)."} Keep each new file concise and minimal (roughly 30-90 lines, no comments or boilerplate). Use the existing repository conventions from the samples rather than inventing new libraries or storage.`,
         user: `${requestBlock}
 
-Create these new files:
-${input.planFiles.join("\n")}${conventionBlock}
+${allPlannedNew ? `Create these new files:\n${plannedFilesClean.join("\n")}` : "Create the new page and supporting API file(s)."}${conventionBlock}
 
 Return the JSON now.`,
         maxTokens: 6000,
