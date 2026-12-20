@@ -1933,6 +1933,13 @@ async function buildBundleContext(
           );
           for (const item of contents) {
             if (!item.content) continue;
+            if (removalKeywords.length >= 2) {
+              const lower = item.content.toLowerCase();
+              const matchedKeywords = removalKeywords.filter((keyword) =>
+                lower.includes(keyword)
+              ).length;
+              if (matchedKeywords < 2) continue;
+            }
             const hunks = buildCodeHunks({
               content: item.content,
               fileKeywords: removalKeywords,
