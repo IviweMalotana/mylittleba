@@ -1704,6 +1704,34 @@ async function buildBundleContext(
   const removalIntent = /\b(remove|removed|removing|removal|delete|deleting|don'?t want|do not want|hide|no longer|get rid|disable|not shown|isn'?t shown|should not show|shouldn'?t show)\b/i.test(
     scopeSource
   );
+  const removalPhrase =
+    [request.description, request.title]
+      .map((text) => {
+        const match = text.match(
+          /\b(?:remove|removed|removing|delete|deleted|deleting|hide|disable|get rid of|take out|take off)\b[\s,:;-]*(?:this|that|the|my)?[\s,:;-]*([\s\S]+)$/i
+        );
+        return match?.[1]?.trim() ?? "";
+      })
+      .find((value) => value.length >= 3) ?? "";
+  const removalStopWords = new Set([
+    "remove", "removed", "removing", "removal", "delete", "deleted", "deleting",
+    "hide", "disable", "want", "dont", "don't", "from", "this", "that", "these",
+    "those", "the", "and", "for", "with", "site", "page", "pages", "screen",
+    "screens", "button", "buttons", "link", "links", "option", "options",
+    "navigation", "header", "footer", "menu", "show", "shown", "quick", "sign",
+    "signin", "login", "logout", "auth", "screenshot", "screenshots", "find",
+    "you", "your", "we", "our", "us", "a", "an", "to", "of", "in", "on", "is",
+    "are", "be", "as", "by", "it", "its", "at", "if", "or", "can", "will",
+    "could", "would", "should", "about", "into", "onto", "what", "we're", "were",
+    "have", "has", "had", "one", "next", "something", "someone", "love", "send",
+  ]);
+  const removalTargetTerms = Array.from(
+    new Set(
+      (removalPhrase.toLowerCase().match(/[a-z0-9']+/g) ?? []).filter(
+        (word) => word.length >= 3 && !removalStopWords.has(word)
+      )
+    )
+  );
   const colorReplacement = extractColorReplacement(`${request.title} ${request.description}`);
   const copyReplacement = colorReplacement
     ? null
@@ -1901,7 +1929,10 @@ async function buildBundleContext(
         "show",
         "quick",
       ]);
-      const removalKeywords = scopeBase.filter((word) => !contentActionWords.has(word));
+      const removalKeywords =
+        removalTargetTerms.length > 0
+          ? removalTargetTerms.filter((word) => !contentActionWords.has(word))
+          : scopeBase.filter((word) => !contentActionWords.has(word));
       if (copyReplacement) {
         // Copy changes: search real source content for the old text instead of
         // guessing from file paths.
@@ -2532,9 +2563,10 @@ async function buildBundleContext(
       "email",
       "forgot",
     ]);
-    const focusTerms = extractKeywords(scopeSource).filter(
-      (term) => !genericScreenTerms.has(term)
-    );
+    const focusTerms =
+      removalIntent && removalTargetTerms.length > 0
+        ? removalTargetTerms
+        : extractKeywords(scopeSource).filter((term) => !genericScreenTerms.has(term));
     const capturedDesign = await captureProposedDesignScreens({
       previewUrl: design.previewUrl,
       screens: proposed.map((screen) => ({

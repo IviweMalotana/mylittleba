@@ -926,7 +926,17 @@ export async function captureProposedDesignScreens(args: {
             let target = null;
             if (el.matches("button, a")) target = form || el;
             else if (form && keywords.some((k) => text.includes(k))) target = form;
-            else target = el;
+            else if (["STRONG", "EM", "SPAN", "B", "SMALL", "LABEL"].includes(el.tagName)) {
+              const block = el.closest("div, p, li");
+              const blockText = block ? norm(block) : "";
+              target =
+                block &&
+                block !== document.body &&
+                blockText.length <= 320 &&
+                keywords.some((k) => blockText.includes(k))
+                  ? block
+                  : el;
+            } else target = el;
             if (target && target !== document.body && target !== document.documentElement) {
               const parentLi = target.closest("li");
               target.remove();
