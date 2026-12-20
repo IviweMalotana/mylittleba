@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { requireUser } from "@/lib/guards";
 import { db } from "@/lib/db";
 import { AutoRefresh } from "@/components/AutoRefresh";
@@ -6,6 +5,8 @@ import { NewRequestChat } from "@/components/NewRequestChat";
 import { WorkspaceSidebar } from "@/components/WorkspaceSidebar";
 import { features } from "@/lib/env";
 import { ensureReposBackfilled, listCompanyRepos } from "@/lib/repos";
+import { listUserRepos } from "@/lib/github";
+import { getCompanyGithubToken } from "@/lib/github-token";
 import {
   SYNC_ACTIVITY,
   listWorkspaceOutputs,
@@ -47,24 +48,60 @@ export default async function Workspace(
     company?.githubDefaultRepo && names.includes(company.githubDefaultRepo)
       ? company.githubDefaultRepo
       : names[0] ?? null;
-  const needsRepo = !company?.githubConnected || !company?.githubDefaultRepo;
-  const syncRequired = !needsRepo;
-  const locked = syncRequired && !syncComplete(outputs);
+
+  const githubConnected = Boolean(company?.githubConnected);
+  const repoChosen = Boolean(company?.githubDefaultRepo);
+  const synced = syncComplete(outputs);
   const syncRunning = outputs.some((output) => output.isRunning);
   const activeStep = outputs.find((output) => output.status === "running") ?? null;
+  const failedStep = [...outputs].reverse().find((output) => output.status === "error") ?? null;
   const syncPercent = overallProgress(outputs);
+  const anyDone = outputs.some((output) => output.isDone || output.everDone);
+  const manage = user.role === "OWNER" || user.role === "ADMIN";
   const initialMessage = [searchParams?.title, searchParams?.description ?? searchParams?.bug]
     .filter(Boolean)
     .join("\n\n");
 
+  let repoOptions: string[] = [];
+  if (githubConnected && !repoChosen) {
+    try {
+      const token = await getCompanyGithubToken(user.companyId);
+      if (token) {
+        const remote = await listUserRepos(token);
+        repoOptions = remote.map((repo) => repo.fullName).sort((a, b) => a.localeCompare(b));
+      }
+    } catch {
+      repoOptions = [];
+    }
+    if (repoOptions.length === 0) repoOptions = [...names].sort((a, b) => a.localeCompare(b));
+  }
+
+  const stage = !githubConnected ? "connect" : !repoChosen ? "repo" : !synced ? "sync" : "ready";
+  const eyebrow =
+    stage === "ready"
+      ? "Add feature"
+      : stage === "sync"
+        ? "Workspace setup"
+        : stage === "repo"
+          ? "Workspace setup"
+          : "Workspace setup";
+  const heading =
+    stage === "connect"
+      ? "Connect GitHub"
+      : stage === "repo"
+        ? "Select a repository"
+        : stage === "sync"
+          ? "Sync workspace"
+          : "What are we changing?";
+
   return (
     <div className="ws-chat">
-      {locked && syncRunning && <AutoRefresh />}
+      {stage === "sync" && syncRunning && <AutoRefresh intervalMs={2500} />}
       <WorkspaceSidebar />
       <main className="ws-chat-main">
         <div className="ws-chat-head">
-          <p className="eyebrow" style={{ margin: 0 }}>Add feature</p>
-          <h1>What are we changing?</h1>
+          <p className="eyebrow" style={{ margin: 0 }}>{eyebrow}</p>
+          <h1>{heading}</h1>
         </div>
 
         {searchParams?.sync && (
@@ -75,66 +112,114 @@ export default async function Workspace(
           </p>
         )}
 
-        {needsRepo ? (
+        {stage === "connect" && (
           <div className="notice ws-chat-lock">
-            <strong>Connect a repository first.</strong> Choose a GitHub repository in
-            Settings before new features can be generated.
-            <div style={{ marginTop: 12 }}>
-              <Link href="/settings#github" className="btn small">
-                Connect repository
-              </Link>
-            </div>
-          </div>
-        ) : locked ? (
-          syncRunning ? (
-            <div className="notice ws-chat-lock">
-              <strong>
-                Sync is running —{" "}
-                {activeStep ? SYNC_ACTIVITY[activeStep.kind] : "Starting..."}
-              </strong>
-              <p className="small" style={{ margin: "8px 0 10px" }}>
-                New features unlock automatically when the baseline finishes. This
-                page refreshes as each step completes.
-              </p>
-              <div
-                role="progressbar"
-                aria-valuenow={syncPercent}
-                aria-valuemin={0}
-                aria-valuemax={100}
-                style={{ height: 5, width: "100%", background: "#ececec", overflow: "hidden" }}
-              >
-                <div
-                  style={{
-                    height: "100%",
-                    width: `${syncPercent}%`,
-                    background: "#555",
-                    transition: "width .4s ease",
-                  }}
-                />
-              </div>
-              <div className="row" style={{ gap: 10, marginTop: 12, alignItems: "center" }}>
-                <span className="small muted">{syncPercent}% complete</span>
-                <div className="spacer" />
-                <Link href="/settings#sync" className="btn secondary small">
-                  View full progress
-                </Link>
-              </div>
-            </div>
-          ) : (
-            <div className="notice ws-chat-lock">
-              <strong>Complete Sync first.</strong> The workspace needs its baseline
-              code, design, UMLs, stories, tests, release notes and bugs from your
-              repository before new features can be filed.
+            <strong>Connect GitHub first.</strong>
+            {manage && features.github ? (
               <div style={{ marginTop: 12 }}>
-                <Link href="/settings#sync" className="btn small">
-                  {outputs.some((output) => output.isDone || output.everDone)
-                    ? "Finish Sync"
-                    : "Open Sync"}
-                </Link>
+                <a href="/api/oauth/github/start?next=/dashboard" className="btn small">
+                  Connect GitHub
+                </a>
               </div>
-            </div>
-          )
-        ) : (
+            ) : (
+              <p className="small muted" style={{ margin: "8px 0 0" }}>
+                Ask an owner or admin to connect GitHub.
+              </p>
+            )}
+          </div>
+        )}
+
+        {stage === "repo" && (
+          <div className="notice ws-chat-lock">
+            <strong>Select the repository for this workspace.</strong>
+            {manage && repoOptions.length > 0 ? (
+              <form
+                action="/api/workspace/repo"
+                method="post"
+                className="row"
+                style={{ gap: 8, marginTop: 12, flexWrap: "wrap" }}
+              >
+                <input type="hidden" name="next" value="/dashboard" />
+                <select
+                  name="repoFullName"
+                  required
+                  defaultValue=""
+                  aria-label="Repository"
+                  className="form-input"
+                  style={{ maxWidth: 360 }}
+                >
+                  <option value="" disabled>
+                    Choose a repository…
+                  </option>
+                  {repoOptions.map((fullName) => (
+                    <option key={fullName} value={fullName}>
+                      {fullName}
+                    </option>
+                  ))}
+                </select>
+                <button className="btn small" type="submit">
+                  Use repository
+                </button>
+              </form>
+            ) : (
+              <p className="small muted" style={{ margin: "8px 0 0" }}>
+                No repositories available to select.
+              </p>
+            )}
+          </div>
+        )}
+
+        {stage === "sync" && (
+          <div className="notice ws-chat-lock">
+            {syncRunning ? (
+              <>
+                <strong>
+                  Syncing — {activeStep ? SYNC_ACTIVITY[activeStep.kind] : "Starting..."}
+                </strong>
+                <div
+                  role="progressbar"
+                  aria-valuenow={syncPercent}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  style={{ height: 5, width: "100%", background: "#ececec", overflow: "hidden", marginTop: 12 }}
+                >
+                  <div
+                    style={{
+                      height: "100%",
+                      width: `${syncPercent}%`,
+                      background: "#555",
+                      transition: "width .4s ease",
+                    }}
+                  />
+                </div>
+                <div className="row" style={{ gap: 10, marginTop: 10, alignItems: "center" }}>
+                  <span className="small muted">{syncPercent}% complete</span>
+                </div>
+              </>
+            ) : (
+              <>
+                <strong>
+                  {failedStep
+                    ? `${failedStep.kind} failed${failedStep.error ? `: ${failedStep.error}` : "."}`
+                    : anyDone
+                      ? "Finish syncing the workspace baseline."
+                      : "Sync the workspace to generate its baseline files."}
+                </strong>
+                <div style={{ marginTop: 12 }}>
+                  <form action="/api/workspace/sync" method="post">
+                    <input type="hidden" name="mode" value="all" />
+                    <input type="hidden" name="next" value="/dashboard" />
+                    <button className="btn small" type="submit" disabled={!manage}>
+                      {anyDone ? "Sync everything again" : "Sync everything"}
+                    </button>
+                  </form>
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
+        {stage === "ready" && (
           <NewRequestChat
             defaultRepo={activeRepo}
             deepgramEnabled={features.deepgram}

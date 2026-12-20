@@ -127,21 +127,19 @@ export default async function RequestDetail(
 
         {!repoReady ? (
           <div className="notice ws-chat-lock">
-            <strong>Connect a repository first.</strong> Choose a GitHub repository in
-            Settings before this feature can be generated.
+            <strong>Connect GitHub and select a repository in the Workspace first.</strong>
             <div style={{ marginTop: 12 }}>
-              <Link href="/settings#github" className="btn small">
-                Connect repository
+              <Link href="/dashboard" className="btn small">
+                Open Workspace
               </Link>
             </div>
           </div>
         ) : !syncReady ? (
           <div className="notice ws-chat-lock">
-            <strong>Complete Sync first.</strong> Sync the repository baseline in Settings
-            before this feature can be generated.
+            <strong>Sync the workspace first.</strong>
             <div style={{ marginTop: 12 }}>
-              <Link href="/settings#sync" className="btn small">
-                Open Sync
+              <Link href="/dashboard" className="btn small">
+                Open Workspace
               </Link>
             </div>
           </div>
