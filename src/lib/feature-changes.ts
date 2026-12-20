@@ -805,6 +805,16 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
       }),
     };
   }
+  const couldNotGenerate = (label: string, message: string) => ({
+    summary: "Could not generate",
+    content: `# Could not generate — ${label}\n\n${message}\n`,
+    dataJson: JSON.stringify({
+      baseSha: ctx.baseSha,
+      couldNotGenerate: true,
+      message,
+      pairs: [] as unknown[],
+    }),
+  });
   if (kind === "code") {
     const files = ctx.affectedFiles;
     const withDiffs = files.filter((file) => (file.hunks ?? []).length > 0);
@@ -833,7 +843,7 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
               ? "- The requested change is already present in the synced baseline source, so no diff was generated."
               : ctx.notFound
                 ? "- The element or behaviour named in this request was not found in the synced baseline source, so no diff was invented. Check the wording or re-sync if the code changed."
-                : "- No concrete diff could be grounded in the baseline files. Re-sync code or refine the request wording.",
+                : "- Could not generate a concrete diff grounded in the baseline files. Re-sync code or refine the request wording.",
           ]),
       "",
       ...(ctx.planSteps.length
@@ -847,7 +857,7 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
           ? "Already present in baseline"
           : ctx.notFound
             ? "Target not found in baseline"
-            : "No concrete diff generated",
+            : "Could not generate",
       content: lines.join("\n"),
       dataJson: JSON.stringify({
         baseSha: ctx.baseSha,
@@ -1062,7 +1072,7 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
     }
 
     const usedAfter = new Set<string>();
-    const pairs = affected.map((baseline) => {
+    const rawPairs = affected.map((baseline) => {
       const key = `${baseline.label} ${baseline.source}`.toLowerCase();
       const kindScore = (diagram: { kind: string; title: string }) => {
         const text = `${diagram.kind} ${diagram.title}`.toLowerCase();
@@ -1102,21 +1112,27 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
               source: after.source,
               notes: after.notes || "Updated for this request.",
             }
-          : {
-              kind: baseline.kind || "diagram",
-              label: baseline.label,
-              source: baseline.source,
-              notes: "No updated version was generated; review this diagram for the change.",
-            },
+          : null,
       };
-    }).filter((pair) => pair.after.source.trim() !== pair.before.source.trim());
+    });
+    const pairs = rawPairs.filter(
+      (pair) =>
+        Boolean(pair.after?.source?.trim()) &&
+        pair.after!.source.trim() !== pair.before.source.trim()
+    );
+    if (!visualOnlyChange && affected.length > 0 && pairs.length === 0) {
+      return couldNotGenerate(
+        "UMLs",
+        "Updated diagrams could not be generated for the affected baseline diagrams."
+      );
+    }
 
     const content = [
       `# UML changes - ${ctx.title}`,
       "",
       "## Affected diagrams - before vs after",
       "",
-      ...pairs.flatMap((pair) => [`### ${pair.label}`, "", "**Before**", "", "```mermaid", pair.before.source, "```", "", "**After**", "", "```mermaid", pair.after.source, "```", ""]),
+      ...pairs.flatMap((pair) => [`### ${pair.label}`, "", "**Before**", "", "```mermaid", pair.before.source, "```", "", "**After**", "", "```mermaid", pair.after?.source ?? "", "```", ""]),
       "",
     ].join("\n");
     return {
@@ -1130,26 +1146,13 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
   }
 
   if (kind === "stories") {
-    const stories = ctx.stories.length
-      ? ctx.stories
-      : [
-          {
-            key: "US-1",
-            title: ctx.title,
-            asA: "user",
-            iWant: truncate(ctx.description || ctx.title, 240),
-            soThat: "the requested outcome is available",
-            acceptance: ctx.acceptanceCriteria,
-            frontend: "",
-            backend: "",
-            ux: "",
-            testing: "",
-            size: "M",
-            files: ctx.affectedFiles.map((f) => f.path),
-            playwright: "",
-            qaRules: [],
-          },
-        ];
+    if (ctx.stories.length === 0) {
+      return couldNotGenerate(
+        "User stories",
+        "User stories could not be generated for this request."
+      );
+    }
+    const stories = ctx.stories;
     const concreteFiles = ctx.affectedFiles.map((file) => file.path).filter(Boolean);
     const storyFilesFor = (story: { files: string[] }) =>
       concreteFiles.length > 0 ? concreteFiles : story.files;
@@ -1215,6 +1218,12 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
   }
 
   if (kind === "tests") {
+    if (ctx.stories.length === 0) {
+      return couldNotGenerate(
+        "Tests",
+        "Tests could not be generated because no user stories are available."
+      );
+    }
     const scenarios: Array<{
       storyKey: string;
       name: string;
@@ -1246,18 +1255,10 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
       }
     }
     if (scenarios.length === 0) {
-      const source = ctx.acceptanceCriteria.length
-        ? ctx.acceptanceCriteria
-        : [ctx.title, ctx.description].filter(Boolean);
-      source.slice(0, 8).forEach((ac, i) => {
-        scenarios.push({
-          storyKey: `AC-${i + 1}`,
-          name: truncate(ac, 120),
-          given: "the baseline app is available",
-          when: "the user exercises the affected flow",
-          then: ac,
-        });
-      });
+      return couldNotGenerate(
+        "Tests",
+        "Test scenarios could not be generated from the available user stories."
+      );
     }
     const regression = [
       ...ctx.affectedStates.slice(0, 5).map(
@@ -1302,6 +1303,17 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
   }
 
   if (kind === "release") {
+    if (
+      ctx.acceptanceCriteria.length === 0 &&
+      ctx.stories.length === 0 &&
+      ctx.affectedFiles.length === 0 &&
+      ctx.proposedScreens.length === 0
+    ) {
+      return couldNotGenerate(
+        "Release notes",
+        "Release notes could not be generated because there are no accepted changes to summarise."
+      );
+    }
     const highlights = ctx.acceptanceCriteria.length
       ? ctx.acceptanceCriteria
       : ctx.stories.map((story) => story.title);
@@ -1350,15 +1362,6 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
           label: `After - ${screen.name}${screen.route ? ` (${screen.route})` : ""}`,
           caption: "Proposed change",
           src: afterShot,
-        });
-      }
-    }
-    if (releaseImages.length === 0) {
-      for (const state of ctx.design.states.filter((item) => item.screenshot).slice(0, 2)) {
-        releaseImages.push({
-          label: `${state.name}${state.route ? ` (${state.route})` : ""}`,
-          caption: "Baseline screen",
-          src: state.screenshot ?? "",
         });
       }
     }
@@ -1422,6 +1425,18 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
   }
 
   // bugs
+  if (
+    ctx.affectedFiles.length === 0 &&
+    ctx.proposedScreens.length === 0 &&
+    ctx.acceptanceCriteria.length === 0 &&
+    ctx.baselineBugs.length === 0 &&
+    !ctx.design.previewUrl
+  ) {
+    return couldNotGenerate(
+      "Bugs and risks",
+      "Bugs and risks could not be generated because there is no baseline or change data to analyse."
+    );
+  }
   const risks: Array<{ title: string; severity: string; detail: string; source: string }> = [];
   const bugRequestText = `${ctx.title} ${ctx.description}`;
   const removalRequest = /\b(remove|removed|removing|removal|delete|deleting|don'?t want|do not want|hide|no longer|get rid|disable|not shown|isn'?t shown|should not show|shouldn'?t show)\b/i.test(

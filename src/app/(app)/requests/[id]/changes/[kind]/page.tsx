@@ -377,6 +377,8 @@ export default async function RequestChangePage(props: {
     (data.notFound || data.alreadyPresent) && typeof data.notFoundMessage === "string"
       ? data.notFoundMessage
       : "";
+  const couldNotGenerateMessage =
+    data.couldNotGenerate && typeof data.message === "string" ? data.message : "";
   const designSystem = (data.designSystem ?? {}) as {
     affected?: boolean;
     components?: string[];
@@ -933,7 +935,9 @@ export default async function RequestChangePage(props: {
                 <section className="panel">
                   <div className="panel-body">
                     <p className="small muted" style={{ margin: 0 }}>
-                      No existing baseline diagrams matched this request.
+                      {couldNotGenerateMessage
+                        ? `Could not generate — ${couldNotGenerateMessage}`
+                        : notFoundMessage || "No existing baseline diagrams matched this request."}
                     </p>
                   </div>
                 </section>
