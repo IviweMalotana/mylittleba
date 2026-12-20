@@ -302,7 +302,7 @@ function buildCodeHunks(args: {
   if (top <= 0) return [];
   // Keep only the strongest-matching lines; this filters out incidental
   // mentions in unrelated files (READMEs, seed data, docs).
-  const threshold = Math.max(3, Math.ceil(top * 0.75));
+  const threshold = Math.max(2, Math.ceil(top * 0.75));
   const hitIndexes = scored
     .filter((item) => item.score >= threshold)
     .map((item) => item.line - 1);
@@ -336,13 +336,13 @@ function buildCodeHunks(args: {
       let e = cluster.end;
       // Expand to the surrounding paragraph/button if the match is its text.
       for (let i = s; i >= Math.max(0, s - 4); i--) {
-        if (/<p\b|<button\b/i.test(lines[i])) {
+        if (/<p\b|<button\b|<a\b|<Link\b/i.test(lines[i])) {
           s = i;
           break;
         }
       }
       for (let i = e; i <= Math.min(lines.length - 1, e + 4); i++) {
-        if (/<\/p>|<\/button>/i.test(lines[i])) {
+        if (/<\/p>|<\/button>|<\/a>|<\/Link>/i.test(lines[i])) {
           e = i;
           break;
         }
@@ -1370,6 +1370,25 @@ async function buildBundleContext(companyId: string, requestId: string): Promise
     const token = await getCompanyGithubToken(companyId).catch(() => null);
     if (token) {
       let replacementMatches: BundleContext["affectedFiles"] = [];
+      const contentActionWords = new Set([
+        "remove",
+        "removing",
+        "hide",
+        "delete",
+        "disable",
+        "change",
+        "replace",
+        "from",
+        "navigation",
+        "header",
+        "footer",
+        "page",
+        "screen",
+        "want",
+        "dont",
+        "don't",
+      ]);
+      const removalKeywords = scopeBase.filter((word) => !contentActionWords.has(word));
       if (copyReplacement) {
         // Copy changes: search real source content for the old text instead of
         // guessing from file paths.
@@ -1402,6 +1421,48 @@ async function buildBundleContext(companyId: string, requestId: string): Promise
           }
           if (replacementMatches.length >= 4) break;
         }
+      } else if (removalIntent && removalKeywords.length > 0) {
+        // Removal requests: search real source content for the text being
+        // removed instead of trusting file-path keywords.
+        const textPaths = baselinePaths
+          .filter((path) => /\.(tsx?|jsx?|html|vue|svelte)$/i.test(path))
+          .filter((path) => !/(node_modules|\.next|dist|build)/i.test(path))
+          .slice(0, 140);
+        const matches: Array<{ file: BundleContext["affectedFiles"][number]; score: number }> = [];
+        for (let i = 0; i < textPaths.length; i += 12) {
+          const batch = textPaths.slice(i, i + 12);
+          const contents = await Promise.all(
+            batch.map(async (path) => ({
+              path,
+              content: await readBaselineSource(token, repo, path, ref),
+            }))
+          );
+          for (const item of contents) {
+            if (!item.content) continue;
+            const hunks = buildCodeHunks({
+              content: item.content,
+              fileKeywords: removalKeywords,
+              removalIntent: true,
+              changeCopy,
+            });
+            if (hunks.length === 0) continue;
+            const score = Math.max(...hunks.map((hunk) => hunk.score));
+            matches.push({
+              score,
+              file: {
+                path: item.path,
+                action: "update",
+                change: truncate(
+                  `Remove the matching element/reference; keep the rest of the file unchanged (${changeCopy})`,
+                  220
+                ),
+                hunks,
+              },
+            });
+          }
+        }
+        matches.sort((a, b) => b.score - a.score);
+        replacementMatches = matches.slice(0, 4).map((item) => item.file);
       }
       if (replacementMatches.length > 0) {
         affectedFiles.splice(0, affectedFiles.length, ...replacementMatches);
@@ -1497,8 +1558,12 @@ async function buildBundleContext(companyId: string, requestId: string): Promise
       "show",
       "display",
       "remove",
+      "removing",
       "hide",
       "disable",
+      "navigation",
+      "header",
+      "footer",
       "create",
       "workspace",
       "account",
