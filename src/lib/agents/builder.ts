@@ -308,14 +308,27 @@ Return the files to read as JSON.`,
     if (file) context.push({ path, contents: file.contents });
   }
 
-  const json = await completeJson({
-    system: `${BUILD_SYSTEM}
+  const allPlannedNew =
+    input.planFiles.length > 0 && input.planFiles.every((path) => !sourceFiles.includes(path));
+  const json = allPlannedNew
+    ? await completeJson({
+        system: `You are a senior engineer adding focused new files to an existing Next.js App Router + TypeScript app. Reply with one JSON object only: { "summary": string, "files": [{ "path": string, "contents": string }] }. Use the exact planned paths. Keep each new file concise and minimal (roughly 30-90 lines, no comments or boilerplate). Use existing project conventions and imports where obvious.`,
+        user: `${requestBlock}
+
+Create these new files:
+${input.planFiles.join("\n")}
+
+Return the JSON now.`,
+        maxTokens: 6000,
+      })
+    : await completeJson({
+        system: `${BUILD_SYSTEM}
 
 Proposal mode: keep the reply compact so it fits comfortably in one response.
 - For existing files, keep unchanged code exactly as it was and limit edits to what the request needs.
 - For new files, write a focused minimal implementation (aim for 60-120 lines per file, no boilerplate comments).
 - Return at most 4 files.`,
-    user: `${requestBlock}
+        user: `${requestBlock}
 
 Repository file list:
 ${treeList.join("\n")}
@@ -324,8 +337,8 @@ Current contents of the relevant files${context.length ? ":" : " - none could be
 ${context.map((f) => `\n=== ${f.path} ===\n${f.contents}`).join("\n")}
 
 Return the file changes as JSON.`,
-    maxTokens: 8000,
-  });
+        maxTokens: 8000,
+      });
   const raw = Array.isArray(json.files)
     ? (json.files as unknown[])
         .map((f) => f as { path?: unknown; contents?: unknown })
