@@ -1469,7 +1469,7 @@ async function buildBundleContext(companyId: string, requestId: string): Promise
   const designDiff = designProposalRow
     ? parseJson<Array<{ type?: string; target?: string; detail?: string }>>(designProposalRow.diffJson, [])
     : [];
-  const { proposed, affected } = buildProposedScreens({
+  const proposedResult = buildProposedScreens({
     requestTitle: request.title,
     acceptanceCriteria,
     keywords: screenKeywords,
@@ -1477,6 +1477,8 @@ async function buildBundleContext(companyId: string, requestId: string): Promise
     proposal,
     designDiff,
   });
+  let proposed = proposedResult.proposed;
+  const affected = proposedResult.affected;
 
   let designShots: Record<string, string> = {};
   if (design.previewUrl && proposed.length > 0 && (removalIntent || copyReplacement)) {
@@ -1518,6 +1520,14 @@ async function buildBundleContext(companyId: string, requestId: string): Promise
       removalIntent,
       replacement: copyReplacement,
     }).catch(() => ({}));
+    if (copyReplacement && proposed.length > 0) {
+      // For copy changes only keep screens where the old copy was actually
+      // found and replaced on the live page.
+      const matchingScreens = proposed.filter((screen) =>
+        Boolean(designShots[screen.route] || designShots[screen.name])
+      );
+      if (matchingScreens.length > 0) proposed = matchingScreens;
+    }
   }
 
   const baselineUml = parseJson<{ diagrams?: Array<{ id?: string; label?: string; source?: string }> }>(
