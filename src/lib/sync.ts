@@ -516,6 +516,21 @@ async function autoDiscoverPreviewUrl(snapshot: RepoSnapshot): Promise<string> {
     "127.0.0.1",
     "0.0.0.0",
     "example.com",
+    "paystack.co",
+    "paystack.com",
+    "resend.com",
+    "deepgram.com",
+    "openai.com",
+    "stripe.com",
+    "twilio.com",
+    "cloudflare.com",
+    "sentry.io",
+    "posthog.com",
+    "w3.org",
+    "schema.org",
+    "unpkg.com",
+    "jsdelivr.net",
+    "gstatic.com",
   ];
   const repoName = snapshot.repo.split("/")[1]?.toLowerCase() ?? "";
   const normalisedRepo = repoName.replace(/[^a-z0-9]/g, "");
@@ -578,6 +593,61 @@ async function autoDiscoverPreviewUrl(snapshot: RepoSnapshot): Promise<string> {
       }
     }
   }
+  // The live URL may be defined directly in source/config code (for example a
+  // site URL constant or layout metadata). Scan likely source files and only
+  // accept a URL that actually serves an HTML app.
+  if (candidates.length === 0 && snapshot.token) {
+    const codePaths = snapshot.paths
+      .filter((path) => /\.(tsx?|jsx?|mjs|cjs|json|ya?ml|toml|html|vue|svelte|py|go|rb|php)$/i.test(path))
+      .filter((path) => /(env|config|constant|site|meta|seo|url|domain|brand|layout|app\.json|manifest|settings)/i.test(path))
+      .filter((path) => !/(node_modules|\.next|dist|build|lock|test|spec)/i.test(path))
+      .slice(0, 24);
+    const foundInCode: string[] = [];
+    for (const path of codePaths) {
+      const text = await readRepoFile(
+        snapshot.token,
+        snapshot.repo,
+        path,
+        snapshot.sha || snapshot.branch
+      );
+      if (!text) continue;
+      for (const match of text.matchAll(/https?:\/\/[^\s)\]>`'"<\\]+/g)) {
+        const cleaned = match[0].trim().replace(/[)\].,;:`'"<>]+$/g, "");
+        try {
+          const url = new URL(cleaned);
+          if (url.protocol !== "https:" && url.protocol !== "http:") continue;
+          const host = url.hostname.toLowerCase();
+          if (!host || blocked.some((domain) => host === domain || host.endsWith(`.${domain}`))) continue;
+          if (/^(api|docs|status|cdn|assets|static)\./i.test(host)) continue;
+          if (/\.(png|jpe?g|gif|svg|webp|mp4|pdf|zip|css|js)$/i.test(url.pathname)) continue;
+          if (!foundInCode.includes(url.origin)) foundInCode.push(url.origin);
+        } catch {
+          /* ignore */
+        }
+      }
+      if (foundInCode.length >= 8) break;
+    }
+    for (const raw of foundInCode) {
+      try {
+        const res = await fetch(raw, {
+          method: "GET",
+          redirect: "manual",
+          signal: AbortSignal.timeout(6000),
+        });
+        const okStatus =
+          res.status === 401 || res.status === 403 || (res.status >= 200 && res.status < 400);
+        const htmlRedirect = res.status >= 300 && res.status < 400;
+        const contentType = (res.headers.get("content-type") ?? "").toLowerCase();
+        if (okStatus && (htmlRedirect || contentType.includes("text/html"))) {
+          add(raw);
+          break;
+        }
+      } catch {
+        /* try next candidate */
+      }
+    }
+  }
+
   // If the repo metadata did not name the live URL, probe common hosts based
   // on the repository name (Railway, Vercel, Render, Netlify). Only accept a
   // guess that actually responds.
