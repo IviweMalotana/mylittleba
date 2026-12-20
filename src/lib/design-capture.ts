@@ -898,7 +898,8 @@ export async function captureProposedDesignScreens(args: {
             await page.evaluate(`(() => {
               const rounded = ${JSON.stringify(Boolean(args.styleFix?.rounded))};
               const larger = ${JSON.stringify(Boolean(args.styleFix?.larger))};
-              const buttons = Array.from(document.querySelectorAll("button, .btn, a.btn, [class*='btn-primary']"));
+              let buttons = Array.from(document.querySelectorAll(".btn-primary, .btn"));
+              if (buttons.length === 0) buttons = Array.from(document.querySelectorAll("button"));
               for (const el of buttons) {
                 const cs = getComputedStyle(el);
                 if (rounded) el.style.borderRadius = "999px";

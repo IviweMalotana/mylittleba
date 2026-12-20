@@ -373,6 +373,8 @@ export default async function RequestChangePage(props: {
   const proposedScreens = Array.isArray(data.proposedScreens)
     ? (data.proposedScreens as ProposedScreen[])
     : [];
+  const notFoundMessage =
+    data.notFound && typeof data.notFoundMessage === "string" ? data.notFoundMessage : "";
   const designSystem = (data.designSystem ?? {}) as {
     affected?: boolean;
     components?: string[];
@@ -782,7 +784,7 @@ export default async function RequestChangePage(props: {
                 <div className="panel-body stack">
                   {proposedScreens.length === 0 ? (
                     <p className="small muted" style={{ margin: 0 }}>
-                      No screen changes were proposed.
+                      {notFoundMessage || "No screen changes were proposed."}
                     </p>
                   ) : (
                     <div className="ws-beforeafter-list">

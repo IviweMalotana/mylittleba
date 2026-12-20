@@ -367,7 +367,7 @@ Return the files to read as JSON.`,
     /\b(add|new|create)\b/i.test(`${input.title} ${input.description}`) &&
     /\b(page|screen|dashboard|feature|module|section)\b/i.test(`${input.title} ${input.description}`);
   const useNewFilePrompt =
-    allPlannedNew || (plannedFilesClean.length === 0 && allNewRequest && !hasProseInputPlanFiles);
+    allPlannedNew || (plannedFilesClean.length === 0 && allNewRequest);
   let conventionBlock = "";
   if (useNewFilePrompt) {
     const samples = [

@@ -326,29 +326,33 @@ function applyButtonStyleCss(
   content: string,
   opts: { rounded: boolean; larger: boolean }
 ): string {
-  return content.replace(
-    /([^{}]*\b(?:\.btn[\w-]*|button)\b[^{}]*\{)([^{}]*)(\})/gi,
-    (full, head: string, body: string, tail: string) => {
-      let next = body;
-      if (opts.rounded && /border-radius\s*:/i.test(next)) {
-        next = next.replace(/border-radius\s*:[^;]+;/i, "border-radius: 999px;");
-      }
-      if (opts.larger) {
-        next = next.replace(/padding\s*:\s*([^;]+);/i, (match, value: string) => {
-          const adjusted = value.replace(/(-?\d+(?:\.\d+)?)px/g, (_m, num: string) => {
-            const n = parseFloat(num);
-            return `${Math.round((n + (n >= 12 ? 3 : 2)) * 10) / 10}px`;
-          });
-          return adjusted === value ? match : `padding: ${adjusted};`;
-        });
-        next = next.replace(/font-size\s*:\s*([\d.]+)px;/i, (_m, num: string) => {
-          const nextSize = Math.round(parseFloat(num) * 1.08 * 10) / 10;
-          return `font-size: ${nextSize}px;`;
-        });
-      }
-      return `${head}${next}${tail}`;
+  return content.replace(/([^{}]+)\{([^{}]*)\}/g, (full, head: string, body: string) => {
+    const selector = head.replace(/\/\*[\s\S]*?\*\//g, "").trim();
+    if (!/(^|,)\s*\.btn(?:-primary|-sm|-lg)?(?:\s*$|,|:)/.test(selector)) return full;
+    if (/:(?:hover|active|disabled|focus)/.test(selector)) return full;
+    let next = body;
+    if (opts.rounded && /border-radius\s*:/i.test(next)) {
+      next = next.replace(/border-radius\s*:[^;]+;/i, "border-radius: 999px;");
     }
-  );
+    if (opts.larger) {
+      next = next.replace(/min-height\s*:\s*([\d.]+)px\s*;/i, (_m, num: string) => {
+        return `min-height: ${Math.round((parseFloat(num) + 4) * 10) / 10}px;`;
+      });
+      next = next.replace(/padding\s*:\s*([^;]+);/i, (match, value: string) => {
+        const adjusted = value.replace(/(-?\d+(?:\.\d+)?)px/g, (_m, num: string) => {
+          const n = parseFloat(num);
+          if (n === 0) return num;
+          return `${Math.round((n + (n >= 14 ? 4 : 2)) * 10) / 10}px`;
+        });
+        return adjusted === value ? match : `padding: ${adjusted};`;
+      });
+      next = next.replace(/font-size\s*:\s*([\d.]+)px\s*;/i, (_m, num: string) => {
+        return `font-size: ${Math.round(parseFloat(num) * 1.08 * 10) / 10}px;`;
+      });
+    }
+    if (next === body) return full;
+    return `${head}{${next}}`;
+  });
 }
 
 /** Insert a new navigation link following the file's existing nav item pattern. */
@@ -633,6 +637,7 @@ interface BundleContext {
   planSummary: string;
   methodologyNotes: string[];
   designShots: Record<string, string>;
+  notFound: boolean;
 }
 
 function buildProposedScreens(args: {
@@ -804,7 +809,11 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
               "```",
             ]),
           ])
-        : ["- No matching baseline file paths were found. Re-sync code so the workspace stores the repository tree, or refine the request wording."]),
+        : [
+            ctx.notFound
+              ? "- The element or behaviour named in this request was not found in the synced baseline source, so no diff was invented. Check the wording or re-sync if the code changed."
+              : "- No concrete diff could be grounded in the baseline files. Re-sync code or refine the request wording.",
+          ]),
       "",
       ...(ctx.planSteps.length
         ? ["## Implementation steps", "", ...ctx.planSteps.slice(0, 12).map((step, i) => `${i + 1}. ${step}`), ""]
@@ -813,9 +822,9 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
     return {
       summary: withDiffs.length
         ? `${withDiffs.length} file${withDiffs.length === 1 ? "" : "s"} with proposed edits`
-        : files.length
-          ? `${files.length} affected file${files.length === 1 ? "" : "s"}`
-          : "No matched files",
+        : ctx.notFound
+          ? "Target not found in baseline"
+          : "No concrete diff generated",
       content: lines.join("\n"),
       dataJson: JSON.stringify({
         baseSha: ctx.baseSha,
@@ -827,7 +836,26 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
   }
 
   if (kind === "design") {
-    const removalIntent = /\b(remove|removing|don'?t want|do not want|hide|no longer|get rid|disable)\b/i.test(
+    if (ctx.notFound) {
+      const message =
+        "The element or behaviour named in this request was not found in the synced baseline source, so no before/after screen is shown and no visual change is proposed.";
+      return {
+        summary: "Target not found in baseline",
+        content: `# Design changes — ${ctx.title}\n\n${message}\n`,
+        dataJson: JSON.stringify({
+          baseSha: ctx.baseSha,
+          previewUrl: ctx.design.previewUrl,
+          notFound: true,
+          notFoundMessage: message,
+          baselineStates: [],
+          affectedStateIds: [],
+          proposedScreens: [],
+          proposedShots: {},
+          designSystem: { affected: false, components: [], tokens: [] },
+        }),
+      };
+    }
+    const removalIntent = /\b(remove|removing|don'?t want|do not want|hide|no longer|get rid|disable|not shown|isn'?t shown|should not show|shouldn'?t show)\b/i.test(
       `${ctx.title} ${ctx.description}`
     );
     // Only list real baseline design-system components here; proposed screen
@@ -846,6 +874,10 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
       "component",
       "modal",
       "layout",
+      "button",
+      "buttons",
+      "rounded",
+      "larger",
     ];
     const dsAffected =
       !removalIntent &&
@@ -1654,12 +1686,12 @@ async function buildBundleContext(
           message: "Please enter a valid email address (for example name@example.com).",
         }
       : null;
+  let removalNotFound = false;
   if (repo) {
     const ref = baseSha || "HEAD";
     const token = await getCompanyGithubToken(companyId).catch(() => null);
     if (token) {
       let replacementMatches: BundleContext["affectedFiles"] = [];
-      let removalNotFound = false;
       const contentActionWords = new Set([
         "remove",
         "removing",
@@ -1939,6 +1971,11 @@ async function buildBundleContext(
     }
   }
 
+  // Never present path-only guesses as a code proposal: a change needs a real
+  // before/after diff grounded in the pinned baseline source.
+  const groundedFiles = affectedFiles.filter((file) => (file.hunks ?? []).length > 0);
+  affectedFiles.splice(0, affectedFiles.length, ...groundedFiles);
+
   const designProposalRow = request.designProposals[0] ?? null;
   const proposal = designProposalRow
     ? parseJson<{
@@ -1967,6 +2004,10 @@ async function buildBundleContext(
   });
   let proposed = proposedResult.proposed;
   const affected = proposedResult.affected;
+  if (removalNotFound) {
+    proposed = [];
+    affected.length = 0;
+  }
 
   let routeSourceFiles = Array.from(
     new Set([...affectedFiles.map((file) => file.path), ...planFiles])
@@ -2287,6 +2328,7 @@ async function buildBundleContext(
     planSummary: request.plan?.summary ?? "",
     methodologyNotes: baselineDesignNotes,
     designShots,
+    notFound: removalNotFound,
   };
 }
 
