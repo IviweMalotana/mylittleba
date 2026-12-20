@@ -889,13 +889,12 @@ export async function captureProposedDesignScreens(args: {
               input.className = "ws-injected-search";
               input.placeholder = placeholder;
               input.setAttribute("aria-label", placeholder);
-              const existing = document.querySelector("input:not([type=hidden]):not([type=file])");
-              if (existing) {
-                input.className = (existing.className || "") + " ws-injected-search";
-                input.style.cssText = "width:100%;max-width:420px;margin:16px 0;box-sizing:border-box;";
-              } else {
-                input.style.cssText = "width:100%;max-width:420px;margin:16px 0;padding:12px 14px;border:1px solid #cfcfcf;border-radius:8px;font:inherit;background:#fff;";
-              }
+              input.style.cssText = "display:block;width:100%;max-width:420px;margin:16px 0;padding:12px 14px;border:1px solid #bdbdbd;border-radius:8px;font:inherit;background:#fff;color:#111;box-sizing:border-box;";
+              const existing = Array.from(document.querySelectorAll("input:not([type=hidden]):not([type=file])")).find((el) => {
+                const rect = el.getBoundingClientRect();
+                return rect.width > 40 && rect.height > 12;
+              });
+              if (existing && existing.className) input.className = existing.className + " ws-injected-search";
               const anchor = main.querySelector("h1");
               if (anchor && anchor.parentElement) {
                 anchor.parentElement.insertBefore(input, anchor.nextSibling);

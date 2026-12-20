@@ -976,7 +976,7 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
         proposedShots: ctx.designShots,
         designSystem: {
           affected: dsAffected,
-          components,
+          components: dsAffected ? components : [],
           tokens: affectedTokens,
         },
       }),
