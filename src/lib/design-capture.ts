@@ -14,18 +14,40 @@ export interface DesignState {
   screenshot: string;
 }
 
-export interface GenericDesignEdit {
-  action: "remove" | "replace_text" | "style" | "add_control" | "none";
-  route?: string;
+export type GenericEditAction =
+  | "remove"
+  | "replace_text"
+  | "style"
+  | "add_control"
+  | "add_section"
+  | "set_attribute"
+  | "hide"
+  | "none";
+
+export interface GenericEditStep {
+  action: GenericEditAction;
   targetText?: string;
   replacementText?: string;
   selector?: string;
   styleProperty?: string;
   styleValue?: string;
+  styles?: Record<string, string>;
   controlType?: string;
   controlLabel?: string;
   controlPlaceholder?: string;
   nearText?: string;
+  attribute?: string;
+  attributeValue?: string;
+  sectionTitle?: string;
+  sectionText?: string;
+  bullets?: string[];
+  all?: boolean;
+  position?: string;
+}
+
+export interface GenericDesignEdit extends GenericEditStep {
+  route?: string;
+  edits?: GenericEditStep[];
 }
 
 interface RoleAccount {
@@ -963,15 +985,31 @@ export async function captureProposedDesignScreens(args: {
           if (located > 0) {
             await page.waitForTimeout(200);
             editBefore = await page.screenshot({ type: "jpeg", quality: 55 });
-            if (ge.action === "remove") {
+            if (ge.action === "remove" || ge.action === "hide") {
               removed = Number(
                 await page.evaluate(`${locator}
-                  const el = findTarget();
-                  if (!el || el === document.body || el === document.documentElement) return 0;
-                  const parentLi = el.closest("li");
-                  el.remove();
-                  if (parentLi && !(parentLi.innerText || "").trim()) parentLi.remove();
-                  return 1;
+                  const selector = ${JSON.stringify(ge.selector || "")};
+                  const removeAll = ${JSON.stringify(Boolean(ge.all))} && Boolean(selector);
+                  const targets = [];
+                  if (removeAll) {
+                    try { document.querySelectorAll(selector).forEach((el) => targets.push(el)); } catch (e) {}
+                  } else {
+                    const el = findTarget();
+                    if (el) targets.push(el);
+                  }
+                  let count = 0;
+                  for (const el of targets) {
+                    if (!el || el === document.body || el === document.documentElement) continue;
+                    if (${JSON.stringify(ge.action)} === "hide") {
+                      el.style.display = "none";
+                    } else {
+                      const parentLi = el.closest("li");
+                      el.remove();
+                      if (parentLi && !(parentLi.innerText || "").trim()) parentLi.remove();
+                    }
+                    count++;
+                  }
+                  return count;
                 })()`)
               );
             } else if (ge.action === "replace_text") {
@@ -1006,18 +1044,103 @@ export async function captureProposedDesignScreens(args: {
                 );
               }
             } else if (ge.action === "style") {
-              const prop = (ge.styleProperty || "").replace(/[^a-z-]/gi, "");
-              const val = (ge.styleValue || "").replace(/[;{}]/g, "");
-              if (prop && val) {
+              const cleanProp = (value: string) => value.replace(/[^a-z-]/gi, "");
+              const cleanVal = (value: string) => value.replace(/[;{}]/g, "");
+              const styleEntries: Array<[string, string]> = [];
+              if (ge.styles && typeof ge.styles === "object") {
+                for (const [key, value] of Object.entries(ge.styles)) {
+                  if (key && value != null) styleEntries.push([cleanProp(key), cleanVal(String(value))]);
+                }
+              }
+              if (ge.styleProperty && ge.styleValue) {
+                styleEntries.push([cleanProp(ge.styleProperty), cleanVal(ge.styleValue)]);
+              }
+              const entries = styleEntries.filter(([prop, val]) => prop && val);
+              if (entries.length > 0) {
+                removed = Number(
+                  await page.evaluate(`${locator}
+                    const entries = ${JSON.stringify(entries)};
+                    const selector = ${JSON.stringify(ge.selector || "")};
+                    const applyAll = ${JSON.stringify(Boolean(ge.all))} && Boolean(selector);
+                    const targets = [];
+                    if (applyAll) {
+                      try { document.querySelectorAll(selector).forEach((el) => targets.push(el)); } catch (e) {}
+                    } else {
+                      const el = findTarget();
+                      if (el) targets.push(el);
+                    }
+                    let count = 0;
+                    for (const el of targets) {
+                      for (const pair of entries) el.style.setProperty(pair[0], pair[1]);
+                      count++;
+                    }
+                    return count;
+                  })()`)
+                );
+              }
+            } else if (ge.action === "set_attribute") {
+              const attr = (ge.attribute || "").replace(/[^a-z0-9_-]/gi, "").toLowerCase();
+              const allowed = ["href", "src", "placeholder", "title", "alt", "aria-label", "target", "rel", "value", "name", "type", "disabled", "required"];
+              if (allowed.includes(attr)) {
                 removed = Number(
                   await page.evaluate(`${locator}
                     const el = findTarget();
                     if (!el) return 0;
-                    el.style.setProperty(${JSON.stringify(prop)}, ${JSON.stringify(val)});
+                    ${ge.attributeValue != null ? "el.setAttribute(" + JSON.stringify(attr) + ", " + JSON.stringify(String(ge.attributeValue)) + ");" : "el.removeAttribute(" + JSON.stringify(attr) + ");"}
                     return 1;
                   })()`)
                 );
               }
+            } else if (ge.action === "add_section") {
+              const title = ge.sectionTitle || ge.controlLabel || "New section";
+              const text = ge.sectionText || ge.controlPlaceholder || "";
+              const bullets = Array.isArray(ge.bullets) ? ge.bullets.filter((x) => typeof x === "string" && x.trim()).slice(0, 8) : [];
+              const palette = args.designSystem || {};
+              removed = Number(
+                await page.evaluate(`${locator}
+                  const title = ${JSON.stringify(title)};
+                  const text = ${JSON.stringify(text)};
+                  const bullets = ${JSON.stringify(bullets)};
+                  const primary = ${JSON.stringify(palette.primary || "#111111")};
+                  const radius = ${JSON.stringify(palette.radius || "12px")};
+                  const nearEl = findTarget();
+                  const host = nearEl && nearEl.parentElement ? nearEl.parentElement : (document.querySelector("main") || document.body);
+                  if (!host) return 0;
+                  const section = document.createElement("section");
+                  section.style.cssText = "margin:28px 0;padding:24px;border:1px solid #e6e6e6;border-radius:" + radius + ";background:#fff;";
+                  const heading = document.createElement("h2");
+                  heading.textContent = title;
+                  heading.style.cssText = "margin:0 0 10px;font-size:22px;line-height:1.3;color:#111;";
+                  section.appendChild(heading);
+                  if (text) {
+                    const p = document.createElement("p");
+                    p.textContent = text;
+                    p.style.cssText = "margin:0 0 12px;font-size:14px;line-height:1.6;color:#555;";
+                    section.appendChild(p);
+                  }
+                  if (bullets.length > 0) {
+                    const ul = document.createElement("ul");
+                    ul.style.cssText = "margin:0;padding-left:18px;font-size:14px;line-height:1.7;color:#333;";
+                    for (const b of bullets) {
+                      const li = document.createElement("li");
+                      li.textContent = b;
+                      ul.appendChild(li);
+                    }
+                    section.appendChild(ul);
+                  }
+                  const accent = document.createElement("div");
+                  accent.style.cssText = "height:4px;width:64px;background:" + primary + ";border-radius:" + radius + ";margin-top:16px;";
+                  section.appendChild(accent);
+                  if (nearEl && nearEl.parentElement) {
+                    if (${JSON.stringify(ge.position || "after")} === "before") nearEl.parentElement.insertBefore(section, nearEl);
+                    else nearEl.parentElement.insertBefore(section, nearEl.nextSibling);
+                  } else {
+                    host.appendChild(section);
+                  }
+                  section.scrollIntoView({ block: "center" });
+                  return 1;
+                })()`)
+              );
             } else if (ge.action === "add_control") {
               const controlType = (ge.controlType || "text").toLowerCase();
               const label = ge.controlLabel || ge.targetText || "New field";

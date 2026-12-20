@@ -2563,13 +2563,23 @@ async function buildBundleContext(
         .slice(0, 40)
         .join("\n");
       const json = await completeJson({
-        system: `You convert a website UI change request into one compact JSON visual edit plan. Reply with JSON only using keys: action ("remove" | "replace_text" | "style" | "add_control" | "none"), route (pick an exact existing route from the list that contains the target), targetText (exact visible text or closest phrase from the request describing the element to target), replacementText, selector (optional CSS selector hint), styleProperty (CSS property for style), styleValue (CSS value e.g. #1E3A8A, 999px, 24px, 18px), controlType (text|email|search|button|textarea|select), controlLabel, controlPlaceholder, nearText. Use exact visible text copied from the request for targetText. Choose "none" only if the request cannot be represented as one of these visual edits.`,
+        system: `You convert a website UI change request into one compact JSON visual edit plan. Reply with JSON only using keys: action ("remove" | "hide" | "replace_text" | "style" | "add_control" | "add_section" | "set_attribute" | "none"), route (pick an exact existing route from the list that contains the target), targetText (exact visible text or closest phrase from the request describing the element to target), replacementText, selector (optional CSS selector hint), styleProperty (CSS property for style), styleValue (CSS value e.g. #1E3A8A, 999px, 24px, 18px), styles (optional object of CSS property/value pairs), controlType (text|email|search|button|textarea|select), controlLabel, controlPlaceholder, nearText, sectionTitle, sectionText, bullets (string array), attribute, attributeValue, position (before|after), all (boolean to apply to all selector matches). Map any phrasing like "make X blue", "round X", "bigger X", "hide X", "add a testimonial section", "change link target", "add a field" to these actions. Use exact visible text copied from the request for targetText. Choose "none" only if the request cannot be represented as one of these visual edits.`,
         user: `Request: ${request.title}\n${request.description}\n\nExisting screens:\n${routeList || "/ :: Home :: page/Default"}\n\nReturn JSON.`,
-        maxTokens: 600,
+        maxTokens: 700,
       });
       const action = String(json.action ?? "none");
-      if (["remove", "replace_text", "style", "add_control"].includes(action)) {
+      if (["remove", "hide", "replace_text", "style", "add_control", "add_section", "set_attribute"].includes(action)) {
         const asString = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+        const asStyles = (value: unknown): Record<string, string> => {
+          if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+          const out: Record<string, string> = {};
+          for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
+            if (typeof key === "string" && key.trim() && (typeof val === "string" || typeof val === "number")) {
+              out[key.trim()] = String(val).trim();
+            }
+          }
+          return out;
+        };
         const ge: GenericDesignEdit = {
           action: action as GenericDesignEdit["action"],
           route: asString(json.route),
@@ -2578,10 +2588,18 @@ async function buildBundleContext(
           selector: asString(json.selector),
           styleProperty: asString(json.styleProperty),
           styleValue: asString(json.styleValue),
+          styles: asStyles(json.styles),
           controlType: asString(json.controlType),
           controlLabel: asString(json.controlLabel),
           controlPlaceholder: asString(json.controlPlaceholder),
           nearText: asString(json.nearText),
+          attribute: asString(json.attribute),
+          attributeValue: asString(json.attributeValue),
+          sectionTitle: asString(json.sectionTitle),
+          sectionText: asString(json.sectionText),
+          bullets: Array.isArray(json.bullets) ? json.bullets.map(String).filter(Boolean) : [],
+          all: Boolean(json.all),
+          position: asString(json.position),
         };
         if (ge.route && ge.route.startsWith("/")) {
           const state = design.states.find(
@@ -2617,7 +2635,14 @@ async function buildBundleContext(
             ];
           }
         }
-        if (ge.targetText || ge.selector) genericEdit = ge;
+        if (
+          ge.targetText ||
+          ge.selector ||
+          ge.action === "add_section" ||
+          ge.action === "add_control"
+        ) {
+          genericEdit = ge;
+        }
       }
     } catch {
       /* fall through to Could not generate if no visual edit can be resolved */
