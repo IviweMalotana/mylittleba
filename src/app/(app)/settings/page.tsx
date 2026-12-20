@@ -222,7 +222,7 @@ export default async function SettingsPage(
                   </form>
                 )}
               </div>
-              {manage && repoSuggestions.length > 0 && (
+              {manage && !company?.githubDefaultRepo && repoSuggestions.length > 0 && (
                 <form
                   action="/api/workspace/repo"
                   method="post"
@@ -249,7 +249,7 @@ export default async function SettingsPage(
                       ))}
                     </select>
                     <button className="btn small" type="submit">
-                      {company?.githubDefaultRepo ? "Change repository" : "Use repository"}
+                      Use repository
                     </button>
                   </div>
                 </form>
