@@ -1118,7 +1118,6 @@ pre {
   grid-template-columns: 236px minmax(0, 1fr);
   gap: 0;
   min-height: calc(100vh - 190px);
-  border-top: 1px solid #e6e6e6;
 }
 .ws-side {
   display: flex;
