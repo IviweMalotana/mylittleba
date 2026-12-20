@@ -883,27 +883,31 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
       .sort((a, b) => b.score - a.score)
       .slice(0, 3)
       .map((item) => item.diagram);
-    if (affected.length === 0 && !copyOnlyChange) {
-      const addsNewThing =
-        /\b(add|new|create)\b/.test(requestText) &&
-        /\b(page|feature|model|entity|table|database|api|section|flow|wishlist|wish list)\b/.test(requestText);
-      if (addsNewThing) {
-        const diagramRank = (diagram: { label: string; kind?: string }) => {
-          const text = `${diagram.label} ${diagram.kind ?? ""}`.toLowerCase();
-          if (/data model|class model|\berd\b/.test(text)) return 0;
-          if (/component|context|architecture/.test(text)) return 1;
-          if (/use case|usecase|sequence/.test(text)) return 2;
-          return 3;
-        };
-        affected = ctx.baselineDiagrams
-          .filter((diagram) =>
-            /data model|class model|\berd\b|component|context|use case|usecase/i.test(
-              `${diagram.label} ${diagram.kind ?? ""}`
+    const addsNewThing =
+      /\b(add|new|create)\b/.test(requestText) &&
+      /\b(page|feature|model|entity|table|database|api|section|flow|wishlist|wish list)\b/.test(requestText);
+    if (addsNewThing && !copyOnlyChange) {
+      const diagramRank = (diagram: { label: string; kind?: string }) => {
+        const text = `${diagram.label} ${diagram.kind ?? ""}`.toLowerCase();
+        if (/data model|class model|\berd\b/.test(text)) return 0;
+        if (/component|context|architecture/.test(text)) return 1;
+        if (/use case|usecase|sequence/.test(text)) return 2;
+        return 3;
+      };
+      const dataModels = ctx.baselineDiagrams
+        .filter((diagram) => /data model|class model|\berd\b/i.test(`${diagram.label} ${diagram.kind ?? ""}`))
+        .sort((a, b) => diagramRank(a) - diagramRank(b));
+      const pool =
+        affected.length > 0
+          ? [...dataModels, ...affected].filter(
+              (diagram, index, arr) => arr.findIndex((item) => item.label === diagram.label) === index
             )
-          )
-          .sort((a, b) => diagramRank(a) - diagramRank(b))
-          .slice(0, 2);
-      }
+          : ctx.baselineDiagrams.filter((diagram) =>
+              /data model|class model|\berd\b|component|context|use case|usecase/i.test(
+                `${diagram.label} ${diagram.kind ?? ""}`
+              )
+            );
+      affected = pool.sort((a, b) => diagramRank(a) - diagramRank(b)).slice(0, 2);
     }
 
     const usedAfter = new Set<string>();
