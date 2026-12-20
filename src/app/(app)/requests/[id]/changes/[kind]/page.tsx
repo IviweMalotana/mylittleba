@@ -1123,18 +1123,6 @@ export default async function RequestChangePage(props: {
                                   </div>
                                 )}
                               </div>
-                              {screenChanges.length > 0 && (
-                                <details className="ws-mock-details">
-                                  <summary className="small muted">
-                                    What changes on this screen
-                                  </summary>
-                                  <ul className="small" style={{ margin: "6px 0 0", paddingLeft: 18 }}>
-                                    {screenChanges.map((line, i) => (
-                                      <li key={i}>{line}</li>
-                                    ))}
-                                  </ul>
-                                </details>
-                              )}
                             </div>
                           </div>
                         );

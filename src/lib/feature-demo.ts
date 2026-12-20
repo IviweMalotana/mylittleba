@@ -390,49 +390,39 @@ export function buildFeatureDemoHtml(input: FeatureDemoInput): string {
       wrap.appendChild(frame);
       return wrap;
     }
+    var baselineShot = "";
+    if (screen.baselineId && data.screens) {
+      var base = data.screens.find(function (s) { return s.kind === "baseline" && s.baselineId === screen.baselineId && s.screenshot; });
+      if (base) baselineShot = base.screenshot;
+    }
+    if (screen.change !== "new" && baselineShot) {
+      frame.appendChild(el("img", { class: "shot", src: baselineShot, alt: screen.name + " existing screen" }));
+      var retained = el("div", { class: "panel", style: "margin-top:12px" });
+      retained.appendChild(el("h3", { text: "Existing screen retained" }));
+      retained.appendChild(el("p", { class: "muted", style: "font-size:13px;line-height:1.5;margin:0",
+        text: "Only the requested change applies. A live after preview was not captured for this change." }));
+      frame.appendChild(retained);
+      wrap.appendChild(frame);
+      return wrap;
+    }
     var body = el("div", { class: "proposed" });
     body.appendChild(el("div", { class: "proposed-nav" }, [
-      el("strong", { text: data.brand }),
-      el("div", { class: "nav-links" }, data.screens.filter(function (s) { return s.kind === "proposed"; }).slice(0, 5).map(function (s) {
-        return el("span", { text: s.name });
-      }))
+      el("strong", { text: data.brand })
     ]));
-    var grid = el("div", { class: "proposed-grid" });
     var left = el("div");
     left.appendChild(el("h2", { text: screen.name }));
     left.appendChild(el("div", { class: "route", text: screen.route || "flow" }));
     left.appendChild(el("p", { class: "muted", style: "font-size:13px;line-height:1.5", text: screen.purpose || "" }));
-    if (screen.changes && screen.changes.length) {
-      var ul = el("ul", { class: "change-list" });
-      screen.changes.forEach(function (c) { ul.appendChild(el("li", { text: c })); });
-      left.appendChild(ul);
-    }
-    var sample = el("div", { class: "panel", style: "margin-top:16px" });
-    sample.appendChild(el("h3", { text: "Proposed screen layout" }));
-    var field = el("div", { class: "field" }, [
-      el("label", { text: screen.name }),
-      el("input", { type: "text", value: "Proposed by this feature request", readonly: "readonly" })
-    ]);
-    sample.appendChild(field);
-    sample.appendChild(el("div", { style: "display:flex;gap:8px;margin-top:12px" }, [
-      el("span", { class: "btn-primary", text: "Continue" }),
-      el("span", { class: "btn-ghost", text: "Cancel" })
-    ]));
-    left.appendChild(sample);
-    grid.appendChild(left);
-    var right = el("div");
-    var p = el("div", { class: "panel" });
-    p.appendChild(el("h3", { text: "States to cover" }));
-    var chips = el("div", { class: "chips" });
-    (screen.states && screen.states.length ? screen.states : ["Default", "Loading", "Empty", "Error", "Success"]).forEach(function (st) {
-      chips.appendChild(el("span", { class: "chip", text: st }));
-    });
-    p.appendChild(chips);
-    p.appendChild(el("p", { class: "muted", style: "font-size:12px;line-height:1.5;margin:12px 0 0",
+    var mock = el("div", { class: "panel", style: "margin-top:16px" });
+    mock.appendChild(el("h3", { text: screen.change === "new" ? "New screen mock" : "After preview unavailable" }));
+    mock.appendChild(el("p", { class: "muted", style: "font-size:12px;line-height:1.5;margin:0 0 12px",
       text: "Rendered with the baseline design system (primary " + data.primary + ", radius " + data.radius + ")." }));
-    right.appendChild(p);
-    grid.appendChild(right);
-    body.appendChild(grid);
+    mock.appendChild(el("div", { style: "height:12px;width:38%;background:" + data.primary + ";border-radius:" + data.radius + ";margin-bottom:12px" }));
+    mock.appendChild(el("div", { style: "height:10px;width:78%;background:#ececec;border-radius:4px;margin-bottom:8px" }));
+    mock.appendChild(el("div", { style: "height:10px;width:56%;background:#ececec;border-radius:4px;margin-bottom:14px" }));
+    mock.appendChild(el("div", { style: "height:120px;width:100%;border:1px solid #e2e2e2;border-radius:" + data.radius + ";background:#fafafa" }));
+    left.appendChild(mock);
+    body.appendChild(left);
     frame.appendChild(body);
     wrap.appendChild(frame);
     return wrap;
