@@ -2650,41 +2650,64 @@ async function buildBundleContext(
         .filter((step): step is GenericEditStep => Boolean(step))
         .slice(0, 6);
       if (steps.length > 0) {
-        const route = asString(json.route);
+        let route = asString(json.route);
+        if (!route.startsWith("/")) route = "/";
+        const homeState = design.states.find(
+          (item) => item.route === "/" && (item.kind === "auth" || item.kind === "page")
+        );
+        let state = design.states.find(
+          (item) =>
+            item.route === route &&
+            (item.kind === "auth" || item.kind === "page")
+        );
+        if (!state && homeState) {
+          route = "/";
+          state = homeState;
+        }
         const ge: GenericDesignEdit = { ...steps[0], route, edits: steps };
-        if (route && route.startsWith("/")) {
-          const state = design.states.find(
-            (item) =>
-              item.route === route &&
-              (item.kind === "auth" || item.kind === "page")
-          );
-          if (state) {
-            proposed = [
-              {
-                name: state.name,
-                route: state.route,
-                change: "changed",
-                purpose: `Requested change: ${request.title}`,
-                changes: acceptanceCriteria.slice(0, 4),
-                states: [state.state],
-                baselineId: state.id,
-              },
-            ];
-            if (!affected.some((item) => item.id && item.id === state.id)) affected.push(state);
-          } else {
-            const segment = route.split("/").filter(Boolean).pop() || "Page";
-            proposed = [
-              {
-                name: segment.replace(/[-_]+/g, " ").replace(/\b\w/g, (char) => char.toUpperCase()),
-                route,
-                change: "changed",
-                purpose: `Requested change: ${request.title}`,
-                changes: acceptanceCriteria.slice(0, 4),
-                states: ["Default"],
-                baselineId: "",
-              },
-            ];
-          }
+        if (state) {
+          proposed = [
+            {
+              name: state.name,
+              route: state.route,
+              change: "changed",
+              purpose: `Requested change: ${request.title}`,
+              changes: acceptanceCriteria.slice(0, 4),
+              states: [state.state],
+              baselineId: state.id,
+            },
+          ];
+          if (!affected.some((item) => item.id && item.id === state.id)) affected.push(state);
+        } else {
+          const segment = route.split("/").filter(Boolean).pop() || "Page";
+          proposed = [
+            {
+              name: segment.replace(/[-_]+/g, " ").replace(/\b\w/g, (char) => char.toUpperCase()),
+              route,
+              change: "changed",
+              purpose: `Requested change: ${request.title}`,
+              changes: acceptanceCriteria.slice(0, 4),
+              states: ["Default"],
+              baselineId: "",
+            },
+          ];
+        }
+        // Try the homepage as a fallback screen when the planned route fails
+        // to contain the target (e.g. header/footer links live on every page).
+        if (
+          route !== "/" &&
+          homeState &&
+          !proposed.some((screen) => screen.route === "/")
+        ) {
+          proposed.push({
+            name: homeState.name,
+            route: homeState.route,
+            change: "changed",
+            purpose: `Requested change: ${request.title}`,
+            changes: acceptanceCriteria.slice(0, 4),
+            states: [homeState.state],
+            baselineId: homeState.id,
+          });
         }
         genericEdit = ge;
       }
@@ -2802,6 +2825,14 @@ async function buildBundleContext(
         Boolean(designShots[screen.route] || designShots[screen.name])
       );
       if (matchingScreens.length > 0) proposed = matchingScreens;
+    }
+    if (genericEdit && proposed.length > 1) {
+      const primaryRoute = genericEdit.route || "";
+      if (primaryRoute && primaryRoute !== "/" && designShots[primaryRoute]) {
+        proposed = proposed.filter((screen) => screen.route === primaryRoute);
+      } else if (designShots["/"]) {
+        proposed = proposed.filter((screen) => screen.route === "/");
+      }
     }
   }
 
