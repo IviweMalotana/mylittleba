@@ -71,8 +71,9 @@ export default async function RequestDetail(
       events: {
         orderBy: { createdAt: "desc" },
         take: 8,
-        select: { stage: true, message: true, level: true },
+        select: { stage: true, message: true, level: true, createdAt: true },
       },
+      _count: { select: { stories: true, diagrams: true } },
     },
   });
   if (!request) notFound();
@@ -114,6 +115,62 @@ export default async function RequestDetail(
     !failed &&
     kickoffStatuses.includes(request.status);
   const errorEvent = request.events.find((event) => event.level === "error") ?? null;
+  const latestEvent =
+    request.events.find((event) => event.level !== "error") ?? request.events[0] ?? null;
+  const status = request.status;
+  const stageIndex =
+    status === "DISCOVERY" || status === "INTAKE" || status === "QUESTIONS" || status === "UX_CHECK" || status === "BRD_DRAFTING"
+      ? 0
+      : status === "AWAITING_APPROVAL" || status === "PLANNING"
+        ? 1
+        : request._count.stories > 0 || request._count.diagrams > 0
+          ? 2
+          : 1;
+  const pipelineStages = [
+    {
+      key: "understand",
+      label: "Understanding the request",
+      detail: "UX check and requirements brief",
+      state: stageIndex > 0 ? "done" : stageIndex === 0 ? "active" : "pending",
+    },
+    {
+      key: "plan",
+      label: "Planning the change",
+      detail: "Implementation plan and affected files",
+      state: stageIndex > 1 ? "done" : stageIndex === 1 ? "active" : "pending",
+    },
+    {
+      key: "design-docs",
+      label: "Writing stories, tests and diagrams",
+      detail: `${request._count.stories} stor${request._count.stories === 1 ? "y" : "ies"} · ${request._count.diagrams} diagram${request._count.diagrams === 1 ? "" : "s"}`,
+      state:
+        stageIndex > 2
+          ? "done"
+          : stageIndex === 2
+            ? "active"
+            : "pending",
+    },
+    {
+      key: "changes",
+      label: "Generating proposed changes",
+      detail: `${displayKinds.length - missing.length} of ${displayKinds.length} changes ready`,
+      state:
+        missing.length === 0
+          ? "done"
+          : stageIndex >= 2
+            ? "active"
+            : "pending",
+    },
+  ] as const;
+  const doneStages = pipelineStages.filter((stage) => stage.state === "done").length;
+  const changeFraction = (displayKinds.length - missing.length) / Math.max(1, displayKinds.length);
+  const progressPercent = Math.min(
+    99,
+    Math.round(
+      (doneStages / pipelineStages.length) * 80 +
+        (missing.length === 0 ? 20 : changeFraction * 20)
+    )
+  );
 
   return (
     <div className="ws-chat">
@@ -150,16 +207,38 @@ export default async function RequestDetail(
             <div className="panel-body">
               <div className="row" style={{ gap: 12, alignItems: "center" }}>
                 <span className="ws-spinner" aria-hidden />
-                <div>
+                <div style={{ minWidth: 0, flex: 1 }}>
                   <strong style={{ fontWeight: 600 }}>Generating proposed changes…</strong>
                   <p className="small muted" style={{ margin: "2px 0 0" }}>
                     {stageCopy(request.status)}
+                    {latestEvent?.message ? ` · ${latestEvent.message}` : ""}
                   </p>
                 </div>
+                <span className="small muted">{progressPercent}%</span>
               </div>
-              <div className="ws-indeterminate" aria-hidden>
-                <span />
+              <div
+                role="progressbar"
+                aria-valuenow={progressPercent}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                className="ws-progress-track"
+              >
+                <span style={{ width: `${progressPercent}%` }} />
               </div>
+              <ol className="ws-stage-list">
+                {pipelineStages.map((stage) => (
+                  <li key={stage.key} className={`ws-stage-item ${stage.state}`}>
+                    <span className="ws-stage-dot" aria-hidden />
+                    <span className="ws-stage-copy">
+                      <strong>{stage.label}</strong>
+                      <small>{stage.detail}</small>
+                    </span>
+                    <span className="ws-stage-state">
+                      {stage.state === "done" ? "Done" : stage.state === "active" ? "In progress" : "Pending"}
+                    </span>
+                  </li>
+                ))}
+              </ol>
             </div>
           </section>
         )}

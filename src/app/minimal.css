@@ -1512,3 +1512,26 @@ pre {
   padding-top: 8px; border-top: 1px solid #ece9e1; font-size: 11px;
 }
 @media (max-width: 560px) { .ws-mock-checkout-grid { grid-template-columns: 1fr; } }
+
+/* Request generation progress checklist */
+.ws-progress-track {
+  display: block; height: 4px; width: 100%; background: #ececec; overflow: hidden; margin: 14px 0 12px;
+}
+.ws-progress-track span { display: block; height: 100%; background: #151514; transition: width .4s ease; }
+.ws-stage-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.ws-stage-item {
+  display: flex; align-items: center; gap: 10px; padding: 7px 0;
+  border-top: 1px solid #efede7; font-size: 12px;
+}
+.ws-stage-item:first-child { border-top: 0; }
+.ws-stage-dot {
+  width: 8px; height: 8px; border-radius: 99px; background: #ddd9cf; flex: 0 0 auto;
+}
+.ws-stage-item.done .ws-stage-dot { background: #2f6b4f; }
+.ws-stage-item.active .ws-stage-dot { background: #151514; }
+.ws-stage-copy { display: flex; flex-direction: column; min-width: 0; flex: 1; gap: 1px; }
+.ws-stage-copy strong { font-weight: 550; }
+.ws-stage-copy small { color: #8b877d; font-size: 10.5px; }
+.ws-stage-state { flex: 0 0 auto; color: #918d83; font-size: 10px; text-transform: uppercase; letter-spacing: .08em; }
+.ws-stage-item.done .ws-stage-state { color: #2f6b4f; }
+.ws-stage-item.active .ws-stage-state { color: #151514; }
