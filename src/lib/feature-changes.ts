@@ -305,6 +305,22 @@ function buildWholeFileHunks(oldContent: string, newContent: string): CodeHunk[]
   return [{ start: start + 1, score: 90, blockRemoved: false, before, after }];
 }
 
+/** Build an "added file" hunk showing the new file contents. */
+function buildNewFileHunks(contents: string): CodeHunk[] {
+  const lines = contents.split(/\r?\n/);
+  if (lines.length === 0) return [];
+  const shown = lines.slice(0, 120);
+  return [
+    {
+      start: 1,
+      score: 90,
+      blockRemoved: false,
+      before: [],
+      after: shown.map((text, index) => ({ line: index + 1, text, added: true })),
+    },
+  ];
+}
+
 /** Build a concrete before/after hunk that replaces the old copy with new copy. */
 function buildReplacementHunks(
   content: string,
@@ -1667,6 +1683,7 @@ async function buildBundleContext(companyId: string, requestId: string): Promise
         !colorReplacement &&
         features.ai &&
         aiReady() &&
+        request.stories.length > 0 &&
         (planFiles.length > 0 || planSteps.length > 0 || acceptanceCriteria.length > 0)
       ) {
         try {
@@ -1689,6 +1706,8 @@ async function buildBundleContext(companyId: string, requestId: string): Promise
               if (exists) {
                 const oldContent = await readBaselineSource(token, repo, file.path, ref);
                 if (oldContent) hunks = buildWholeFileHunks(oldContent, file.contents);
+              } else {
+                hunks = buildNewFileHunks(file.contents);
               }
               nextFiles.push({
                 path: file.path,
