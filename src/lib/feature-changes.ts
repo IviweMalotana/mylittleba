@@ -539,6 +539,24 @@ function buildCodeHunks(args: {
           break;
         }
       }
+      // If the matched text sits inside a small wrapper element (for example a
+      // notice/alert div), remove the wrapper along with its contents.
+      for (let i = s - 1; i >= Math.max(0, s - 3); i--) {
+        if (/<div\b/i.test(lines[i])) {
+          let divEnd = -1;
+          for (let j = e + 1; j <= Math.min(lines.length - 1, e + 5); j++) {
+            if (/^\s*<\/div>\s*$/i.test(lines[j])) {
+              divEnd = j;
+              break;
+            }
+          }
+          if (divEnd >= 0 && divEnd - i <= 8) {
+            s = i;
+            e = divEnd;
+          }
+          break;
+        }
+      }
       // If a demo/shortcut <form> sits immediately around or before the match,
       // remove that whole form too.
       let formStart = -1;
