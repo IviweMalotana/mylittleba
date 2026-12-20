@@ -77,22 +77,8 @@ export default async function Workspace(
   }
 
   const stage = !githubConnected ? "connect" : !repoChosen ? "repo" : !synced ? "sync" : "ready";
-  const eyebrow =
-    stage === "ready"
-      ? "Add feature"
-      : stage === "sync"
-        ? "Workspace setup"
-        : stage === "repo"
-          ? "Workspace setup"
-          : "Workspace setup";
-  const heading =
-    stage === "connect"
-      ? "Connect GitHub"
-      : stage === "repo"
-        ? "Select a repository"
-        : stage === "sync"
-          ? "Sync workspace"
-          : "What are we changing?";
+  const eyebrow = "Add feature";
+  const heading = "What are we changing?";
 
   return (
     <div className="ws-chat">
@@ -224,13 +210,11 @@ export default async function Workspace(
           </div>
         )}
 
-        {stage === "ready" && (
-          <NewRequestChat
-            defaultRepo={activeRepo}
-            deepgramEnabled={features.deepgram}
-            initialMessage={initialMessage}
-          />
-        )}
+        <NewRequestChat
+          defaultRepo={activeRepo}
+          deepgramEnabled={features.deepgram}
+          initialMessage={initialMessage}
+        />
       </main>
     </div>
   );
