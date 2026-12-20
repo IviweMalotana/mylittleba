@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { requireUser } from "@/lib/guards";
 import { db } from "@/lib/db";
 import { can } from "@/lib/auth";
@@ -73,7 +73,7 @@ export default async function RequestChangePage(props: {
       },
     },
   });
-  if (!request) notFound();
+  if (!request) redirect("/dashboard");
 
   const [demoVersions, latestBaseline] =
     kind === "design"

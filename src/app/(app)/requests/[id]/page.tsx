@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/guards";
 import { db } from "@/lib/db";
 import { can } from "@/lib/auth";
@@ -76,7 +76,7 @@ export default async function RequestDetail(
       _count: { select: { stories: true, diagrams: true } },
     },
   });
-  if (!request) notFound();
+  if (!request) redirect("/dashboard");
 
   const company = await db.company.findUnique({
     where: { id: user.companyId },
