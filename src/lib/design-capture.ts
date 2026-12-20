@@ -752,13 +752,26 @@ export async function captureProposedDesignScreens(args: {
   removalIntent: boolean;
   replacement?: { from: string; to: string; type?: "text" | "color" } | null;
   addField?: string;
-  styleFix?: { property: string; terms: string[] } | null;
+  styleFix?: {
+    kind?: "padding" | "buttons";
+    property: string;
+    terms: string[];
+    rounded?: boolean;
+    larger?: boolean;
+  } | null;
+  navAdd?: { label: string; href: string } | null;
+  validationFix?: { message: string } | null;
 }): Promise<Record<string, string>> {
   const baseUrl = (args.previewUrl || "").trim().replace(/\/$/, "");
   if (
     !baseUrl ||
     args.screens.length === 0 ||
-    (!args.removalIntent && !args.replacement && !args.addField && !args.styleFix)
+    (!args.removalIntent &&
+      !args.replacement &&
+      !args.addField &&
+      !args.styleFix &&
+      !args.navAdd &&
+      !args.validationFix)
   ) {
     return {};
   }
@@ -770,7 +783,16 @@ export async function captureProposedDesignScreens(args: {
     )
   );
   if (args.removalIntent && terms.length === 0) return {};
-  if (!args.removalIntent && !args.replacement && !args.addField && !args.styleFix) return {};
+  if (
+    !args.removalIntent &&
+    !args.replacement &&
+    !args.addField &&
+    !args.styleFix &&
+    !args.navAdd &&
+    !args.validationFix
+  ) {
+    return {};
+  }
 
   const { chromium } = await import("playwright-core");
   const browser = await chromium.launch({
@@ -825,7 +847,73 @@ export async function captureProposedDesignScreens(args: {
           }
           return removedTargets.length;
         })()`));
-        } else if (!args.replacement && !args.addField && args.styleFix) {
+        } else if (!args.replacement && args.navAdd) {
+          removed = Number(
+            await page.evaluate(`(() => {
+              const label = ${JSON.stringify(args.navAdd!.label)};
+              const href = ${JSON.stringify(args.navAdd!.href)};
+              const nav = document.querySelector("header nav, header, nav");
+              if (!nav) return 0;
+              const links = Array.from(nav.querySelectorAll("a[href]"));
+              const template = links[links.length - 1];
+              if (template && template.parentElement) {
+                const clone = template.cloneNode(true);
+                clone.textContent = label;
+                clone.setAttribute("href", href);
+                template.parentElement.insertBefore(clone, template.nextSibling);
+              } else {
+                const a = document.createElement("a");
+                a.href = href;
+                a.textContent = label;
+                a.style.marginLeft = "16px";
+                nav.appendChild(a);
+              }
+              return 1;
+            })()`)
+          );
+        } else if (!args.replacement && args.validationFix) {
+          removed = Number(
+            await page.evaluate(`(() => {
+              const message = ${JSON.stringify(args.validationFix!.message)};
+              const input = document.querySelector('input[type="email"], input[name*="email" i], input[placeholder*="email" i]');
+              if (!input) return 0;
+              input.value = "not-an-email";
+              input.dispatchEvent(new Event("input", { bubbles: true }));
+              input.style.borderColor = "#b42318";
+              const existing = input.parentElement ? input.parentElement.querySelector(".ws-injected-error") : null;
+              if (existing) existing.remove();
+              const error = document.createElement("div");
+              error.className = "ws-injected-error";
+              error.textContent = message;
+              error.style.color = "#b42318";
+              error.style.fontSize = "12px";
+              error.style.marginTop = "6px";
+              error.style.lineHeight = "1.4";
+              (input.parentElement || input).insertBefore(error, input.nextSibling);
+              return 1;
+            })()`)
+          );
+        } else if (!args.replacement && !args.addField && args.styleFix?.kind === "buttons") {
+          removed = Number(
+            await page.evaluate(`(() => {
+              const rounded = ${JSON.stringify(Boolean(args.styleFix?.rounded))};
+              const larger = ${JSON.stringify(Boolean(args.styleFix?.larger))};
+              const buttons = Array.from(document.querySelectorAll("button, .btn, a.btn, [class*='btn-primary']"));
+              for (const el of buttons) {
+                const cs = getComputedStyle(el);
+                if (rounded) el.style.borderRadius = "999px";
+                if (larger) {
+                  el.style.paddingTop = (parseFloat(cs.paddingTop) || 8) + 2 + "px";
+                  el.style.paddingBottom = (parseFloat(cs.paddingBottom) || 8) + 2 + "px";
+                  el.style.paddingLeft = (parseFloat(cs.paddingLeft) || 12) + 4 + "px";
+                  el.style.paddingRight = (parseFloat(cs.paddingRight) || 12) + 4 + "px";
+                  el.style.fontSize = (parseFloat(cs.fontSize) || 14) * 1.08 + "px";
+                }
+              }
+              return buttons.length;
+            })()`)
+          );
+        } else if (!args.replacement && !args.addField && !args.navAdd && !args.validationFix && args.styleFix) {
           removed = Number(
             await page.evaluate(`(() => {
               const terms = ${JSON.stringify(args.styleFix.terms)};

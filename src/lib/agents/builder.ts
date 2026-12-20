@@ -158,11 +158,17 @@ Return the files to read as JSON.`,
   });
 
   // Step 2: generate the concrete changes, grounded in tree + real contents.
-  const plannedPaths = plan.files
-    .map((p) => String(p).trim().replace(/^\.\//, "").replace(/^\/+/, ""))
-    .filter(Boolean);
+  const pathLikeValue = (value: string) =>
+    !/\s/.test(value) && (value.includes("/") || /\.[a-z0-9]{1,6}$/i.test(value));
+  const rawPlanFiles = plan.files.map((p) => String(p).trim()).filter(Boolean);
+  const plannedPaths = rawPlanFiles
+    .map((p) => p.replace(/^\.\//, "").replace(/^\/+/, ""))
+    .filter((p) => pathLikeValue(p));
+  const hasProsePlanFiles = rawPlanFiles.some((p) => !pathLikeValue(p));
   const allPlannedNew =
-    plannedPaths.length > 0 && plannedPaths.every((path) => !sourceFiles.includes(path));
+    !hasProsePlanFiles &&
+    plannedPaths.length > 0 &&
+    plannedPaths.every((path) => !sourceFiles.includes(path));
   let realConventionBlock = "";
   if (allPlannedNew) {
     const samples = [
@@ -348,15 +354,20 @@ Return the files to read as JSON.`,
 
   const pathLike = (value: string) =>
     !/\s/.test(value) && (value.includes("/") || /\.[a-z0-9]{1,6}$/i.test(value));
-  const plannedFilesClean = input.planFiles
-    .map((path) => String(path).trim().replace(/^\.\//, "").replace(/^\/+/, ""))
+  const rawInputPlanFiles = input.planFiles.map((path) => String(path).trim()).filter(Boolean);
+  const plannedFilesClean = rawInputPlanFiles
+    .map((path) => path.replace(/^\.\//, "").replace(/^\/+/, ""))
     .filter((path) => path && pathLike(path));
+  const hasProseInputPlanFiles = rawInputPlanFiles.some((p) => !pathLike(p));
   const allPlannedNew =
-    plannedFilesClean.length > 0 && plannedFilesClean.every((path) => !sourceFiles.includes(path));
+    !hasProseInputPlanFiles &&
+    plannedFilesClean.length > 0 &&
+    plannedFilesClean.every((path) => !sourceFiles.includes(path));
   const allNewRequest =
     /\b(add|new|create)\b/i.test(`${input.title} ${input.description}`) &&
-    /\b(page|screen|feature|module|section)\b/i.test(`${input.title} ${input.description}`);
-  const useNewFilePrompt = allPlannedNew || (plannedFilesClean.length === 0 && allNewRequest);
+    /\b(page|screen|dashboard|feature|module|section)\b/i.test(`${input.title} ${input.description}`);
+  const useNewFilePrompt =
+    allPlannedNew || (plannedFilesClean.length === 0 && allNewRequest && !hasProseInputPlanFiles);
   let conventionBlock = "";
   if (useNewFilePrompt) {
     const samples = [

@@ -321,6 +321,69 @@ function buildNewFileHunks(contents: string): CodeHunk[] {
   ];
 }
 
+/** Apply a deterministic button style change (rounded / slightly larger) to CSS. */
+function applyButtonStyleCss(
+  content: string,
+  opts: { rounded: boolean; larger: boolean }
+): string {
+  return content.replace(
+    /([^{}]*\b(?:\.btn[\w-]*|button)\b[^{}]*\{)([^{}]*)(\})/gi,
+    (full, head: string, body: string, tail: string) => {
+      let next = body;
+      if (opts.rounded && /border-radius\s*:/i.test(next)) {
+        next = next.replace(/border-radius\s*:[^;]+;/i, "border-radius: 999px;");
+      }
+      if (opts.larger) {
+        next = next.replace(/padding\s*:\s*([^;]+);/i, (match, value: string) => {
+          const adjusted = value.replace(/(-?\d+(?:\.\d+)?)px/g, (_m, num: string) => {
+            const n = parseFloat(num);
+            return `${Math.round((n + (n >= 12 ? 3 : 2)) * 10) / 10}px`;
+          });
+          return adjusted === value ? match : `padding: ${adjusted};`;
+        });
+        next = next.replace(/font-size\s*:\s*([\d.]+)px;/i, (_m, num: string) => {
+          const nextSize = Math.round(parseFloat(num) * 1.08 * 10) / 10;
+          return `font-size: ${nextSize}px;`;
+        });
+      }
+      return `${head}${next}${tail}`;
+    }
+  );
+}
+
+/** Insert a new navigation link following the file's existing nav item pattern. */
+function insertNavLink(content: string, label: string, href: string): string {
+  const arrayItem = /^(\s*)\{\s*href:\s*["'][^"']+["'],\s*label:\s*["'][^"']+["']\s*\},?\s*$/m;
+  const lines = content.split(/\r?\n/);
+  let lastIndex = -1;
+  let indent = "  ";
+  for (let i = 0; i < lines.length; i++) {
+    const match = arrayItem.exec(lines[i]);
+    if (match) {
+      lastIndex = i;
+      indent = match[1];
+    }
+  }
+  if (lastIndex >= 0) {
+    const entry = `${indent}{ href: "${href}", label: "${label}" },`;
+    lines.splice(lastIndex + 1, 0, entry);
+    return lines.join("\n");
+  }
+  const linkPattern = /^(\s*)<Link\s+href=["'][^"']+["'][^>]*>[^<]+<\/Link>/m;
+  for (let i = 0; i < lines.length; i++) {
+    const match = linkPattern.exec(lines[i]);
+    if (match) {
+      lastIndex = i;
+      indent = match[1];
+    }
+  }
+  if (lastIndex >= 0) {
+    lines.splice(lastIndex + 1, 0, `${indent}<Link href="${href}">${label}</Link>`);
+    return lines.join("\n");
+  }
+  return content;
+}
+
 /** Build a concrete before/after hunk that replaces the old copy with new copy. */
 function buildReplacementHunks(
   content: string,
@@ -1528,7 +1591,7 @@ async function buildBundleContext(
 
   // Read the strongest candidate files from the pinned baseline commit and
   // turn the request into real before/after hunks (not just file names).
-  const removalIntent = /\b(remove|removing|don'?t want|do not want|hide|no longer|get rid|disable)\b/i.test(
+  const removalIntent = /\b(remove|removing|don'?t want|do not want|hide|no longer|get rid|disable|not shown|isn'?t shown|should not show|shouldn'?t show)\b/i.test(
     scopeSource
   );
   const colorReplacement = extractColorReplacement(`${request.title} ${request.description}`);
@@ -1540,17 +1603,55 @@ async function buildBundleContext(
   );
   const addField = addFieldMatch ? addFieldMatch[1].trim() : "";
   const scopeText = `${request.title} ${request.description}`.toLowerCase();
-  const styleFix =
+  const equalPaddingFix =
     /\b(padding|spacing|margin)\b/.test(scopeText) &&
-    /\b(equal|same|symmetr\w*|top and bottom|bottom and top|balanced)\b/.test(scopeText)
+    /\b(equal|same|symmetr\w*|top and bottom|bottom and top|balanced)\b/.test(scopeText);
+  const buttonStyleIntent =
+    !equalPaddingFix &&
+    /\bbuttons?\b/.test(scopeText) &&
+    /\b(round(?:ed|er)?|radius|larger|bigger|size)\b/.test(scopeText);
+  const styleFix = equalPaddingFix
+    ? {
+        kind: "padding" as const,
+        property: "padding",
+        rounded: false,
+        larger: false,
+        terms: scopeBase.filter(
+          (word) =>
+            !["padding", "equal", "same", "bottom", "spacing", "margin", "balanced"].includes(
+              word
+            )
+        ),
+      }
+    : buttonStyleIntent
       ? {
-          property: "padding",
-          terms: scopeBase.filter(
-            (word) =>
-              !["padding", "equal", "same", "bottom", "spacing", "margin", "balanced"].includes(
-                word
-              )
-          ),
+          kind: "buttons" as const,
+          property: "button",
+          rounded: /round|radius/.test(scopeText),
+          larger: /larger|bigger|size/.test(scopeText),
+          terms: ["button", "btn"],
+        }
+      : null;
+  const navLinkMatch = `${request.title} ${request.description}`.match(
+    /\badd\s+(?:a\s+)?([a-z][a-z0-9 ]{1,24}?)\s+link\b/i
+  );
+  const navAdd =
+    navLinkMatch && /\b(header|nav|navigation|menu)\b/i.test(scopeText)
+      ? {
+          label: navLinkMatch[1]
+            .trim()
+            .replace(/\b\w/g, (char) => char.toUpperCase()),
+          href: `/${navLinkMatch[1]
+            .trim()
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, "-")
+            .replace(/^-+|-+$/g, "")}`,
+        }
+      : null;
+  const validationFix =
+    /\b(validation error|error message|clearer error|invalid email)\b/i.test(scopeText)
+      ? {
+          message: "Please enter a valid email address (for example name@example.com).",
         }
       : null;
   if (repo) {
@@ -1558,6 +1659,7 @@ async function buildBundleContext(
     const token = await getCompanyGithubToken(companyId).catch(() => null);
     if (token) {
       let replacementMatches: BundleContext["affectedFiles"] = [];
+      let removalNotFound = false;
       const contentActionWords = new Set([
         "remove",
         "removing",
@@ -1657,6 +1759,50 @@ async function buildBundleContext(
           if (navMatches.length > 0) matches = navMatches;
         }
         replacementMatches = matches.slice(0, 4).map((item) => item.file);
+        if (replacementMatches.length === 0) removalNotFound = true;
+      } else if (styleFix?.kind === "buttons") {
+        const cssPaths = baselinePaths
+          .filter((path) => /\.(css|scss|less)$/i.test(path))
+          .filter((path) => !/(node_modules|\.next|dist|build)/i.test(path))
+          .slice(0, 12);
+        for (const path of cssPaths) {
+          const content = await readBaselineSource(token, repo, path, ref);
+          if (!content) continue;
+          const updated = applyButtonStyleCss(content, {
+            rounded: styleFix.rounded,
+            larger: styleFix.larger,
+          });
+          if (updated === content) continue;
+          const hunks = buildWholeFileHunks(content, updated);
+          if (hunks.length === 0) continue;
+          replacementMatches.push({
+            path,
+            action: "update",
+            change: `Update primary button style${styleFix.rounded ? " (rounded)" : ""}${styleFix.larger ? " (slightly larger)" : ""}`,
+            hunks,
+          });
+        }
+      } else if (navAdd) {
+        const navPath =
+          baselinePaths.find((path) => /(^|\/)header\.(tsx?|jsx?)$/i.test(path)) ||
+          baselinePaths.find((path) => /(^|\/)(nav|navigation)\.(tsx?|jsx?)$/i.test(path));
+        if (navPath) {
+          const content = await readBaselineSource(token, repo, navPath, ref);
+          if (content) {
+            const updated = insertNavLink(content, navAdd.label, navAdd.href);
+            if (updated !== content) {
+              const hunks = buildWholeFileHunks(content, updated);
+              if (hunks.length > 0) {
+                replacementMatches.push({
+                  path: navPath,
+                  action: "update",
+                  change: `Add ${navAdd.label} link (${navAdd.href}) to navigation`,
+                  hunks,
+                });
+              }
+            }
+          }
+        }
       } else if (colorReplacement) {
         const textPaths = baselinePaths
           .filter((path) => /\.(tsx?|jsx?|css|scss|less|html|json|svg|vue|svelte)$/i.test(path))
@@ -1686,6 +1832,8 @@ async function buildBundleContext(
       }
       if (replacementMatches.length > 0) {
         affectedFiles.splice(0, affectedFiles.length, ...replacementMatches);
+      } else if (removalNotFound) {
+        affectedFiles.length = 0;
       } else {
       const candidates = affectedFiles
         .filter((file) => file.action === "update")
@@ -1733,9 +1881,12 @@ async function buildBundleContext(
       }
       if (
         options?.includeCodeProposal !== false &&
+        !removalNotFound &&
         !copyReplacement &&
         !removalIntent &&
         !colorReplacement &&
+        styleFix?.kind !== "buttons" &&
+        !navAdd &&
         features.ai &&
         aiReady() &&
         (request.stories.length > 0 || options?.allowCodeWithoutStories) &&
@@ -1925,6 +2076,35 @@ async function buildBundleContext(
     }
   }
 
+  const visualFixFallback =
+    styleFix?.kind === "buttons" ||
+    Boolean(navAdd) ||
+    Boolean(validationFix);
+  if (visualFixFallback && design.states.length > 0) {
+    const genericScreen =
+      proposed.length === 0 || proposed.every((screen) => screen.route === "/feature");
+    if (genericScreen || styleFix?.kind === "buttons" || navAdd) {
+      const primaryStates = design.states
+        .filter((state) => (state.kind === "auth" || state.kind === "page") && state.route)
+        .filter((state, index, arr) => arr.findIndex((item) => item.route === state.route) === index)
+        .slice(0, styleFix?.kind === "buttons" ? 2 : 1);
+      if (primaryStates.length > 0) {
+        for (const state of primaryStates) {
+          if (!affected.some((item) => item.id && item.id === state.id)) affected.push(state);
+        }
+        proposed = primaryStates.map((state) => ({
+          name: state.name,
+          route: state.route,
+          change: "changed",
+          purpose: `${request.title}`,
+          changes: acceptanceCriteria.slice(0, 4),
+          states: [state.state],
+          baselineId: state.id,
+        }));
+      }
+    }
+  }
+
   if (colorReplacement && design.states.length > 0) {
     const genericNew = proposed.length === 0 || proposed.every((screen) => screen.route === "/feature");
     if (genericNew) {
@@ -1956,7 +2136,13 @@ async function buildBundleContext(
     options?.includeDesignShots !== false &&
     design.previewUrl &&
     proposed.length > 0 &&
-    (removalIntent || copyReplacement || colorReplacement || addField || styleFix)
+    (removalIntent ||
+      copyReplacement ||
+      colorReplacement ||
+      addField ||
+      styleFix ||
+      navAdd ||
+      validationFix)
   ) {
     const genericScreenTerms = new Set([
       "sign",
@@ -2005,8 +2191,13 @@ async function buildBundleContext(
           : null,
       addField: addField || undefined,
       styleFix: styleFix || undefined,
+      navAdd: navAdd || undefined,
+      validationFix: validationFix || undefined,
     }).catch(() => ({}));
-    if ((copyReplacement || colorReplacement || addField || styleFix) && proposed.length > 0) {
+    if (
+      (copyReplacement || colorReplacement || addField || styleFix || navAdd || validationFix) &&
+      proposed.length > 0
+    ) {
       // For copy changes only keep screens where the old copy was actually
       // found and replaced on the live page.
       const matchingScreens = proposed.filter((screen) =>
