@@ -1824,6 +1824,11 @@ async function buildBundleContext(companyId: string, requestId: string): Promise
           )
           .filter((state): state is DemoBaselineScreen => Boolean(state));
         if (routeStates.length > 0) {
+          for (const state of routeStates) {
+            if (!affected.some((item) => item.id && item.id === state.id)) {
+              affected.push(state);
+            }
+          }
           proposed = routeStates.slice(0, 2).map((state) => ({
             name: state.name,
             route: state.route,
