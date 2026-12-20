@@ -379,7 +379,7 @@ Return the files to read as JSON.`,
     for (const path of samples.slice(0, 3)) {
       const file = await getFile(client, path, base);
       if (file) {
-        parts.push(`=== ${path} (existing convention sample) ===\n${file.contents.slice(0, 3500)}`);
+        parts.push(`=== ${path} (existing convention sample) ===\n${file.contents.slice(0, 2600)}`);
       }
     }
     if (parts.length > 0) {
@@ -394,15 +394,22 @@ Return the files to read as JSON.`,
       }
     }
   }
+  const newFileBlock = `Request: ${input.title}
+${input.description}
+
+Acceptance criteria:
+${input.acceptanceCriteria.slice(0, 4).map((c, i) => `${i + 1}. ${c}`).join("\n") || "(none)"}
+
+Plan summary: ${input.planSummary || input.title}`;
   const json = useNewFilePrompt
     ? await completeJson({
-        system: `You are a senior engineer adding focused new files to an existing Next.js App Router + TypeScript app. Reply with one JSON object only: { "summary": string, "files": [{ "path": string, "contents": string }] }. ${allPlannedNew ? "Use the exact planned paths." : "Choose the new file path(s) yourself following the repository's App Router structure (page.tsx + api route where relevant)."} Keep each new file concise and minimal (roughly 30-90 lines, no comments or boilerplate). Use the existing repository conventions from the samples rather than inventing new libraries or storage.`,
-        user: `${requestBlock}
+        system: `You are a senior engineer adding focused new files to an existing Next.js App Router + TypeScript app. Reply with one JSON object only: { "summary": string, "files": [{ "path": string, "contents": string }] }. ${allPlannedNew ? "Use the exact planned paths." : "Choose the new file path(s) yourself following the repository's App Router structure (page.tsx + api route where relevant)."} Return at most 3 files: the page, one small client component if needed, and one API route. Keep each new file concise and minimal (roughly 30-90 lines, no comments or boilerplate). Use the existing repository conventions from the samples rather than inventing new libraries or storage. Respond with the JSON object only; do not reason in the output.`,
+        user: `${newFileBlock}
 
 ${allPlannedNew ? `Create these new files:\n${plannedFilesClean.join("\n")}` : "Create the new page and supporting API file(s)."}${conventionBlock}
 
 Return the JSON now.`,
-        maxTokens: 6000,
+        maxTokens: 8000,
       })
     : await completeJson({
         system: `${BUILD_SYSTEM}
