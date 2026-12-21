@@ -51,6 +51,7 @@ export async function ensureRailwayPreviewConfig(
   const company = await db.company.findUnique({
     where: { id: companyId },
     select: {
+      githubDefaultRepo: true,
       railwayTokenCipher: true,
       railwayProjectId: true,
       railwayServiceId: true,
@@ -58,6 +59,11 @@ export async function ensureRailwayPreviewConfig(
     },
   });
   if (!company) return { configured: false, reason: "company not found" };
+  const storedToken = decryptSecret(company.railwayTokenCipher);
+  const envRepo = process.env.RAILWAY_PREVIEW_REPO || "";
+  if (!storedToken && envRepo && company.githubDefaultRepo !== envRepo) {
+    return { configured: false, reason: "Railway preview env config is for a different repository" };
+  }
   const token = companyRailwayToken(company.railwayTokenCipher);
   const projectId = company.railwayProjectId || process.env.RAILWAY_PROJECT_ID || "";
   const serviceId = company.railwayServiceId || process.env.RAILWAY_SERVICE_ID || "";
