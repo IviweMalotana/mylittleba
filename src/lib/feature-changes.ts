@@ -2596,20 +2596,76 @@ async function buildBundleContext(
     !hasDeterministicCapture &&
     options?.includeDesignShots !== false &&
     design.previewUrl &&
-    proposed.length > 0 &&
     features.ai &&
     aiReady()
   ) {
     try {
+      const requestTextAll = `${request.title} ${request.description}`;
+      const urlMatch = requestTextAll.match(/https?:\/\/[^\s)]+/i);
+      let hintedRoute = "";
+      if (urlMatch) {
+        try {
+          hintedRoute = new URL(urlMatch[0]).pathname || "/";
+        } catch {
+          hintedRoute = "";
+        }
+      }
+      if (!hintedRoute) {
+        const hints: Array<[RegExp, string]> = [
+          [/\bhome\s*page\b|\bhomepage\b|\bhome\b/i, "/"],
+          [/\bcontact(?:\s+page|\s+form)?\b/i, "/contact"],
+          [/\bfind(?:\s+page|\s+offers)?\b/i, "/find"],
+          [/\blogin\b|\bsign[ -]?in\b/i, "/account/login"],
+          [/\babout(?:\s+page)?\b/i, "/about"],
+        ];
+        hintedRoute = hints.find(([pattern]) => pattern.test(requestTextAll))?.[1] ?? "/";
+      }
       const routeList = design.states
         .filter((state) => (state.kind === "auth" || state.kind === "page") && state.route)
         .map((state) => `${state.route} :: ${state.name} :: ${state.kind}/${state.state}`)
         .slice(0, 40)
         .join("\n");
+      const describeControls = async (routePath: string): Promise<string> => {
+        try {
+          const base = design.previewUrl.replace(/\/$/, "");
+          const res = await fetch(`${base}${routePath}`, {
+            signal: AbortSignal.timeout(6000),
+            headers: { "User-Agent": "MyLittleBA" },
+          });
+          if (!res.ok) return "";
+          const html = await res.text();
+          const lines: string[] = [];
+          for (const match of html.matchAll(/<(input|select|textarea|button)\b([^>]*)>/gi)) {
+            const tag = match[1].toLowerCase();
+            const attrs = match[2] ?? "";
+            const pick = (name: string) =>
+              attrs.match(new RegExp(`${name}=["']([^"']*)["']`, "i"))?.[1] ?? "";
+            const type = pick("type");
+            const cls = pick("class").slice(0, 90);
+            const placeholder = pick("placeholder").slice(0, 45);
+            const aria = pick("aria-label").slice(0, 45);
+            const name = pick("name").slice(0, 40);
+            lines.push(
+              `<${tag}${type ? ` type="${type}"` : ""}${cls ? ` class="${cls}"` : ""}${
+                name ? ` name="${name}"` : ""
+              }${placeholder ? ` placeholder="${placeholder}"` : ""}${
+                aria ? ` aria-label="${aria}"` : ""
+              }>`
+            );
+            if (lines.length >= 35) break;
+          }
+          return lines.join("\n");
+        } catch {
+          return "";
+        }
+      };
+      const targetControls = await describeControls(hintedRoute);
+      const referenceControls =
+        hintedRoute !== "/find" ? await describeControls("/find") : "";
       const json = await completeJson({
-        system: `You convert a website UI change request into one compact JSON visual edit plan. Reply with JSON only using keys: route (pick an exact existing route from the list that contains the target) and edits (array of 1 to 5 edit objects; if the request asks for several changes, return each as a separate edit in order). Each edit object uses keys: action ("remove" | "hide" | "replace_text" | "style" | "add_control" | "add_section" | "set_attribute" | "none"), targetText (exact visible text or closest phrase from the request describing the element to target), replacementText, selector (optional CSS selector hint), styleProperty (CSS property for style), styleValue (CSS value e.g. #1E3A8A, 999px, 24px, 18px), styles (optional object of CSS property/value pairs), controlType (text|email|search|button|textarea|select), controlLabel, controlPlaceholder, nearText, sectionTitle, sectionText, bullets (string array), attribute, attributeValue, position (before|after), all (boolean to apply to all selector matches). Map any phrasing like "make X blue", "round X", "bigger X", "hide X", "add a testimonial section", "change link target", "add a field" to these actions. Use exact visible text copied from the request for targetText. For multi-part requests return multiple edits instead of dropping parts.`,
-        user: `Request: ${request.title}\n${request.description}\n\nExisting screens:\n${routeList || "/ :: Home :: page/Default"}\n\nReturn JSON.`,
-        maxTokens: 700,
+        system: `You convert a website UI change request into one compact JSON visual edit plan. Reply with JSON only using keys: route (pick an exact existing route from the list that contains the target) and edits (array of 1 to 5 edit objects; if the request asks for several changes, return each as a separate edit in order). Each edit object uses keys: action ("remove" | "hide" | "replace_text" | "style" | "add_control" | "add_section" | "set_attribute" | "none"), targetText (exact visible text or closest phrase from the request describing the element to target), replacementText, selector (optional CSS selector hint — use real tag/class/type selectors from the DOM below), styleProperty (CSS property for style), styleValue (CSS value e.g. #1E3A8A, 999px, 24px, 18px), styles (optional object of CSS property/value pairs — for "make X look like Y" copy the relevant visual CSS properties such as background, color, border, border-radius, padding, font-size, height), controlType (text|email|search|button|textarea|select), controlLabel, controlPlaceholder, nearText, sectionTitle, sectionText, bullets (string array), attribute, attributeValue, position (before|after), all (boolean true to apply to every selector match). For consistency requests covering several fields use action "style" with selector targeting all matching controls and all=true. Map any phrasing like "make X blue", "round X", "bigger X", "hide X", "add a testimonial section", "change link target", "add a field" to these actions. Use exact visible text copied from the request for targetText. For multi-part requests return multiple edits instead of dropping parts.`,
+        user: `Request: ${request.title}\n${request.description}\n\nLikely target route: ${hintedRoute}\nReference URL route: /find\n\nExisting screens:\n${routeList || "/ :: Home :: page/Default"}\n\nLive controls on ${hintedRoute}:\n${targetControls || "(none detected)"}\n\nLive controls on reference /find:\n${referenceControls || "(none detected)"}\n\nReturn JSON.`,
+        maxTokens: 900,
       });
       const allowedActions = new Set([
         "remove",
@@ -2663,8 +2719,8 @@ async function buildBundleContext(
         .filter((step): step is GenericEditStep => Boolean(step))
         .slice(0, 6);
       if (steps.length > 0) {
-        let route = asString(json.route);
-        if (!route.startsWith("/")) route = "/";
+        let route = asString(json.route) || hintedRoute;
+        if (!route.startsWith("/")) route = hintedRoute || "/";
         const homeState = design.states.find(
           (item) => item.route === "/" && (item.kind === "auth" || item.kind === "page")
         );
