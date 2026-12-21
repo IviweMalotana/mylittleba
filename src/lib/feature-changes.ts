@@ -2748,6 +2748,27 @@ async function buildBundleContext(
             );
             if (lines.length >= 35) break;
           }
+          for (const match of html.matchAll(/<(a|button)\b([^>]*)>([\s\S]*?)<\/\1>/gi)) {
+            const tag = match[1].toLowerCase();
+            const attrs = match[2] ?? "";
+            const text = (match[3] ?? "")
+              .replace(/<[^>]+>/g, " ")
+              .replace(/\s+/g, " ")
+              .trim()
+              .slice(0, 90);
+            if (!text) continue;
+            const pick = (name: string) =>
+              attrs.match(new RegExp(`${name}=["']([^"']*)["']`, "i"))?.[1] ?? "";
+            const href = pick("href").slice(0, 90);
+            const cls = pick("class").slice(0, 90);
+            const aria = pick("aria-label").slice(0, 60);
+            lines.push(
+              `<${tag}${href ? ` href="${href}"` : ""}${cls ? ` class="${cls}"` : ""}${
+                aria ? ` aria-label="${aria}"` : ""
+              }>${text}</${tag}>`
+            );
+            if (lines.length >= 65) break;
+          }
           return lines.join("\n");
         } catch {
           return "";
@@ -2759,7 +2780,7 @@ async function buildBundleContext(
           ? await describeControls(referenceRoute)
           : "";
       const json = await completeJson({
-        system: `You convert a website UI change request into one compact JSON visual edit plan. Reply with JSON only using keys: route (pick an exact existing route from the list that contains the target) and edits (array of 1 to 5 edit objects; if the request asks for several changes, return each as a separate edit in order). Each edit object uses keys: action ("remove" | "hide" | "replace_text" | "style" | "add_control" | "add_section" | "set_attribute" | "none"), targetText (exact visible text or closest phrase from the request describing the element to target), replacementText, selector (optional CSS selector hint — use real tag/class/type selectors from the DOM below), styleProperty (CSS property for style), styleValue (CSS value e.g. #1E3A8A, 999px, 24px, 18px), styles (optional object of CSS property/value pairs — for "make X look like Y" copy the relevant visual CSS properties such as background, color, border, border-radius, padding, font-size, height), controlType (text|email|search|button|textarea|select), controlLabel, controlPlaceholder, nearText, sectionTitle, sectionText, bullets (string array), attribute, attributeValue, position (before|after), all (boolean true to apply to every selector match). For consistency requests covering several fields use action "style" with selector targeting all matching controls and all=true. Map any phrasing like "make X blue", "round X", "bigger X", "hide X", "add a testimonial section", "change link target", "add a field" to these actions. Use exact visible text copied from the request for targetText. For multi-part requests return multiple edits instead of dropping parts.`,
+        system: `You convert a website UI change request into one compact JSON visual edit plan. Reply with JSON only using keys: route (pick an exact existing route from the list that contains the target) and edits (array of 1 to 5 edit objects; if the request asks for several changes, return each as a separate edit in order). Each edit object uses keys: action ("remove" | "hide" | "replace_text" | "style" | "add_control" | "add_section" | "set_attribute" | "none"), targetText (exact visible text or closest phrase from the request describing the element to target), replacementText, selector (precise CSS selector from the live DOM below - include tag plus href/class/aria-label when available, e.g. a[href="/example-path"] or header nav a[href="/example-path"]; never use bare selectors like "a" or "button" for a specific element), styleProperty (CSS property for style), styleValue (CSS value e.g. #1E3A8A, 999px, 24px, 18px), styles (optional object of CSS property/value pairs — for "make X look like Y" copy the relevant visual CSS properties such as background, color, border, border-radius, padding, font-size, height), controlType (text|email|search|button|textarea|select), controlLabel, controlPlaceholder, nearText, sectionTitle, sectionText, bullets (string array), attribute, attributeValue, position (before|after), all (boolean true to apply to every selector match). For consistency requests covering several fields use action "style" with selector targeting all matching controls and all=true. Map any phrasing like "make X blue", "round X", "bigger X", "hide X", "add a testimonial section", "change link target", "add a field" to these actions. Use exact visible text copied from the request for targetText. For multi-part requests return multiple edits instead of dropping parts.`,
         user: `Request: ${request.title}\n${request.description}\n\nLikely target route: ${hintedRoute}\nReference URL route: ${referenceRoute || "(none)"}\n\nExisting screens:\n${routeList || "/ :: Home :: page/Default"}\n\nLive controls on ${hintedRoute}:\n${targetControls || "(none detected)"}\n\nLive controls on reference ${referenceRoute || "(none)"}:\n${referenceControls || "(none detected)"}\n\nReturn JSON.`,
         maxTokens: 900,
       });
@@ -3003,10 +3024,19 @@ async function buildBundleContext(
             );
             if (terms.length === 0) continue;
             const required = Math.max(1, Math.ceil(terms.length * 0.6));
+            const hrefMatch = (step.selector || "").match(/href\s*=\s*["']([^"']+)["']/i);
+            const hrefValue = hrefMatch?.[1] || "";
             for (const path of uiPaths) {
               if (affectedFiles.some((f) => f.path === path)) continue;
               const content = await readBaselineSource(token, repo, path, ref);
               if (!content) continue;
+              if (hrefValue) {
+                const hrefRe = new RegExp(
+                  `href\\s*[:=]\\s*["']${hrefValue.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}["']`,
+                  "i"
+                );
+                if (!hrefRe.test(content)) continue;
+              }
               const lower = content.toLowerCase();
               const hits = terms.filter((word) => lower.includes(word)).length;
               if (hits < required) continue;
