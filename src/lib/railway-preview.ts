@@ -299,6 +299,21 @@ export async function createRailwayBranchPreview(args: {
     }).catch(() => null);
   };
   try {
+    let createdDomainUrl = "";
+    try {
+      const domainRes = await railwayGraphql<{
+        serviceDomainCreate?: { id?: string; domain?: string };
+      }>(
+        token,
+        `mutation($input:ServiceDomainCreateInput!){ serviceDomainCreate(input:$input){ id domain } }`,
+        { input: { environmentId, serviceId } }
+      );
+      if (domainRes.serviceDomainCreate?.domain) {
+        createdDomainUrl = `https://${domainRes.serviceDomainCreate.domain}`;
+      }
+    } catch {
+      /* domain may already exist */
+    }
     const deploy = await railwayGraphql<{ serviceInstanceDeployV2?: string }>(
       token,
       `mutation($commitSha:String!,$environmentId:String!,$serviceId:String!){ serviceInstanceDeployV2(commitSha:$commitSha, environmentId:$environmentId, serviceId:$serviceId) }`,
@@ -335,6 +350,7 @@ export async function createRailwayBranchPreview(args: {
           throw new Error(`Railway preview deployment ${lastStatus.toLowerCase()}.`);
         }
       }
+      if (!url) url = createdDomainUrl;
       if (url) {
         try {
           const res = await fetch(url, { redirect: "manual" });
