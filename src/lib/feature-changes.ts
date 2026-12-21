@@ -2260,7 +2260,7 @@ async function buildBundleContext(
         file.hunks = buildCodeHunks({
           content,
           fileKeywords,
-          removalIntent,
+          removalIntent: removalIntent && !multiActionText,
           changeCopy,
         });
       }
@@ -3010,6 +3010,16 @@ async function buildBundleContext(
               const lower = content.toLowerCase();
               const hits = terms.filter((word) => lower.includes(word)).length;
               if (hits < required) continue;
+              const phraseRe = new RegExp(
+                (step.targetText || "")
+                  .trim()
+                  .split(/\s+/)
+                  .filter(Boolean)
+                  .map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+                  .join("\\s+"),
+                "i"
+              );
+              if (!phraseRe.test(content)) continue;
               const hunks = buildCodeHunks({
                 content,
                 fileKeywords: terms,
