@@ -345,11 +345,20 @@ export function normalizeStories(
       backend: clamp(String(value.backend ?? ""), 600),
       ux: clamp(String(value.ux ?? ""), 600),
       testing: clamp(String(value.testing ?? ""), 600),
-      qaRules: normalizeRules(
-        value.qaRules,
-        criterion,
-        buildUxRule({ criterion, title: input.title, context })
-      ),
+      qaRules: (() => {
+        const fallbackRule = buildUxRule({ criterion, title: input.title, context });
+        const rules = normalizeRules(value.qaRules, criterion, fallbackRule);
+        return rules.map((rule) => {
+          const paths = `${rule.given} ${rule.when}`.match(/\/[a-z0-9][a-z0-9/_-]*/gi) ?? [];
+          const badRoute = paths.some((path) => {
+            const clean = path.replace(/[.,;:)]+$/, "");
+            return clean.length > 1 && !context.routes.includes(clean);
+          });
+          return badRoute
+            ? { ...fallbackRule, criterion: rule.criterion || fallbackRule.criterion }
+            : rule;
+        });
+      })(),
       playwright: String(value.playwright ?? "").slice(0, 4000),
       files,
     });
