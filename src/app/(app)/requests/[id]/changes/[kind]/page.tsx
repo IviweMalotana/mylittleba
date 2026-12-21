@@ -379,6 +379,8 @@ export default async function RequestChangePage(props: {
       : "";
   const couldNotGenerateMessage =
     data.couldNotGenerate && typeof data.message === "string" ? data.message : "";
+  const couldNotGenerateReason =
+    typeof data.couldNotGenerateReason === "string" ? data.couldNotGenerateReason : "";
   const designSystem = (data.designSystem ?? {}) as {
     affected?: boolean;
     components?: string[];
@@ -663,7 +665,9 @@ export default async function RequestChangePage(props: {
                 <div className="panel-body stack">
                   {proposedScreens.length === 0 ? (
                     <p className="small muted" style={{ margin: 0 }}>
-                      {notFoundMessage || "No screen changes were proposed."}
+                      {couldNotGenerateReason
+                        ? `Could not generate — ${couldNotGenerateReason}`
+                        : notFoundMessage || "No screen changes were proposed."}
                     </p>
                   ) : (
                     <div className="ws-beforeafter-list">
@@ -747,7 +751,8 @@ export default async function RequestChangePage(props: {
                                   <div className="ws-mock-missing" style={{ padding: 28, textAlign: "center" }}>
                                     <strong>Could not generate</strong>
                                     <p className="small muted" style={{ margin: "6px 0 0" }}>
-                                      The proposed after preview could not be generated for this screen.
+                                      {couldNotGenerateReason ||
+                                        "The proposed after preview could not be generated for this screen."}
                                     </p>
                                   </div>
                                 )}

@@ -995,9 +995,13 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
         Boolean(screen.name && ctx.designShots[screen.name])
     ).length;
     const missingScreens = ctx.proposedScreens.length - capturedScreens;
+    const couldNotGenerateReason =
+      ctx.proposedScreens.length === 0
+        ? "No affected screen could be resolved for this request."
+        : "The target element could not be located or changed on the live page.";
     const designSummary =
-      ctx.proposedScreens.length > 0 && capturedScreens === 0
-        ? "Could not generate — after preview unavailable"
+      capturedScreens === 0
+        ? `Could not generate — ${couldNotGenerateReason}`
         : `${capturedScreens} screen${capturedScreens === 1 ? "" : "s"} · ${dsAffected ? "design system review" : "design system unchanged"}${
             missingScreens > 0 ? ` · ${missingScreens} could not generate` : ""
           }`;
@@ -1020,6 +1024,7 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
         proposedScreens: ctx.proposedScreens,
         proposedShots: ctx.designShots,
         proposedBeforeShots: ctx.designBeforeShots,
+        couldNotGenerateReason,
         designSystem: {
           affected: dsAffected,
           components: dsAffected ? components : [],
@@ -2593,7 +2598,6 @@ async function buildBundleContext(
         proposed.some((screen) => screen.change === "new" && screen.route !== "/feature"))
   );
   if (
-    !hasDeterministicCapture &&
     options?.includeDesignShots !== false &&
     design.previewUrl &&
     features.ai &&
@@ -2721,62 +2725,63 @@ async function buildBundleContext(
       if (steps.length > 0) {
         let route = asString(json.route) || hintedRoute;
         if (!route.startsWith("/")) route = hintedRoute || "/";
-        const homeState = design.states.find(
-          (item) => item.route === "/" && (item.kind === "auth" || item.kind === "page")
-        );
-        let state = design.states.find(
-          (item) =>
-            item.route === route &&
-            (item.kind === "auth" || item.kind === "page")
-        );
-        if (!state && homeState) {
-          route = "/";
-          state = homeState;
-        }
         const ge: GenericDesignEdit = { ...steps[0], route, edits: steps };
-        if (state) {
-          proposed = [
-            {
-              name: state.name,
-              route: state.route,
+        if (!hasDeterministicCapture) {
+          const homeState = design.states.find(
+            (item) => item.route === "/" && (item.kind === "auth" || item.kind === "page")
+          );
+          let state = design.states.find(
+            (item) =>
+              item.route === route &&
+              (item.kind === "auth" || item.kind === "page")
+          );
+          if (!state && homeState) {
+            route = "/";
+            state = homeState;
+          }
+          ge.route = route;
+          if (state) {
+            proposed = [
+              {
+                name: state.name,
+                route: state.route,
+                change: "changed",
+                purpose: `Requested change: ${request.title}`,
+                changes: acceptanceCriteria.slice(0, 4),
+                states: [state.state],
+                baselineId: state.id,
+              },
+            ];
+            if (!affected.some((item) => item.id && item.id === state.id)) affected.push(state);
+          } else {
+            const segment = route.split("/").filter(Boolean).pop() || "Page";
+            proposed = [
+              {
+                name: segment.replace(/[-_]+/g, " ").replace(/\b\w/g, (char) => char.toUpperCase()),
+                route,
+                change: "changed",
+                purpose: `Requested change: ${request.title}`,
+                changes: acceptanceCriteria.slice(0, 4),
+                states: ["Default"],
+                baselineId: "",
+              },
+            ];
+          }
+          if (
+            route !== "/" &&
+            homeState &&
+            !proposed.some((screen) => screen.route === "/")
+          ) {
+            proposed.push({
+              name: homeState.name,
+              route: homeState.route,
               change: "changed",
               purpose: `Requested change: ${request.title}`,
               changes: acceptanceCriteria.slice(0, 4),
-              states: [state.state],
-              baselineId: state.id,
-            },
-          ];
-          if (!affected.some((item) => item.id && item.id === state.id)) affected.push(state);
-        } else {
-          const segment = route.split("/").filter(Boolean).pop() || "Page";
-          proposed = [
-            {
-              name: segment.replace(/[-_]+/g, " ").replace(/\b\w/g, (char) => char.toUpperCase()),
-              route,
-              change: "changed",
-              purpose: `Requested change: ${request.title}`,
-              changes: acceptanceCriteria.slice(0, 4),
-              states: ["Default"],
-              baselineId: "",
-            },
-          ];
-        }
-        // Try the homepage as a fallback screen when the planned route fails
-        // to contain the target (e.g. header/footer links live on every page).
-        if (
-          route !== "/" &&
-          homeState &&
-          !proposed.some((screen) => screen.route === "/")
-        ) {
-          proposed.push({
-            name: homeState.name,
-            route: homeState.route,
-            change: "changed",
-            purpose: `Requested change: ${request.title}`,
-            changes: acceptanceCriteria.slice(0, 4),
-            states: [homeState.state],
-            baselineId: homeState.id,
-          });
+              states: [homeState.state],
+              baselineId: homeState.id,
+            });
+          }
         }
         genericEdit = ge;
       }
@@ -2845,38 +2850,90 @@ async function buildBundleContext(
       removalIntent && removalTargetTerms.length > 0
         ? removalTargetTerms
         : extractKeywords(scopeSource).filter((term) => !genericScreenTerms.has(term));
-    const capturedDesign = await captureProposedDesignScreens({
-      previewUrl: design.previewUrl,
-      screens: proposed.map((screen) => ({
-        name: screen.name,
-        route: screen.route,
-        changes: screen.changes,
-        purpose: screen.purpose,
-        change: screen.change,
-        baselineId: screen.baselineId,
-      })),
-      designSystem: {
-        primary: design.designSystem?.primary,
-        radius: design.designSystem?.radius,
-        brand: design.designSystem?.brandName,
-      },
-      focusTerms: focusTerms.length > 0 ? focusTerms : scopeBase,
-      removalIntent,
-      replacement: copyReplacement
-        ? { from: copyReplacement.from, to: copyReplacement.to, type: "text" as const }
-        : colorReplacement
-          ? { from: colorReplacement.from, to: colorReplacement.to, type: "color" as const }
-          : null,
-      addField: addField || undefined,
-      styleFix: styleFix || undefined,
-      navAdd: navAdd || undefined,
-      searchAdd: searchAdd || undefined,
-      navScope: /\b(nav|navigation|header|footer|menu)\b/i.test(scopeSource),
-      validationFix: validationFix || undefined,
-      genericEdit: genericEdit || undefined,
-    }).catch(() => ({ shots: {}, beforeShots: {} }));
+    const runCapture = async (ge?: GenericDesignEdit) =>
+      captureProposedDesignScreens({
+        previewUrl: design.previewUrl,
+        screens: proposed.map((screen) => ({
+          name: screen.name,
+          route: screen.route,
+          changes: screen.changes,
+          purpose: screen.purpose,
+          change: screen.change,
+          baselineId: screen.baselineId,
+        })),
+        designSystem: {
+          primary: design.designSystem?.primary,
+          radius: design.designSystem?.radius,
+          brand: design.designSystem?.brandName,
+        },
+        focusTerms: focusTerms.length > 0 ? focusTerms : scopeBase,
+        removalIntent,
+        replacement: copyReplacement
+          ? { from: copyReplacement.from, to: copyReplacement.to, type: "text" as const }
+          : colorReplacement
+            ? { from: colorReplacement.from, to: colorReplacement.to, type: "color" as const }
+            : null,
+        addField: addField || undefined,
+        styleFix: styleFix || undefined,
+        navAdd: navAdd || undefined,
+        searchAdd: searchAdd || undefined,
+        navScope: /\b(nav|navigation|header|footer|menu)\b/i.test(scopeSource),
+        validationFix: validationFix || undefined,
+        genericEdit: ge,
+      }).catch(() => ({ shots: {}, beforeShots: {} }));
+    let capturedDesign = await runCapture(
+      !hasDeterministicCapture ? genericEdit || undefined : undefined
+    );
     designShots = capturedDesign.shots ?? {};
     designBeforeShots = capturedDesign.beforeShots ?? {};
+    if (
+      Object.keys(designShots).length === 0 &&
+      hasDeterministicCapture &&
+      genericEdit
+    ) {
+      const homeState = design.states.find(
+        (item) => item.route === "/" && (item.kind === "auth" || item.kind === "page")
+      );
+      let state = design.states.find(
+        (item) =>
+          item.route === (genericEdit!.route || "/") &&
+          (item.kind === "auth" || item.kind === "page")
+      );
+      if (!state) state = homeState;
+      if (state) {
+        genericEdit.route = state.route;
+        proposed = [
+          {
+            name: state.name,
+            route: state.route,
+            change: "changed",
+            purpose: `Requested change: ${request.title}`,
+            changes: acceptanceCriteria.slice(0, 4),
+            states: [state.state],
+            baselineId: state.id,
+          },
+        ];
+        if (!affected.some((item) => item.id && item.id === state.id)) affected.push(state);
+        if (
+          state.route !== "/" &&
+          homeState &&
+          !proposed.some((screen) => screen.route === "/")
+        ) {
+          proposed.push({
+            name: homeState.name,
+            route: homeState.route,
+            change: "changed",
+            purpose: `Requested change: ${request.title}`,
+            changes: acceptanceCriteria.slice(0, 4),
+            states: [homeState.state],
+            baselineId: homeState.id,
+          });
+        }
+        capturedDesign = await runCapture(genericEdit);
+        designShots = capturedDesign.shots ?? {};
+        designBeforeShots = capturedDesign.beforeShots ?? {};
+      }
+    }
     if (
       (copyReplacement ||
         colorReplacement ||
