@@ -2883,7 +2883,8 @@ async function buildBundleContext(
   }
   // If the AI code proposer produced no grounded diff but the visual planner
   // resolved concrete CSS edits, emit the matching stylesheet change.
-  if (affectedFiles.length === 0 && genericEdit) {
+  const codeWasEmptyBeforePlanner = affectedFiles.length === 0;
+  if (codeWasEmptyBeforePlanner && genericEdit) {
     const plannedSteps =
       genericEdit.edits && genericEdit.edits.length > 0
         ? genericEdit.edits
@@ -2939,6 +2940,94 @@ async function buildBundleContext(
               ),
               hunks,
             });
+          }
+        }
+      }
+    }
+    // Planner-resolved non-CSS edits also produce grounded source diffs:
+    // replace_text and remove/hide steps scan the client's UI files.
+    const nonStyleSteps = plannedSteps.filter(
+      (step) =>
+        step &&
+        (step.action === "replace_text" ||
+          step.action === "remove" ||
+          step.action === "hide") &&
+        step.targetText
+    );
+    if (nonStyleSteps.length > 0 && repo) {
+      const token = await getCompanyGithubToken(companyId).catch(() => null);
+      if (token) {
+        const ref = baseSha || "HEAD";
+        const uiPaths = baselinePaths
+          .filter((path) => /\.(tsx?|jsx?|html|vue|svelte)$/i.test(path))
+          .filter((path) => /^(src\/)?(app|components?|content)\//i.test(path))
+          .filter((path) => !/(node_modules|\.next|dist|build)/i.test(path))
+          .filter(
+            (path) =>
+              /^(src\/)?components?\//i.test(path) ||
+              !/(^|\/)\(admin\)\//i.test(path)
+          )
+          .slice(0, 90);
+        for (const step of nonStyleSteps) {
+          if (step.action === "replace_text" && step.replacementText) {
+            const from = step.targetText || "";
+            const to = step.replacementText;
+            const regex = phraseRegex(from);
+            for (const path of uiPaths) {
+              if (affectedFiles.some((f) => f.path === path)) continue;
+              const content = await readBaselineSource(token, repo, path, ref);
+              if (!content || !regex.test(content)) continue;
+              const hunks = buildReplacementHunks(content, { from, to });
+              if (hunks.length === 0) continue;
+              affectedFiles.push({
+                path,
+                action: "update",
+                change: truncate(`Replace "${truncate(from, 80)}" with "${truncate(to, 80)}"`, 220),
+                hunks,
+              });
+              break;
+            }
+          } else if (step.action === "remove" || step.action === "hide") {
+            const stop = new Set([
+              "the", "and", "for", "with", "this", "that", "from", "into", "onto",
+              "button", "buttons", "link", "links", "page", "screen", "site",
+              "hide", "remove", "removed", "change", "make", "field", "input",
+              "label", "text", "near", "below", "above", "all", "one",
+            ]);
+            const terms = Array.from(
+              new Set(
+                ((step.targetText || "").toLowerCase().match(/[a-z0-9']+/g) ?? []).filter(
+                  (word) => word.length >= 3 && !stop.has(word)
+                )
+              )
+            );
+            if (terms.length === 0) continue;
+            const required = Math.max(1, Math.ceil(terms.length * 0.6));
+            for (const path of uiPaths) {
+              if (affectedFiles.some((f) => f.path === path)) continue;
+              const content = await readBaselineSource(token, repo, path, ref);
+              if (!content) continue;
+              const lower = content.toLowerCase();
+              const hits = terms.filter((word) => lower.includes(word)).length;
+              if (hits < required) continue;
+              const hunks = buildCodeHunks({
+                content,
+                fileKeywords: terms,
+                removalIntent: true,
+                changeCopy: request.description || request.title,
+              });
+              if (hunks.length === 0) continue;
+              affectedFiles.push({
+                path,
+                action: "update",
+                change: truncate(
+                  `Remove or hide the matching UI element; keep the rest of the file unchanged`,
+                  220
+                ),
+                hunks,
+              });
+              break;
+            }
           }
         }
       }
