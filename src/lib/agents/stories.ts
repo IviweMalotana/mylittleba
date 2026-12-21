@@ -132,6 +132,66 @@ export function codebaseContextText(context: CodebaseContext): string {
 }
 
 /** Deterministic preparation when the model is unavailable. */
+export function buildUxRule(input: {
+  criterion: string;
+  title: string;
+  context: CodebaseContext;
+}): QaRule {
+  const criterion = input.criterion.replace(/\s+/g, " ").trim();
+  const cleanCriterion = criterion
+    .replace(/\s*Verified by:.*$/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  const criterionLower = criterion.toLowerCase();
+  const titleLower = input.title.toLowerCase();
+  const routes = input.context.routes.length > 0 ? input.context.routes : ["/"];
+  const homeRoute = routes.includes("/") ? "/" : routes[0];
+  const matchRoute = (text: string) => {
+    const matching = routes
+      .filter((route) => route !== "/")
+      .find((route) =>
+        route
+          .toLowerCase()
+          .split(/[^a-z0-9]+/)
+          .filter((part) => part.length >= 3)
+          .some((part) => text.includes(part))
+      );
+    return matching || "";
+  };
+  const mentionsHome = /\b(landing|homepage|home page)\b/.test(criterionLower);
+  const route = mentionsHome
+    ? homeRoute
+    : matchRoute(criterionLower) ||
+      (/\b(landing|homepage|home page)\b/.test(titleLower) ? homeRoute : "") ||
+      matchRoute(titleLower) ||
+      homeRoute;
+  const routeName =
+    route === "/" ? "landing page (/)" : `${route} page`;
+  const screenshotAction = /\b(upload|screenshot|drop|drag|file|image)\b/.test(criterionLower);
+  let when = `I open ${route} and use the affected control as a customer would`;
+  if (screenshotAction && /\b(reject|invalid|unsupported|too large|error|message)\b/.test(criterionLower)) {
+    when = `I open ${route}, click the upload area and choose an unsupported or oversized image file`;
+  } else if (screenshotAction) {
+    when = `I open ${route}, click the upload area and choose a screenshot image file`;
+  } else if (/\b(remove|removed|hidden|no longer|not shown)\b/.test(criterionLower)) {
+    when = `I open ${route} and look at the area where the removed element used to appear`;
+  } else if (/\b(link|navigation|header|footer|menu)\b/.test(criterionLower)) {
+    when = `I open ${route} and click the affected link in the navigation`;
+  } else if (/\b(form|field|input|email|type|enter|submit)\b/.test(criterionLower)) {
+    when = `I open ${route}, fill in the visible form fields and click the submit button`;
+  } else if (/\b(button|click|cta)\b/.test(criterionLower)) {
+    when = `I open ${route} and click the affected button`;
+  } else if (/\b(colour|color|style|look|design|layout|padding|spacing)\b/.test(criterionLower)) {
+    when = `I open ${route} and look at the affected visual area on screen`;
+  }
+  return {
+    criterion: cleanCriterion,
+    given: `I am on the ${routeName} as a signed-out customer in a desktop browser`,
+    when,
+    then: cleanCriterion.replace(/^the\s+/i, "the ").replace(/^./, (c) => c.toUpperCase()),
+  };
+}
+
 export function fallbackStories(
   input: { title: string; acceptanceCriteria: string[]; files: string[] },
   context: CodebaseContext
@@ -142,13 +202,21 @@ export function fallbackStories(
 
   return criteria.slice(0, 8).map((criterion, index) => {
     const size: StorySize = input.files.length > 4 ? "L" : input.files.length > 1 ? "M" : "S";
+    const rule = buildUxRule({ criterion, title: input.title, context });
+    const lower = `${input.title} ${criterion}`.toLowerCase();
+    const role = /\b(admin|owner|staff)\b/.test(lower)
+      ? "site admin"
+      : /\b(customer|shopper|visitor|guest)\b/.test(lower)
+        ? "customer"
+        : "site visitor";
+    const want = rule.criterion.replace(/^The\s+/i, "the ");
     return {
       key: `S${index + 1}`,
       epic: input.title,
-      title: criterion.length > 90 ? `${criterion.slice(0, 89)}…` : criterion,
-      asA: "user of the product",
-      iWant: criterion,
-      soThat: "the change can be accepted and verified",
+      title: criterion.length > 90 ? `${criterion.slice(0, 89)}.` : criterion,
+      asA: role,
+      iWant: want,
+      soThat: "I can see the expected result on screen and continue without confusion or errors",
       acceptance: [criterion],
       size,
       points: POINTS[size],
@@ -159,30 +227,26 @@ export function fallbackStories(
       backend: context.apis.length
         ? `Check the routes/APIs involved: ${context.apis.slice(0, 4).join(", ")}.`
         : "Confirm whether the data model or an API contract changes.",
-      ux: "Confirm the flow, states and copy for this criterion before build.",
-      testing: `Add a check for: ${criterion}`,
-      qaRules: [
-        {
-          criterion,
-          given: "the change is deployed to the test environment",
-          when: "I exercise the affected flow",
-          then: criterion,
-        },
-      ],
-      playwright: playwrightDraft(criterion, index + 1),
+      ux: `Open ${rule.given.replace(/^I am on the /, "").replace(/ as a signed-out.*$/, "")} and verify the visible result by clicking through the flow like a customer.`,
+      testing: `In a real browser: ${rule.given}. ${rule.when}. Confirm: ${rule.then}`,
+      qaRules: [rule],
+      playwright: playwrightDraft(rule, index + 1),
       files: input.files.slice(0, 6),
     };
   });
 }
 
-function playwrightDraft(criterion: string, index: number): string {
-  const safe = criterion.replace(/'/g, "\\'").slice(0, 160);
+function playwrightDraft(rule: QaRule, index: number): string {
+  const safe = rule.then.replace(/'/g, "\\'").slice(0, 160);
+  const title = `S${index}: ${rule.criterion.replace(/'/g, "\\'").slice(0, 80)}`;
   return `import { test, expect } from '@playwright/test';
 
-test('S${index}: ${safe}', async ({ page }) => {
+test('${title}', async ({ page }) => {
+  // UX-first Playwright check: drive the browser like a customer.
   await page.goto(process.env.BASE_URL ?? 'http://localhost:3000');
-  // Replace the selector with the affected screen's control.
-  await expect(page.getByText('${safe}')).toBeVisible();
+  // ${rule.given}
+  // ${rule.when}
+  await expect(page.getByText('${safe}', { exact: false })).toBeVisible();
 });`;
 }
 
@@ -196,9 +260,22 @@ function normalizeSize(raw: unknown): StorySize {
   return STORY_SIZES.find((size) => size === value) ?? "M";
 }
 
-function normalizeRules(raw: unknown, criterion: string): QaRule[] {
-  if (!Array.isArray(raw)) return [];
-  return raw
+function isGenericUxRule(rule: QaRule): boolean {
+  const text = `${rule.given} ${rule.when} ${rule.then}`.toLowerCase();
+  return (
+    /deployed to the test environment|exercise the affected flow|baseline app is available|user performs the feature action|expected result is shown|user follows the feature path/.test(
+      text
+    ) || !rule.given || !rule.when || !rule.then
+  );
+}
+
+function normalizeRules(
+  raw: unknown,
+  criterion: string,
+  fallbackRule?: QaRule
+): QaRule[] {
+  if (!Array.isArray(raw)) return fallbackRule ? [fallbackRule] : [];
+  const rules = raw
     .map((entry) => {
       const value = entry as Record<string, unknown>;
       return {
@@ -209,7 +286,14 @@ function normalizeRules(raw: unknown, criterion: string): QaRule[] {
       };
     })
     .filter((rule) => rule.given || rule.when || rule.then)
-    .slice(0, 6);
+    .slice(0, 6)
+    .map((rule) =>
+      isGenericUxRule(rule) && fallbackRule
+        ? { ...fallbackRule, criterion: rule.criterion || fallbackRule.criterion }
+        : rule
+    );
+  if (rules.length === 0 && fallbackRule) return [fallbackRule];
+  return rules;
 }
 
 /** Validate and normalize the model's stories against the real code context. */
@@ -261,7 +345,11 @@ export function normalizeStories(
       backend: clamp(String(value.backend ?? ""), 600),
       ux: clamp(String(value.ux ?? ""), 600),
       testing: clamp(String(value.testing ?? ""), 600),
-      qaRules: normalizeRules(value.qaRules, criterion),
+      qaRules: normalizeRules(
+        value.qaRules,
+        criterion,
+        buildUxRule({ criterion, title: input.title, context })
+      ),
       playwright: String(value.playwright ?? "").slice(0, 4000),
       files,
     });

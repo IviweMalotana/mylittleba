@@ -9,6 +9,7 @@ import {
 } from "./design-capture";
 import { features } from "./env";
 import { aiReady, completeJson } from "./ai/text";
+import { buildUxRule } from "./agents/stories";
 import {
   buildFeatureDemoHtml,
   type DemoBaselineScreen,
@@ -839,6 +840,38 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
       pairs: [] as unknown[],
     }),
   });
+  const uxContext = {
+    repo: ctx.repo,
+    modules: [] as string[],
+    screens: ctx.design.states.map((state) => state.name),
+    components: ctx.design.designSystem?.components ?? [],
+    routes: Array.from(
+      new Set(ctx.baselinePaths.map(routeFromAppPagePath).filter(Boolean))
+    ),
+    entities: [] as string[],
+    apis: [] as string[],
+    rules: [] as string[],
+    journeys: [] as string[],
+  };
+  const uxRuleFor = (criterion: string, rule?: { criterion?: string; given?: string; when?: string; then?: string }) => {
+    const text = `${rule?.given ?? ""} ${rule?.when ?? ""} ${rule?.then ?? ""}`.toLowerCase();
+    const generic =
+      !rule?.given ||
+      !rule?.when ||
+      !rule?.then ||
+      /deployed to the test environment|exercise the affected flow|baseline app is available|performs the feature action|expected result is shown|follows the feature path/.test(
+        text
+      );
+    if (!generic && rule) {
+      return {
+        criterion: rule.criterion || criterion,
+        given: rule.given as string,
+        when: rule.when as string,
+        then: rule.then as string,
+      };
+    }
+    return buildUxRule({ criterion, title: ctx.title, context: uxContext });
+  };
   if (kind === "code") {
     const files = ctx.affectedFiles;
     const withDiffs = files.filter((file) => (file.hunks ?? []).length > 0);
@@ -1189,23 +1222,21 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
       `# User stories - ${ctx.title}`,
       "",
       ...stories.flatMap((story) => {
-        const rules = story.qaRules.filter(
-          (rule) => rule && (rule.criterion || rule.given || rule.when || rule.then)
-        );
+        const rules = story.qaRules
+          .filter((rule) => rule && (rule.criterion || rule.given || rule.when || rule.then))
+          .map((rule) => uxRuleFor(rule.criterion || story.acceptance[0] || story.title, rule));
         const scenarios =
           rules.length > 0
             ? rules.slice(0, 4).map((rule, index) => ({
-                title: rule.criterion || `Acceptance scenario ${index + 1}`,
-                given: rule.given || "the baseline app is available",
-                when: rule.when || "the user exercises the changed flow",
-                then: rule.then || "the expected result is shown",
+                title: rule.criterion || `UX scenario ${index + 1}`,
+                given: rule.given,
+                when: rule.when,
+                then: rule.then,
               }))
-            : story.acceptance.map((criterion, index) => ({
-                title: `Acceptance scenario ${index + 1}`,
-                given: "the baseline app is available",
-                when: "the user exercises the changed flow",
-                then: criterion,
-              }));
+            : story.acceptance.map((criterion) => {
+                const rule = uxRuleFor(criterion);
+                return { title: rule.criterion, given: rule.given, when: rule.when, then: rule.then };
+              });
         return [
           `## ${story.key} - ${story.title}`,
           "",
@@ -1261,24 +1292,28 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
       then: string;
     }> = [];
     for (const story of ctx.stories) {
-      story.qaRules.forEach((rule, i) => {
-        if (!rule || (!rule.criterion && !rule.given && !rule.when && !rule.then)) return;
+      const indexedRules = story.qaRules
+        .map((rule, i) => ({ rule, i }))
+        .filter(({ rule }) => rule && (rule.criterion || rule.given || rule.when || rule.then));
+      for (const { rule, i } of indexedRules) {
+        const ux = uxRuleFor(rule.criterion || story.acceptance[0] || story.title, rule);
         scenarios.push({
           storyKey: story.key,
-          name: rule.criterion || `${story.title} check ${i + 1}`,
-          given: rule.given || "the baseline app is loaded",
-          when: rule.when || "the user performs the feature action",
-          then: rule.then || "the expected result is shown",
+          name: ux.criterion || `${story.title} check ${i + 1}`,
+          given: ux.given,
+          when: ux.when,
+          then: ux.then,
         });
-      });
-      if (story.qaRules.length === 0) {
+      }
+      if (indexedRules.length === 0) {
         for (const ac of story.acceptance.slice(0, 3)) {
+          const ux = uxRuleFor(ac);
           scenarios.push({
             storyKey: story.key,
-            name: truncate(ac, 120),
-            given: "the user is on the affected screen",
-            when: "the user follows the feature path described in the story",
-            then: ac,
+            name: truncate(ux.criterion, 120),
+            given: ux.given,
+            when: ux.when,
+            then: ux.then,
           });
         }
       }
@@ -1320,7 +1355,7 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
       "",
     ].join("\n");
     return {
-      summary: `${scenarios.length} scenario${scenarios.length === 1 ? "" : "s"} · ${regression.length} regression check${regression.length === 1 ? "" : "s"}`,
+      summary: `${scenarios.length} UX Playwright scenario${scenarios.length === 1 ? "" : "s"} · ${regression.length} regression check${regression.length === 1 ? "" : "s"}`,
       content,
       dataJson: JSON.stringify({
         baseSha: ctx.baseSha,
@@ -1471,49 +1506,6 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
   const removalRequest = /\b(remove|removed|removing|removal|delete|deleting|don'?t want|do not want|hide|no longer|get rid|disable|not shown|isn'?t shown|should not show|shouldn'?t show)\b/i.test(
     bugRequestText
   );
-  if (!removalRequest) {
-    for (const file of ctx.affectedFiles.slice(0, 4)) {
-      risks.push({
-        title: `Impact risk in ${file.path.split("/").pop() || file.path}`,
-        severity: "low",
-        detail: `${file.path} is expected to change (${file.action}). Check callers and edge cases around "${ctx.title}".`,
-        source: "code",
-      });
-    }
-  } else {
-    const removedLines = ctx.affectedFiles.flatMap((file) =>
-      (file.hunks ?? []).flatMap((hunk) =>
-        hunk.before.filter((line) => line.removed).map((line) => line.text)
-      )
-    );
-    const actionMatch = removedLines
-      .map((text) => /action=\{(\w+)\}/.exec(text))
-      .find(Boolean);
-    if (/demo/i.test(`${ctx.title} ${ctx.description}`)) {
-      risks.push({
-        title: "Old demo-owner shortcut links",
-        severity: "medium",
-        detail:
-          "Saved links or bookmarks to the old demo shortcut must redirect to the standard sign-in page without creating a session.",
-        source: "code",
-      });
-    }
-    if (actionMatch) {
-      risks.push({
-        title: `Leftover ${actionMatch[1]} handler or import`,
-        severity: "low",
-        detail: `Removing the UI may leave \`${actionMatch[1]}\` and its import unused. Remove it or make it redirect safely without signing anyone in.`,
-        source: "code",
-      });
-    }
-    risks.push({
-      title: "Tests, docs and copy referencing the removed option",
-      severity: "low",
-      detail:
-        "Search tests, docs and demo scripts for the removed label/button text and update expectations.",
-      source: "code",
-    });
-  }
   const copyOnlyRequest = Boolean(
     extractCopyReplacement(ctx.description) || extractCopyReplacement(ctx.title)
   );
@@ -1524,7 +1516,42 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
     /\b(buttons?|padding|spacing|margin)\b/i.test(bugRequestText) ||
     /\b(link|links|header|nav|navigation|menu)\b/i.test(bugRequestText) ||
     /\b(validation error|error message|clearer error|invalid email)\b/i.test(bugRequestText);
-  if (simpleVisualRequest) risks.length = 0;
+  const titleRule = uxRuleFor(ctx.title);
+  if (!simpleVisualRequest) {
+    for (const screen of ctx.proposedScreens.slice(0, 2)) {
+      const route = screen.route || "/";
+      const sharedCount = ctx.affectedFiles.filter(
+        (file) => /shared|upload|component/i.test(file.path) || file.action === "new"
+      ).length;
+      const severity = sharedCount > 0 || ctx.affectedFiles.length > 2 ? "medium" : "low";
+      const clickAction = titleRule.when
+        .replace(/^I open \/[^\s,]*[,\s]*/i, "")
+        .replace(/^I\s+/i, "");
+      risks.push({
+        title: `Client click-through: ${screen.name}${route ? ` (${route})` : ""}`,
+        severity,
+        detail: `As a signed-out customer in a real browser, open ${route} and ${clickAction}. Confirm: ${titleRule.then}. Click through the affected controls and check there is no visual shift, broken link, dead end, console error or layout jump.`,
+        source: "ux",
+      });
+    }
+    const platformText = `${ctx.title} ${ctx.description} ${ctx.affectedFiles.map((f) => f.path).join(" ")}`;
+    if (/\b(upload|file|image|screenshot)\b/i.test(platformText) && /\b(component|new|shared|refactor|same|align|match)\b/i.test(platformText)) {
+      risks.push({
+        title: "File picker, preview and validation parity in the browser",
+        severity: "medium",
+        detail: "Click the upload area and try a valid image, an unsupported file type, an oversized file, four images, removing one preview and replacing one. Confirm the same accepted types, limits, previews and error messages appear on every screen using the shared uploader.",
+        source: "ux-platform",
+      });
+    }
+    if (ctx.affectedFiles.some((file) => /\/api\/|auth|payment|paystack|db|prisma|checkout|order/i.test(file.path))) {
+      risks.push({
+        title: "Account, payment or data flow behind the UI",
+        severity: "high",
+        detail: "Complete the affected submit/payment/account step in the browser end to end and confirm no permission error, failed request, duplicate action or exposed account data is shown to the customer.",
+        source: "platform",
+      });
+    }
+  }
   const relatedBaselineBugs = simpleVisualRequest
     ? []
     : ctx.baselineBugs.filter(
@@ -1532,13 +1559,17 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
       );
   for (const bug of relatedBaselineBugs.slice(0, 2)) {
     risks.push({
-      title: `Existing baseline issue: ${bug.title}`,
-      severity: bug.severity || "medium",
-      detail: `${bug.detail} Fix or confirm it does not block this change.`,
+      title: `Known baseline issue: ${bug.title}`,
+      severity: (bug.severity || "medium").toLowerCase(),
+      detail: `${bug.detail} Open the affected page in the browser as a customer, follow the click path around "${ctx.title}" and confirm this baseline issue does not interfere with the change.`,
       source: `baseline-${bug.source || "scan"}`,
     });
   }
-  const shownRisks = simpleVisualRequest ? [] : risks.slice(0, 2);
+  const severityRank: Record<string, number> = { high: 0, medium: 1, low: 2 };
+  const deduped = Array.from(
+    new Map(risks.map((risk) => [`${risk.title}|${risk.detail}`, risk])).values()
+  ).sort((a, b) => (severityRank[a.severity] ?? 3) - (severityRank[b.severity] ?? 3));
+  const shownRisks = simpleVisualRequest ? [] : deduped.slice(0, 3);
   const content = shownRisks.length
     ? shownRisks
         .flatMap((risk) => [
@@ -1552,9 +1583,10 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
         ])
         .join("\n")
     : "No remaining bugs or risks - handled in the code change solution.";
+  const highestRisk = shownRisks[0]?.severity?.toLowerCase() || "";
   return {
     summary: shownRisks.length
-      ? `${shownRisks.length} risk${shownRisks.length === 1 ? "" : "s"} remaining`
+      ? `${shownRisks.length} risk${shownRisks.length === 1 ? "" : "s"} remaining · ${highestRisk} risk`
       : "No remaining risks",
     content,
     dataJson: JSON.stringify({

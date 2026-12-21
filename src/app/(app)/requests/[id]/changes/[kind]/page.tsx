@@ -381,6 +381,11 @@ export default async function RequestChangePage(props: {
     data.couldNotGenerate && typeof data.message === "string" ? data.message : "";
   const couldNotGenerateReason =
     typeof data.couldNotGenerateReason === "string" ? data.couldNotGenerateReason : "";
+  const riskItems =
+    kind === "bugs" && Array.isArray(data.bugs)
+      ? (data.bugs as Array<{ title?: string; severity?: string; detail?: string; source?: string }>)
+          .filter((risk) => risk && (risk.title || risk.detail))
+      : [];
   const designSystem = (data.designSystem ?? {}) as {
     affected?: boolean;
     components?: string[];
@@ -962,6 +967,96 @@ export default async function RequestChangePage(props: {
           {["stories", "tests", "release", "bugs"].includes(kind) && change?.content && (
             <section className="panel">
               <div className="panel-body stack">
+                {kind === "bugs" && (
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                    {riskItems.length === 0 ? (
+                      <span
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 6,
+                          padding: "4px 10px",
+                          borderRadius: 999,
+                          fontSize: 12,
+                          fontWeight: 600,
+                          background: "#ECFDF3",
+                          color: "#027A48",
+                          border: "1px solid #ABEFC6",
+                        }}
+                      >
+                        No risks remaining
+                      </span>
+                    ) : (
+                      riskItems.map((risk, index) => {
+                        const severity = (risk.severity || "medium").toLowerCase();
+                        const palette =
+                          severity === "high"
+                            ? { bg: "#FEE4E2", fg: "#B42318", border: "#FECDCA" }
+                            : severity === "low"
+                              ? { bg: "#F2F4F7", fg: "#344054", border: "#D0D5DD" }
+                              : { bg: "#FFFAEB", fg: "#B54708", border: "#FEDF89" };
+                        return (
+                          <span
+                            key={index}
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 6,
+                              padding: "4px 10px",
+                              borderRadius: 999,
+                              fontSize: 12,
+                              fontWeight: 600,
+                              background: palette.bg,
+                              color: palette.fg,
+                              border: `1px solid ${palette.border}`,
+                            }}
+                          >
+                            {severity === "high"
+                              ? "High risk"
+                              : severity === "low"
+                                ? "Low risk"
+                                : "Medium risk"}
+                            <span style={{ fontWeight: 500 }}>· {risk.title}</span>
+                          </span>
+                        );
+                      })
+                    )}
+                  </div>
+                )}
+                {kind === "tests" && (
+                  <span
+                    style={{
+                      display: "inline-flex",
+                      alignSelf: "flex-start",
+                      padding: "4px 10px",
+                      borderRadius: 999,
+                      fontSize: 12,
+                      fontWeight: 600,
+                      background: "#EFF8FF",
+                      color: "#175CD3",
+                      border: "1px solid #B2DDFF",
+                    }}
+                  >
+                    UX Playwright · click, type and upload like a customer
+                  </span>
+                )}
+                {kind === "stories" && (
+                  <span
+                    style={{
+                      display: "inline-flex",
+                      alignSelf: "flex-start",
+                      padding: "4px 10px",
+                      borderRadius: 999,
+                      fontSize: 12,
+                      fontWeight: 600,
+                      background: "#F4F3FF",
+                      color: "#5925DC",
+                      border: "1px solid #D9D6FE",
+                    }}
+                  >
+                    UX-first stories · concrete customer clicks
+                  </span>
+                )}
                 {kind === "release" && releaseImages.length > 0 && (
                   <div className="ws-release-images">
                     {releaseImages.map((image, index) => (
