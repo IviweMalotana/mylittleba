@@ -916,8 +916,8 @@ export async function captureProposedDesignScreens(args: {
           const buffer = await page.screenshot({ type: "jpeg", quality: 55 });
           shots[key] = `data:image/jpeg;base64,${buffer.toString("base64")}`;
           if (screen.name) shots[screen.name] = shots[key];
-        } catch {
-          // Left empty so the UI reports "Could not generate".
+        } catch (err) {
+          console.warn("[design-capture] new-screen mock failed:", (err as Error).message);
         }
         continue;
       }
@@ -1541,8 +1541,8 @@ export async function captureProposedDesignScreens(args: {
             if (screen.name) beforeShots[screen.name] = beforeShots[key];
           }
         }
-      } catch {
-        // A failed capture falls back to the schematic mock in the UI.
+      } catch (err) {
+        console.warn("[design-capture] capture failed:", (err as Error).message);
       }
     }
     await context.close();
