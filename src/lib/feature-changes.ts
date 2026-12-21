@@ -2406,6 +2406,7 @@ async function buildBundleContext(
         action?: string;
         change?: string;
         hunks?: CodeHunk[];
+        fullContents?: string;
       }>;
     }>(existingCodeChange.dataJson, {});
     for (const file of existingData.files ?? []) {
@@ -2416,6 +2417,7 @@ async function buildBundleContext(
         action: file.action === "new" ? "new" : "update",
         change: file.change ?? changeCopy,
         hunks: file.hunks ?? [],
+        fullContents: file.fullContents,
       });
     }
   }
