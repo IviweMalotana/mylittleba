@@ -2516,6 +2516,19 @@ async function buildBundleContext(
           },
         ];
         if (!affected.some((item) => item.id && item.id === state.id)) affected.push(state);
+      } else {
+        const segment = hint[1].split("/").filter(Boolean).pop() || "Page";
+        proposed = [
+          {
+            name: segment.replace(/[-_]+/g, " ").replace(/\b\w/g, (char) => char.toUpperCase()),
+            route: hint[1],
+            change: "changed",
+            purpose: `Requested change: ${request.title}`,
+            changes: acceptanceCriteria.slice(0, 4),
+            states: ["Default"],
+            baselineId: "",
+          },
+        ];
       }
     }
   }
