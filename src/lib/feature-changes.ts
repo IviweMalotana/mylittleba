@@ -2597,8 +2597,9 @@ async function buildBundleContext(
   }
 
   let genericEdit: GenericDesignEdit | null = null;
+  const unquotedRequest = scopeSource.replace(/["“”`][^"“”`]*["“”`]/g, " ");
   const actionMatches = (
-    scopeSource.toLowerCase().match(
+    unquotedRequest.toLowerCase().match(
       /\b(remove|removed|removing|delete|deleting|hide|make|change|set|style|colour|color|add|insert|create|replace|rename|move|round|rounded|resize|update)\b/g
     ) ?? []
   ).map((word) => {
