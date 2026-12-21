@@ -1823,6 +1823,11 @@ async function buildBundleContext(
   const removalIntent = /\b(remove|removed|removing|removal|delete|deleting|don'?t want|do not want|hide|no longer|get rid|disable|not shown|isn'?t shown|should not show|shouldn'?t show)\b/i.test(
     scopeSource
   );
+  const multiActionText =
+    /\b(and|then|also)\b/i.test(scopeSource) &&
+    /\b(make|change|set|style|colour|color|add|insert|update|round|rounded|resize)\b/i.test(
+      scopeSource
+    );
   const removalPhrase =
     [request.description, request.title]
       .map((text) => {
@@ -2087,7 +2092,7 @@ async function buildBundleContext(
           if (replacementMatches.length >= 4) break;
         }
         if (replacementMatches.length === 0) copyReplacementNotFound = true;
-      } else if (removalIntent && removalKeywords.length > 0) {
+      } else if (removalIntent && !multiActionText && removalKeywords.length > 0) {
         // Removal requests: search real source content for the text being
         // removed instead of trusting file-path keywords.
         const mentionsAdminSurface = /\b(admin|settings?|dashboard|backend|api)\b/i.test(scopeSource);
