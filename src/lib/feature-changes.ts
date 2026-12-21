@@ -1336,13 +1336,15 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
       .map((story) => story.playwright.trim())
       .filter(Boolean)
       .slice(0, 6);
+    const uxScenarios = scenarios.slice(0, 14);
     const content = [
       `# Tests — ${ctx.title}`,
       "",
+      "UX-first Playwright checks: drive every scenario in a real browser by clicking, typing, uploading and confirming what the customer sees — not just by reading the DOM.",
       "",
-      "## Acceptance scenarios",
+      "## UX Playwright scenarios",
       "",
-      ...scenarios.flatMap((scenario) => [
+      ...uxScenarios.flatMap((scenario) => [
         `### ${scenario.storyKey} · ${scenario.name}`,
         `Given ${scenario.given}`,
         `When ${scenario.when}`,
@@ -1355,11 +1357,11 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
       "",
     ].join("\n");
     return {
-      summary: `${scenarios.length} UX Playwright scenario${scenarios.length === 1 ? "" : "s"} · ${regression.length} regression check${regression.length === 1 ? "" : "s"}`,
+      summary: `${uxScenarios.length} UX Playwright scenario${uxScenarios.length === 1 ? "" : "s"} · ${regression.length} regression check${regression.length === 1 ? "" : "s"}`,
       content,
       dataJson: JSON.stringify({
         baseSha: ctx.baseSha,
-        scenarios,
+        scenarios: uxScenarios,
         regression,
         playwright,
       }),

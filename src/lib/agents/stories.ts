@@ -355,18 +355,26 @@ export function normalizeStories(
     });
   });
 
-  return drafts.length > 0 ? drafts : fallback;
+  const isInternalProcessStory = (draft: StoryDraft) =>
+    /^(business analyst|developer|engineer|qa|product owner)/i.test(draft.asA || "") ||
+    /\b(traceability|requirement ids?|req-[a-z0-9-]+|blast[- ]radius|scope decision|implementation plan|acceptance process|code structure|reuse decision)\b/i.test(
+      `${draft.title} ${draft.iWant} ${draft.acceptance.join(" ")}`
+    );
+  const uxDrafts = drafts.filter((draft) => !isInternalProcessStory(draft)).slice(0, 6);
+  return uxDrafts.length > 0 ? uxDrafts : fallback;
 }
 
-const STORY_SYSTEM = `You are a senior business analyst preparing work for developers, using the codebase that is already indexed.
+const STORY_SYSTEM = `You are a senior business analyst writing UX-first user stories that a real customer, visitor or admin experiences in the browser.
 Do not write implementation code. Do not invent modules, screens, components, routes or APIs that are not in the context.
+Do NOT create internal process/BA/developer/QA stories about traceability, requirement IDs, blast radius, scope decisions, implementation plans, code structure or acceptance-process work. Every story must be about visible product behaviour a customer can click through.
 
-For each story:
-- ground it in the named code areas; list the exact files or components you expect to change;
+For each story (maximum 6 stories):
+- write it from the customer/visitor/admin point of view: "As a <role>, I want <visible goal>, so that <user benefit>";
+- ground acceptance and files in the named code areas; list the exact files or components you expect to change;
 - size it from the actual surface area (XS 1, S 2, M 3, L 5, XL 8 points) and say what makes it that size;
 - describe the frontend, backend, UX and testing work separately;
-- write QA rules as Given/When/Then per acceptance criterion;
-- write a Playwright test draft that verifies the criterion (import { test, expect } from '@playwright/test'; use process.env.BASE_URL; mark selectors to be confirmed).
+- write 1-3 concrete QA rules as UX Playwright Given/When/Then scenarios: Given names the exact page/route and customer state; When uses a real visible action ("I click ...", "I type ...", "I upload ...", "I drag ...", "I open ..."); Then states the observable visible outcome. Never use placeholder phrases like "exercise the affected flow".
+- write a concrete Playwright test draft using human-visible locators (getByRole/getByLabel/getByPlaceholder/getByText), real page.goto routes and real click/fill/setInputFiles actions (import { test, expect } from '@playwright/test'; use process.env.BASE_URL).
 
 Return one JSON object:
 { "stories": [ {
