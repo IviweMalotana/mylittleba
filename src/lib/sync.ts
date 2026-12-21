@@ -2888,6 +2888,15 @@ export async function runWorkspaceSync(companyId: string): Promise<string> {
     throw err;
   }
 
+  // Wire/validate optional Railway branch-preview capability on every Sync so
+  // newly connected demo workspaces are ready for real branch screenshots.
+  try {
+    const { ensureRailwayPreviewConfig } = await import("./railway-preview");
+    await ensureRailwayPreviewConfig(companyId);
+  } catch {
+    /* preview config is optional */
+  }
+
   await notifyCompany({
     companyId,
     kind: "sync",

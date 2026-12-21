@@ -1587,3 +1587,98 @@ export async function captureProposedDesignScreens(args: {
   }
   return { shots, beforeShots };
 }
+
+/**
+ * Capture Before from the live baseline and After from a real deployed branch
+ * preview at the same route and scrolled to the same target area.
+ */
+export async function captureBranchPreviewScreens(args: {
+  beforeUrl: string;
+  afterUrl: string;
+  screens: Array<{ name: string; route?: string | null }>;
+  focusTerms: string[];
+}): Promise<{ shots: Record<string, string>; beforeShots: Record<string, string> }> {
+  const shots: Record<string, string> = {};
+  const beforeShots: Record<string, string> = {};
+  const terms = Array.from(
+    new Set(
+      args.focusTerms
+        .map((term) => term.toLowerCase().trim())
+        .filter((term) => term.length >= 3)
+    )
+  );
+  if (!args.beforeUrl || !args.afterUrl || args.screens.length === 0) {
+    return { shots, beforeShots };
+  }
+  const { chromium } = await import("playwright-core");
+  const browser = await chromium.launch({
+    ...CHROMIUM_LAUNCH,
+    executablePath: chromiumExecutablePath(),
+  });
+  try {
+    const page = await browser.newPage();
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const scrollScript = `(() => {
+      const terms = ${JSON.stringify(terms)};
+      const norm = (el) => ((el.innerText || el.textContent || "").replace(/\\s+/g, " ").trim().toLowerCase());
+      const required = terms.length >= 2 ? Math.max(1, Math.ceil(terms.length * 0.5)) : 1;
+      const all = Array.from(document.querySelectorAll("h1, h2, h3, h4, p, a, button, label, li, strong, em, span, div, section, main"));
+      const matches = all.filter((el) => {
+        const rect = el.getBoundingClientRect();
+        if (rect.width < 20 || rect.height < 8) return false;
+        const text = norm(el);
+        if (!text || text.length > 500) return false;
+        const hits = terms.filter((term) => text.includes(term)).length;
+        if (hits < required) return false;
+        return !Array.from(el.querySelectorAll("*")).some((child) => {
+          const t = norm(child);
+          return t && t.length <= 500 && terms.filter((term) => t.includes(term)).length >= required;
+        });
+      });
+      matches.sort((a, b) => norm(a).length - norm(b).length);
+      let target = matches[0] || null;
+      if (target && ["STRONG", "EM", "SPAN", "B"].includes(target.tagName)) {
+        const block = target.closest("div, p, li");
+        if (block && block !== document.body && norm(block).length <= 320) target = block;
+      }
+      if (target) {
+        target.scrollIntoView({ block: "center" });
+        return 1;
+      }
+      window.scrollTo(0, 0);
+      return 0;
+    })()`;
+    for (const screen of args.screens.slice(0, 2)) {
+      const route = (screen.route || "/").trim();
+      if (!route.startsWith("/")) continue;
+      try {
+        await page.goto(`${args.beforeUrl.replace(/\/$/, "")}${route}`, { waitUntil: "networkidle", timeout: 30000 });
+        await page.waitForTimeout(500);
+        await page.evaluate(scrollScript);
+        await page.waitForTimeout(350);
+        const beforeBuf = await page.screenshot({ type: "jpeg", quality: 60 });
+        await page.goto(`${args.afterUrl.replace(/\/$/, "")}${route}`, { waitUntil: "networkidle", timeout: 30000 });
+        await page.waitForTimeout(500);
+        await page.evaluate(scrollScript);
+        await page.waitForTimeout(350);
+        const afterBuf = await page.screenshot({ type: "jpeg", quality: 60 });
+        if (Buffer.compare(beforeBuf, afterBuf) === 0) {
+          console.warn("[design-capture] branch preview screenshots are identical; rejecting");
+          continue;
+        }
+        const key = route || screen.name;
+        beforeShots[key] = `data:image/jpeg;base64,${beforeBuf.toString("base64")}`;
+        shots[key] = `data:image/jpeg;base64,${afterBuf.toString("base64")}`;
+        if (screen.name) {
+          beforeShots[screen.name] = beforeShots[key];
+          shots[screen.name] = shots[key];
+        }
+      } catch (err) {
+        console.warn("[design-capture] branch preview capture failed:", (err as Error).message);
+      }
+    }
+  } finally {
+    await browser.close().catch(() => null);
+  }
+  return { shots, beforeShots };
+}

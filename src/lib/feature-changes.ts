@@ -2,6 +2,7 @@ import { db } from "./db";
 import { decryptSecret } from "./crypto";
 import { getCompanyGithubToken } from "./github-token";
 import {
+  captureBranchPreviewScreens,
   captureProposedDesignScreens,
   type GenericDesignEdit,
   type GenericEditStep,
@@ -633,6 +634,7 @@ interface BundleContext {
     action: "update" | "new";
     change: string;
     hunks?: CodeHunk[];
+    fullContents?: string;
   }>;
   baselineDesignNotes: string[];
   planSteps: string[];
@@ -2111,6 +2113,13 @@ async function buildBundleContext(
             if (!item.content || !regex.test(item.content)) continue;
             const hunks = buildReplacementHunks(item.content, copyReplacement);
             if (hunks.length === 0) continue;
+            const match = regex.exec(item.content);
+            const fullContents =
+              match && typeof match.index === "number"
+                ? item.content.slice(0, match.index) +
+                  copyReplacement.to.replace(/\s+/g, " ").trim() +
+                  item.content.slice(match.index + match[0].length)
+                : undefined;
             replacementMatches.push({
               path: item.path,
               action: "update",
@@ -2119,6 +2128,7 @@ async function buildBundleContext(
                 220
               ),
               hunks,
+              fullContents,
             });
           }
           if (replacementMatches.length >= 4) break;
@@ -2371,6 +2381,7 @@ async function buildBundleContext(
                   action: exists ? "update" : "new",
                   change: truncate(proposed.summary, 220),
                   hunks,
+                  fullContents: file.contents,
                 });
               }
               affectedFiles.splice(0, affectedFiles.length, ...nextFiles);
@@ -3267,6 +3278,47 @@ async function buildBundleContext(
         capturedDesign = await runCapture(genericEdit);
         designShots = capturedDesign.shots ?? {};
         designBeforeShots = capturedDesign.beforeShots ?? {};
+      }
+    }
+    // If live DOM capture produced no real visual diff, deploy the proposed
+    // code to a temporary branch + Railway preview environment and screenshot
+    // the real After from the rendered branch.
+    if (
+      Object.keys(designShots).length === 0 &&
+      proposed.length > 0 &&
+      repo &&
+      affectedFiles.some((file) => Boolean(file.fullContents))
+    ) {
+      try {
+        const token = await getCompanyGithubToken(companyId).catch(() => null);
+        if (token) {
+          const { deployBranchPreviewFromFiles } = await import("./railway-preview");
+          const preview = await deployBranchPreviewFromFiles({
+            companyId,
+            requestId,
+            repo,
+            baseSha: baseSha || "HEAD",
+            githubToken: token,
+            files: affectedFiles
+              .filter((file) => typeof file.fullContents === "string")
+              .map((file) => ({ path: file.path, contents: file.fullContents as string })),
+            message: `Proposed change preview: ${request.title}`,
+          });
+          try {
+            const branchCaptured = await captureBranchPreviewScreens({
+              beforeUrl: design.previewUrl,
+              afterUrl: preview.url,
+              screens: proposed.map((screen) => ({ name: screen.name, route: screen.route })),
+              focusTerms: focusTerms.length > 0 ? focusTerms : scopeBase,
+            });
+            designShots = branchCaptured.shots;
+            designBeforeShots = branchCaptured.beforeShots;
+          } finally {
+            await preview.cleanup().catch(() => null);
+          }
+        }
+      } catch (error) {
+        console.warn("[branch-preview] preview capture unavailable:", (error as Error).message);
       }
     }
     if (

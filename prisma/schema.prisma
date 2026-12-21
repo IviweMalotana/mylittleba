@@ -38,6 +38,14 @@ model Company {
   githubDefaultRepo          String? // e.g. "acme/webapp"
   appBaseUrl                 String? // where the company's app runs; UX-check drives it
   previewUrlTemplate         String? // per-branch preview URL, e.g. "https://app-{branch}.up.railway.app"
+  // Optional Railway preview-environment integration. The token is encrypted
+  // at rest with AUTH_SECRET. When configured, Design capture can apply the
+  // proposed code to a temporary branch, deploy an ephemeral Railway
+  // environment cloned from production, screenshot the real After, then clean up.
+  railwayTokenCipher             String?
+  railwayProjectId               String?
+  railwayServiceId               String?
+  railwayProductionEnvironmentId String?
   // Authenticated browser checks. The password is encrypted at rest with
   // AUTH_SECRET (see src/lib/crypto.ts); it never leaves the server.
   appLoginPath               String? // where the app signs in, e.g. "/login"
