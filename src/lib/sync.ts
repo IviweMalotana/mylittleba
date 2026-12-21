@@ -2539,13 +2539,11 @@ export async function runSyncJob(
       if (snapshot.sha) {
         const deployment = await previewDeploymentState(snapshot);
         if (deployment && deployment.sha !== snapshot.sha) {
-          throw new Error(
-            `The latest live deployment is commit ${deployment.sha.slice(0, 7)}, but the repository head is ${snapshot.sha.slice(0, 7)}. Wait for the live app to redeploy the latest code, then Sync design again.`
-          );
-        }
-        if (deployment && deployment.state && deployment.state !== "success") {
-          throw new Error(
-            `The live deployment for commit ${deployment.sha.slice(0, 7)} is still ${deployment.state || "in progress"}. Wait for it to finish, then Sync design again.`
+          // The live app may lag the repository head (e.g. a queued deploy or a
+          // branch preview). Design can still crawl the live app; record the
+          // mismatch instead of failing the whole Sync.
+          console.warn(
+            `[sync] live deployment is ${deployment.sha.slice(0, 7)} while repository head is ${snapshot.sha.slice(0, 7)}; capturing live baseline anyway.`
           );
         }
       }
