@@ -31,12 +31,7 @@ async function railwayGraphql<T = Record<string, unknown>>(
 function companyRailwayToken(value: string | null | undefined): string | null {
   const stored = decryptSecret(value);
   if (stored) return stored;
-  return (
-    process.env.RAILWAY_PREVIEW_TOKEN ||
-    process.env.RAILWAY_API_TOKEN ||
-    process.env.RAILWAY_TOKEN ||
-    null
-  );
+  return process.env.MYLITTLEBA_RAILWAY_TOKEN || null;
 }
 
 /**
@@ -60,13 +55,13 @@ export async function ensureRailwayPreviewConfig(
   });
   if (!company) return { configured: false, reason: "company not found" };
   const storedToken = decryptSecret(company.railwayTokenCipher);
-  const envRepo = process.env.RAILWAY_PREVIEW_REPO || "";
+  const envRepo = process.env.MYLITTLEBA_RAILWAY_REPO || "";
   if (!storedToken && envRepo && company.githubDefaultRepo !== envRepo) {
     return { configured: false, reason: "Railway preview env config is for a different repository" };
   }
   const token = companyRailwayToken(company.railwayTokenCipher);
-  const projectId = company.railwayProjectId || process.env.RAILWAY_PROJECT_ID || "";
-  const serviceId = company.railwayServiceId || process.env.RAILWAY_SERVICE_ID || "";
+  const projectId = company.railwayProjectId || process.env.MYLITTLEBA_RAILWAY_PROJECT_ID || "";
+  const serviceId = company.railwayServiceId || process.env.MYLITTLEBA_RAILWAY_SERVICE_ID || "";
   if (!token || !projectId || !serviceId) {
     return { configured: false, reason: "Railway preview config not set for this company" };
   }
