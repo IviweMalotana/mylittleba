@@ -1565,6 +1565,10 @@ export async function captureProposedDesignScreens(args: {
         if (removed > 0) {
           await page.waitForTimeout(250);
           const buffer = await page.screenshot({ type: "jpeg", quality: 55 });
+          if (editBefore && Buffer.compare(buffer, editBefore) === 0) {
+            console.warn("[design-capture] no visual difference after edit; rejecting shot");
+            continue;
+          }
           const key = route || screen.name;
           shots[key] = `data:image/jpeg;base64,${buffer.toString("base64")}`;
           if (screen.name) shots[screen.name] = shots[key];

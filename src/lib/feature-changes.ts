@@ -1635,6 +1635,38 @@ function resolveRequestRoutes(
       );
     }
   }
+  if (!referenceRoute) {
+    const refMatch =
+      withoutUrls.match(
+        /\bas\s+(?:the\s+)?(?:one\s+)?(?:in|on|at|from)?\s*["“”']([^"“”'\n]{2,80})["“”']/i
+      ) ||
+      withoutUrls.match(
+        /\b(?:same|like|match(?:ing)?|consistent)\b[\s\S]{0,60}?\b(?:as|to|with)\s+(?:the\s+)?(?:one\s+)?(?:in|on|at|from)?\s*([a-z0-9][a-z0-9\s-]{2,50})/i
+      );
+    const refText = refMatch?.[1]?.trim() ?? "";
+    if (refText) {
+      const refTokens = Array.from(
+        new Set(
+          (refText.toLowerCase().match(/[a-z0-9]+/g) ?? []).filter(
+            (word) => word.length >= 3 && !ROUTE_STOP_WORDS.has(word)
+          )
+        )
+      );
+      let bestRef = "";
+      let bestRefScore = 0;
+      for (const [route, words] of candidates) {
+        let score = 0;
+        for (const token of refTokens) {
+          if (words.has(token) || words.has(token.replace(/s$/, ""))) score += 2;
+        }
+        if (score > bestRefScore) {
+          bestRefScore = score;
+          bestRef = route;
+        }
+      }
+      if (bestRef && bestRef !== firstPageRoute) referenceRoute = bestRef;
+    }
+  }
   let bestRoute = "";
   let bestScore = 0;
   for (const [route, words] of candidates) {
