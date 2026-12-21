@@ -936,9 +936,9 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
       "rounded",
       "larger",
     ];
-    const copyOnlyChange = Boolean(
-      extractCopyReplacement(ctx.description) || extractCopyReplacement(ctx.title)
-    );
+    const copyOnlyChange =
+      !extractColorReplacement(`${ctx.title} ${ctx.description}`) &&
+      Boolean(extractCopyReplacement(ctx.description) || extractCopyReplacement(ctx.title));
     const dsAffected =
       !removalIntent &&
       !copyOnlyChange &&
