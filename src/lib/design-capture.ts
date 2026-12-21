@@ -1004,11 +1004,11 @@ export async function captureProposedDesignScreens(args: {
             if (ge.action === "remove" || ge.action === "hide") {
               removed = Number(
                 await page.evaluate(`${locator}
-                  const selector = ${JSON.stringify(ge.selector || "")};
-                  const removeAll = ${JSON.stringify(Boolean(ge.all))} && Boolean(selector);
+                  const removeSelector = genericSelector ? "" : ${JSON.stringify(ge.selector || "")};
+                  const removeAll = ${JSON.stringify(Boolean(ge.all))} && Boolean(removeSelector);
                   const targets = [];
                   if (removeAll) {
-                    try { document.querySelectorAll(selector).forEach((el) => targets.push(el)); } catch (e) {}
+                    try { document.querySelectorAll(removeSelector).forEach((el) => targets.push(el)); } catch (e) {}
                   } else {
                     const el = findTarget();
                     if (el) targets.push(el);
@@ -1076,11 +1076,11 @@ export async function captureProposedDesignScreens(args: {
                 removed = Number(
                   await page.evaluate(`${locator}
                     const entries = ${JSON.stringify(entries)};
-                    const selector = ${JSON.stringify(ge.selector || "")};
-                    const applyAll = ${JSON.stringify(Boolean(ge.all))} && Boolean(selector);
+                    const styleSelector = genericSelector ? "" : ${JSON.stringify(ge.selector || "")};
+                    const applyAll = ${JSON.stringify(Boolean(ge.all))} && Boolean(styleSelector);
                     const targets = [];
                     if (applyAll) {
-                      try { document.querySelectorAll(selector).forEach((el) => targets.push(el)); } catch (e) {}
+                      try { document.querySelectorAll(styleSelector).forEach((el) => targets.push(el)); } catch (e) {}
                     } else {
                       const el = findTarget();
                       if (el) targets.push(el);
