@@ -2959,15 +2959,15 @@ async function buildBundleContext(
       if (token) {
         const ref = baseSha || "HEAD";
         const uiPaths = baselinePaths
-          .filter((path) => /\.(tsx?|jsx?|html|vue|svelte)$/i.test(path))
-          .filter((path) => /^(src\/)?(app|components?|content)\//i.test(path))
+          .filter((path) => /\.(tsx?|jsx?|ts|js|json|html|vue|svelte)$/i.test(path))
+          .filter((path) => /^(src\/)?/i.test(path))
           .filter((path) => !/(node_modules|\.next|dist|build)/i.test(path))
           .filter(
             (path) =>
               /^(src\/)?components?\//i.test(path) ||
               !/(^|\/)\(admin\)\//i.test(path)
           )
-          .slice(0, 90);
+          .slice(0, 140);
         for (const step of nonStyleSteps) {
           if (step.action === "replace_text" && step.replacementText) {
             const from = step.targetText || "";
