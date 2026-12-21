@@ -2876,6 +2876,69 @@ async function buildBundleContext(
       /* fall through to Could not generate if no visual edit can be resolved */
     }
   }
+  // If the AI code proposer produced no grounded diff but the visual planner
+  // resolved concrete CSS edits, emit the matching stylesheet change.
+  if (affectedFiles.length === 0 && genericEdit) {
+    const plannedSteps =
+      genericEdit.edits && genericEdit.edits.length > 0
+        ? genericEdit.edits
+        : [genericEdit];
+    const styleSteps = plannedSteps.filter(
+      (step) =>
+        step &&
+        step.action === "style" &&
+        (step.selector || step.targetText) &&
+        ((step.styleProperty && step.styleValue) ||
+          (step.styles && Object.keys(step.styles).length > 0))
+    );
+    if (styleSteps.length > 0 && repo) {
+      const token = await getCompanyGithubToken(companyId).catch(() => null);
+      const cssPath = baselinePaths.find(
+        (path) => /\.css$/i.test(path) && !/(node_modules|\.next|dist|build)/i.test(path)
+      );
+      if (token && cssPath) {
+        const oldCss = await readBaselineSource(token, repo, cssPath, baseSha || "HEAD");
+        if (oldCss) {
+          let addition = "\n\n/* Proposed visual consistency update */\n";
+          for (const step of styleSteps) {
+            const selector = (step.selector || `[data-target="${(step.targetText || "").replace(/"/g, "")}"]`).trim();
+            const entries: string[] = [];
+            if (step.styleProperty && step.styleValue) {
+              entries.push(
+                `  ${step.styleProperty.replace(/[^a-z-]/gi, "")}: ${String(step.styleValue).replace(/[;{}]/g, "")};`
+              );
+            }
+            for (const [key, value] of Object.entries(step.styles ?? {})) {
+              if (key && value != null) {
+                entries.push(
+                  `  ${key.replace(/[^a-z-]/gi, "")}: ${String(value).replace(/[;{}]/g, "")};`
+                );
+              }
+            }
+            if (entries.length > 0) {
+              addition += `${selector} {\n${entries.join("\n")}\n}\n`;
+            }
+          }
+          const updatedCss = `${oldCss}${addition}`;
+          const hunks = buildWholeFileHunks(oldCss, updatedCss);
+          if (hunks.length > 0) {
+            affectedFiles.push({
+              path: cssPath,
+              action: "update",
+              change: truncate(
+                `Apply requested visual style to ${styleSteps
+                  .map((step) => step.selector || step.targetText)
+                  .filter(Boolean)
+                  .join(", ")}`,
+                220
+              ),
+              hunks,
+            });
+          }
+        }
+      }
+    }
+  }
   let designShots: Record<string, string> = {};
   let designBeforeShots: Record<string, string> = {};
   if (
