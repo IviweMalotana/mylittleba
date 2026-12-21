@@ -4,7 +4,9 @@ import { requireUser } from "@/lib/guards";
 import { db } from "@/lib/db";
 import { can } from "@/lib/auth";
 import { AutoRefresh } from "@/components/AutoRefresh";
+import { NewRequestChat } from "@/components/NewRequestChat";
 import { WorkspaceSidebar } from "@/components/WorkspaceSidebar";
+import { features } from "@/lib/env";
 import { retryProposal } from "@/app/actions/requests";
 import { startProposal } from "@/lib/proposal";
 import { listWorkspaceOutputs, syncComplete } from "@/lib/sync";
@@ -328,6 +330,13 @@ export default async function RequestDetail(
         </>
         )}
 
+        <div style={{ marginTop: 16 }}>
+          <NewRequestChat
+            compact
+            defaultRepo={company?.githubDefaultRepo ?? null}
+            deepgramEnabled={features.deepgram}
+          />
+        </div>
       </main>
     </div>
   );

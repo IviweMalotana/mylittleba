@@ -27,10 +27,12 @@ export function NewRequestChat({
   defaultRepo,
   deepgramEnabled,
   initialMessage = "",
+  compact = false,
 }: {
   defaultRepo: string | null;
   deepgramEnabled: boolean;
   initialMessage?: string;
+  compact?: boolean;
 }) {
   const [message, setMessage] = useState(initialMessage);
 
@@ -216,35 +218,37 @@ export function NewRequestChat({
 
   return (
     <div className="stack" style={{ gap: 14 }}>
-      <div
-        className="panel"
-        style={{ margin: 0, padding: "18px 18px 16px", display: "flex", gap: 12, alignItems: "flex-start" }}
-      >
-        <span
-          aria-hidden
-          style={{
-            width: 28,
-            height: 28,
-            borderRadius: 99,
-            background: "#151514",
-            color: "#fff",
-            display: "grid",
-            placeItems: "center",
-            fontSize: 12,
-            flex: "0 0 auto",
-          }}
+      {!compact && (
+        <div
+          className="panel"
+          style={{ margin: 0, padding: "18px 18px 16px", display: "flex", gap: 12, alignItems: "flex-start" }}
         >
-          BA
-        </span>
-        <div>
-          <p className="small" style={{ margin: 0, fontWeight: 600 }}>MyLittleBA</p>
-          <p className="small" style={{ margin: "4px 0 0", lineHeight: 1.6, color: "#444" }}>
-            What are we changing? Tell me the feature or bug in your own words.
-            I&apos;ll check code, design, UMLs, stories, tests, release notes and
-            bugs, then we&apos;ll refine it together before anything changes.
-          </p>
+          <span
+            aria-hidden
+            style={{
+              width: 28,
+              height: 28,
+              borderRadius: 99,
+              background: "#151514",
+              color: "#fff",
+              display: "grid",
+              placeItems: "center",
+              fontSize: 12,
+              flex: "0 0 auto",
+            }}
+          >
+            BA
+          </span>
+          <div>
+            <p className="small" style={{ margin: 0, fontWeight: 600 }}>MyLittleBA</p>
+            <p className="small" style={{ margin: "4px 0 0", lineHeight: 1.6, color: "#444" }}>
+              What are we changing? Tell me the feature or bug in your own words.
+              I&apos;ll check code, design, UMLs, stories, tests, release notes and
+              bugs, then we&apos;ll refine it together before anything changes.
+            </p>
+          </div>
         </div>
-      </div>
+      )}
 
       <form action="/api/requests" method="post" className="panel" style={{ margin: 0, padding: 14 }}>
         <input type="hidden" name="title" value={title} />
@@ -266,7 +270,7 @@ export function NewRequestChat({
             required
             value={message}
             onChange={(event) => setMessage(event.target.value)}
-            placeholder="Type or use the microphone…"
+            placeholder={compact ? "Type your next change…" : "Type or use the microphone…"}
             rows={2}
             style={{
               flex: 1,
