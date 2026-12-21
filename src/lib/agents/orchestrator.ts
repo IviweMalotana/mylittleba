@@ -417,17 +417,30 @@ export async function runAfterApproval(
       ctx = await buildContext(request);
 
       if (options.lean) {
-        // Auto-proposal path: generate the code change proposal first. The BA
-        // can then choose which other outputs (design, UMLs, stories, tests,
-        // release notes, bugs) to generate.
+        // Auto-proposal pipeline: code resolves the change targets, then every
+        // downstream output is generated from that same change automatically.
         try {
           await generateFeatureChanges(request.companyId, requestId, {
             kinds: ["code"],
             allowCodeWithoutStories: true,
           });
-          await logEvent(requestId, "changes", "Code change proposal generated. Other outputs can be generated on demand.");
+          await logEvent(requestId, "changes", "Code change proposal generated. Generating the rest of the change outputs.");
         } catch (err) {
           await logEvent(requestId, "changes", `Code change output could not be generated: ${(err as Error).message}`, undefined, "warn");
+        }
+        for (const kind of ["stories", "uml", "design", "tests", "release", "bugs"]) {
+          try {
+            await logEvent(requestId, "changes", `Generating ${kind} output from the code change.`);
+            await runGenerateKind(requestId, kind);
+          } catch (err) {
+            await logEvent(
+              requestId,
+              "changes",
+              `${kind} output could not be generated: ${(err as Error).message}`,
+              undefined,
+              "warn"
+            );
+          }
         }
         await setStatus(requestId, "AWAITING_TEAM_VALIDATION");
         return;

@@ -7,6 +7,7 @@ import { AutoRefresh } from "@/components/AutoRefresh";
 import { NewRequestChat } from "@/components/NewRequestChat";
 import { WorkspaceSidebar } from "@/components/WorkspaceSidebar";
 import { features } from "@/lib/env";
+import { enqueueGenerateKind } from "@/lib/queue";
 import { retryProposal } from "@/app/actions/requests";
 import { startProposal } from "@/lib/proposal";
 import { listWorkspaceOutputs, syncComplete } from "@/lib/sync";
@@ -129,6 +130,21 @@ export default async function RequestDetail(
       /* ignore malformed payload */
     }
   }
+  // Legacy/partial requests self-heal: any missing output is queued
+  // automatically so the client only ever sees View buttons or Generating.
+  if (
+    repoReady &&
+    syncReady &&
+    !failed &&
+    request.status === "AWAITING_TEAM_VALIDATION" &&
+    missing.length > 0
+  ) {
+    for (const kind of missing) {
+      if (activeKinds.has(kind)) continue;
+      await enqueueGenerateKind(kind, request.id).catch(() => null);
+      activeKinds.add(kind);
+    }
+  }
   const errorEvent = request.events.find((event) => event.level === "error") ?? null;
   const latestEvent =
     request.events.find((event) => event.level !== "error") ?? request.events[0] ?? null;
@@ -189,7 +205,7 @@ export default async function RequestDetail(
 
   return (
     <div className="ws-chat">
-      {repoReady && syncReady && (generating || shouldKickoff || activeKinds.size > 0) && (
+      {repoReady && syncReady && (generating || shouldKickoff || activeKinds.size > 0 || missing.length > 0) && (
         <AutoRefresh />
       )}
       <WorkspaceSidebar activeId={request.id} />
@@ -308,18 +324,8 @@ export default async function RequestDetail(
                       </>
                     ) : failed ? (
                       <span className="small muted">Not generated</span>
-                    ) : activeKinds.has(kind) || generating ? (
-                      <span className="small muted">Generating…</span>
-                    ) : canRun ? (
-                      <form action="/api/requests/generate" method="post">
-                        <input type="hidden" name="requestId" value={request.id} />
-                        <input type="hidden" name="kind" value={kind} />
-                        <button className="btn secondary small" type="submit">
-                          Generate
-                        </button>
-                      </form>
                     ) : (
-                      <span className="small muted">Not generated</span>
+                      <span className="small muted">Generating…</span>
                     )}
                   </div>
                 </div>
