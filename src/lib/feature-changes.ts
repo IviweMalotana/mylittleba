@@ -3010,11 +3010,18 @@ async function buildBundleContext(
               const lower = content.toLowerCase();
               const hits = terms.filter((word) => lower.includes(word)).length;
               if (hits < required) continue;
+              const phraseWords = (step.targetText || "")
+                .trim()
+                .split(/\s+/)
+                .filter(Boolean)
+                .filter(
+                  (word) =>
+                    !/^(link|button|field|input|tab|option|menu|item|text|label|heading|section|the|a|an|this|that)$/i.test(
+                      word
+                    )
+                );
               const phraseRe = new RegExp(
-                (step.targetText || "")
-                  .trim()
-                  .split(/\s+/)
-                  .filter(Boolean)
+                (phraseWords.length > 0 ? phraseWords : [step.targetText || ""])
                   .map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
                   .join("\\s+"),
                 "i"
