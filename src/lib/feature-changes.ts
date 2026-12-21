@@ -2702,7 +2702,7 @@ async function buildBundleContext(
         proposed.some((screen) => screen.change === "new" && screen.route !== "/feature"))
   );
   if (
-    options?.includeDesignShots !== false &&
+    (options?.includeDesignShots !== false || affectedFiles.length === 0) &&
     design.previewUrl &&
     features.ai &&
     aiReady()
