@@ -3026,7 +3026,19 @@ async function buildBundleContext(
             const required = Math.max(1, Math.ceil(terms.length * 0.6));
             const hrefMatch = (step.selector || "").match(/href\s*=\s*["']([^"']+)["']/i);
             const hrefValue = hrefMatch?.[1] || "";
-            for (const path of uiPaths) {
+            const preferChrome =
+              /link|nav|header|footer|menu/i.test(`${request.title} ${request.description}`) ||
+              Boolean(hrefValue);
+            const pathRank = (path: string) => {
+              const chrome = /(header|footer|nav|menu|link)/i.test(path);
+              const component = /(^|\/)components?\//i.test(path);
+              if (preferChrome && chrome) return 0;
+              if (component) return 1;
+              if (chrome) return 2;
+              return 3;
+            };
+            const orderedPaths = [...uiPaths].sort((a, b) => pathRank(a) - pathRank(b));
+            for (const path of orderedPaths) {
               if (affectedFiles.some((f) => f.path === path)) continue;
               const content = await readBaselineSource(token, repo, path, ref);
               if (!content) continue;
