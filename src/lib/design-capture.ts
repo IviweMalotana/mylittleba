@@ -956,7 +956,9 @@ export async function captureProposedDesignScreens(args: {
             )
           );
           const locator = `(() => {
-            const selector = ${JSON.stringify(ge.selector || "")};
+            const rawSelector = ${JSON.stringify(ge.selector || "")};
+            const genericSelector = /^(a|button|input|div|span|p|section|form|button\\s*,\\s*a|a\\s*,\\s*button)$/i.test(rawSelector.trim());
+            const selector = genericSelector ? "" : rawSelector;
             const terms = ${JSON.stringify(geTerms)};
             const norm = (el) => ((el.innerText || el.textContent || "").replace(/\\s+/g, " ").trim().toLowerCase());
             const findTarget = () => {

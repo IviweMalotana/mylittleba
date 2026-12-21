@@ -2568,16 +2568,29 @@ async function buildBundleContext(
   }
 
   let genericEdit: GenericDesignEdit | null = null;
+  const actionMatches = (
+    scopeSource.toLowerCase().match(
+      /\b(remove|removed|removing|delete|deleting|hide|make|change|set|style|colour|color|add|insert|create|replace|rename|move|round|rounded|resize|update)\b/g
+    ) ?? []
+  ).map((word) => {
+    if (["remove", "removed", "removing", "delete", "deleting", "hide"].includes(word)) return "remove";
+    if (["add", "insert", "create"].includes(word)) return "add";
+    if (["replace", "rename"].includes(word)) return "replace";
+    if (["move"].includes(word)) return "move";
+    return "style";
+  });
+  const multiActionRequest = new Set(actionMatches).size >= 2;
   const hasDeterministicCapture = Boolean(
-    removalIntent ||
-      copyReplacement ||
-      colorReplacement ||
-      addField ||
-      styleFix ||
-      navAdd ||
-      searchAdd ||
-      validationFix ||
-      proposed.some((screen) => screen.change === "new" && screen.route !== "/feature")
+    !multiActionRequest &&
+      (removalIntent ||
+        copyReplacement ||
+        colorReplacement ||
+        addField ||
+        styleFix ||
+        navAdd ||
+        searchAdd ||
+        validationFix ||
+        proposed.some((screen) => screen.change === "new" && screen.route !== "/feature"))
   );
   if (
     !hasDeterministicCapture &&
