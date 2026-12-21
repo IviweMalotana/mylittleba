@@ -1563,6 +1563,98 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
   };
 }
 
+const ROUTE_STOP_WORDS = new Set([
+  "the", "and", "page", "heading", "change", "from", "to", "text", "label",
+  "button", "link", "color", "colour", "style", "make", "remove", "add",
+  "update", "this", "that", "with", "for", "site", "whole", "across", "look",
+  "like", "one", "here", "all", "fields", "field", "input", "dropdown",
+  "screenshot", "screenshots", "title", "copy", "hero", "section", "should",
+  "want", "need", "please", "would", "could", "into", "onto", "your", "our",
+]);
+
+function routeFromAppPagePath(path: string): string {
+  const match = path.replace(/\\/g, "/").match(/^(?:src\/)?app\/(.+)\/page\.tsx?$/i);
+  if (!match) return "";
+  return `/${match[1]
+    .split("/")
+    .filter((part) => !/^\(.+\)$/.test(part))
+    .join("/")}`.replace(/\/+/g, "/");
+}
+
+function resolveRequestRoutes(
+  text: string,
+  baselinePaths: string[],
+  designStates: Array<{ route: string; kind?: string; name?: string }>
+): { hintRoute: string; referenceRoute: string } {
+  const urls = Array.from(text.matchAll(/https?:\/\/[^\s)]+/gi)).map((m) => m[0]);
+  let referenceRoute = "";
+  if (urls.length > 0) {
+    try {
+      const path = new URL(urls[0]).pathname || "/";
+      const known = new Set(
+        baselinePaths.map(routeFromAppPagePath).filter(Boolean).concat(designStates.map((s) => s.route))
+      );
+      if (known.has(path)) referenceRoute = path;
+    } catch {
+      referenceRoute = "";
+    }
+  }
+  const withoutUrls = text.replace(/https?:\/\/[^\s)]+/gi, " ");
+  const lower = withoutUrls
+    .toLowerCase()
+    .replace(/\bsign[\s-]?up\b/g, "signup")
+    .replace(/\bsign[\s-]?in\b/g, "login")
+    .replace(/\blog[\s-]?in\b/g, "login");
+  const tokens = Array.from(new Set((lower.match(/[a-z0-9]+/g) ?? []).filter(
+    (word) => word.length >= 3 && !ROUTE_STOP_WORDS.has(word)
+  )));
+  const firstPageRoute =
+    designStates.find((state) => state.kind === "page" || state.kind === "auth")?.route || "/";
+  if (tokens.some((token) => ["home", "homepage", "landing"].includes(token))) {
+    return { hintRoute: firstPageRoute, referenceRoute };
+  }
+  const candidates = new Map<string, Set<string>>();
+  for (const path of baselinePaths) {
+    const route = routeFromAppPagePath(path);
+    if (!route) continue;
+    const words = new Set(
+      route
+        .toLowerCase()
+        .split(/[^a-z0-9]+/)
+        .filter(Boolean)
+        .flatMap((part) => [part, part.replace(/s$/, "")])
+    );
+    candidates.set(route, words);
+  }
+  for (const state of designStates) {
+    if (!state.route || state.route === "/") continue;
+    if (!candidates.has(state.route)) {
+      candidates.set(
+        state.route,
+        new Set(state.route.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean))
+      );
+    }
+  }
+  let bestRoute = "";
+  let bestScore = 0;
+  for (const [route, words] of candidates) {
+    let score = 0;
+    for (const token of tokens) {
+      const singular = token.replace(/s$/, "");
+      if (words.has(token) || words.has(singular)) score += 2;
+      else if (token.length >= 4 && Array.from(words).some((w) => w.length >= 4 && (w.includes(token) || token.includes(w)))) {
+        score += 1;
+      }
+    }
+    if (route === referenceRoute) score -= 1;
+    if (score > bestScore) {
+      bestScore = score;
+      bestRoute = route;
+    }
+  }
+  return { hintRoute: bestScore > 0 ? bestRoute : "", referenceRoute };
+}
+
 async function buildBundleContext(
   companyId: string,
   requestId: string,
@@ -2479,57 +2571,39 @@ async function buildBundleContext(
     }
   }
 
-  {
-    const routeHints: Array<[RegExp, string]> = [
-      [/\bsign[\s-]?up\b|\bcreate (?:an )?account\b|\bregister\b/i, "/account/signup"],
-      [/\bsign[\s-]?in\b|\b(?:account\s+)?login\b|\bwelcome back\b/i, "/account/login"],
-      [/\bcontact(?:\s+page|\s+form)?\b|\btalk to us\b/i, "/contact"],
-      [/\bfaqs?\b|\bfrequently asked\b/i, "/faq"],
-      [/\breturns?\b/i, "/returns"],
-      [/\bprivacy(?: policy)?\b/i, "/privacy"],
-      [/\bterms(?: of service)?\b/i, "/terms"],
-      [/\bfinds\b|\bthings we found\b/i, "/finds"],
-      [/\bhow it works\b/i, "/how-it-works"],
-      [/\babout(?:\s+page)?\b|\bsourcing that starts\b/i, "/about"],
-      [/\bcart\b|\byour bag\b/i, "/cart"],
-      [/\bcheckout\b/i, "/checkout"],
-      [/\btrack\s+order\b|\btracking\b|\bwhere is it\b/i, "/track"],
-      [/\bfind(?:\s+page|\s+offers)?\b|\bwhat are you after\b/i, "/find"],
-      [/\bhome\s*page\b|\bhomepage\b|\bscreenshot it\b/i, "/"],
-    ];
-    const hint = routeHints.find(([pattern]) => pattern.test(scopeSource));
-    if (hint) {
-      const state = design.states.find(
-        (item) =>
-          item.route === hint[1] && (item.kind === "auth" || item.kind === "page")
-      );
-      if (state) {
-        proposed = [
-          {
-            name: state.name,
-            route: state.route,
-            change: "changed",
-            purpose: `Requested change: ${request.title}`,
-            changes: acceptanceCriteria.slice(0, 4),
-            states: [state.state],
-            baselineId: state.id,
-          },
-        ];
-        if (!affected.some((item) => item.id && item.id === state.id)) affected.push(state);
-      } else {
-        const segment = hint[1].split("/").filter(Boolean).pop() || "Page";
-        proposed = [
-          {
-            name: segment.replace(/[-_]+/g, " ").replace(/\b\w/g, (char) => char.toUpperCase()),
-            route: hint[1],
-            change: "changed",
-            purpose: `Requested change: ${request.title}`,
-            changes: acceptanceCriteria.slice(0, 4),
-            states: ["Default"],
-            baselineId: "",
-          },
-        ];
-      }
+  const requestRoutes = resolveRequestRoutes(scopeSource, baselinePaths, design.states);
+  if (requestRoutes.hintRoute) {
+    const hintRoute = requestRoutes.hintRoute;
+    const state = design.states.find(
+      (item) =>
+        item.route === hintRoute && (item.kind === "auth" || item.kind === "page")
+    );
+    if (state) {
+      proposed = [
+        {
+          name: state.name,
+          route: state.route,
+          change: "changed",
+          purpose: `Requested change: ${request.title}`,
+          changes: acceptanceCriteria.slice(0, 4),
+          states: [state.state],
+          baselineId: state.id,
+        },
+      ];
+      if (!affected.some((item) => item.id && item.id === state.id)) affected.push(state);
+    } else {
+      const segment = hintRoute.split("/").filter(Boolean).pop() || "Page";
+      proposed = [
+        {
+          name: segment.replace(/[-_]+/g, " ").replace(/\b\w/g, (char) => char.toUpperCase()),
+          route: hintRoute,
+          change: "changed",
+          purpose: `Requested change: ${request.title}`,
+          changes: acceptanceCriteria.slice(0, 4),
+          states: ["Default"],
+          baselineId: "",
+        },
+      ];
     }
   }
 
@@ -2630,25 +2704,11 @@ async function buildBundleContext(
   ) {
     try {
       const requestTextAll = `${request.title} ${request.description}`;
-      const urlMatch = requestTextAll.match(/https?:\/\/[^\s)]+/i);
-      let hintedRoute = "";
-      if (urlMatch) {
-        try {
-          hintedRoute = new URL(urlMatch[0]).pathname || "/";
-        } catch {
-          hintedRoute = "";
-        }
-      }
-      if (!hintedRoute) {
-        const hints: Array<[RegExp, string]> = [
-          [/\bhome\s*page\b|\bhomepage\b|\bhome\b/i, "/"],
-          [/\bcontact(?:\s+page|\s+form)?\b/i, "/contact"],
-          [/\bfind(?:\s+page|\s+offers)?\b/i, "/find"],
-          [/\blogin\b|\bsign[ -]?in\b/i, "/account/login"],
-          [/\babout(?:\s+page)?\b/i, "/about"],
-        ];
-        hintedRoute = hints.find(([pattern]) => pattern.test(requestTextAll))?.[1] ?? "/";
-      }
+      const hintedRoute =
+        requestRoutes.hintRoute ||
+        design.states.find((state) => state.kind === "page" || state.kind === "auth")?.route ||
+        "/";
+      const referenceRoute = requestRoutes.referenceRoute;
       const routeList = design.states
         .filter((state) => (state.kind === "auth" || state.kind === "page") && state.route)
         .map((state) => `${state.route} :: ${state.name} :: ${state.kind}/${state.state}`)
@@ -2690,10 +2750,12 @@ async function buildBundleContext(
       };
       const targetControls = await describeControls(hintedRoute);
       const referenceControls =
-        hintedRoute !== "/find" ? await describeControls("/find") : "";
+        referenceRoute && referenceRoute !== hintedRoute
+          ? await describeControls(referenceRoute)
+          : "";
       const json = await completeJson({
         system: `You convert a website UI change request into one compact JSON visual edit plan. Reply with JSON only using keys: route (pick an exact existing route from the list that contains the target) and edits (array of 1 to 5 edit objects; if the request asks for several changes, return each as a separate edit in order). Each edit object uses keys: action ("remove" | "hide" | "replace_text" | "style" | "add_control" | "add_section" | "set_attribute" | "none"), targetText (exact visible text or closest phrase from the request describing the element to target), replacementText, selector (optional CSS selector hint — use real tag/class/type selectors from the DOM below), styleProperty (CSS property for style), styleValue (CSS value e.g. #1E3A8A, 999px, 24px, 18px), styles (optional object of CSS property/value pairs — for "make X look like Y" copy the relevant visual CSS properties such as background, color, border, border-radius, padding, font-size, height), controlType (text|email|search|button|textarea|select), controlLabel, controlPlaceholder, nearText, sectionTitle, sectionText, bullets (string array), attribute, attributeValue, position (before|after), all (boolean true to apply to every selector match). For consistency requests covering several fields use action "style" with selector targeting all matching controls and all=true. Map any phrasing like "make X blue", "round X", "bigger X", "hide X", "add a testimonial section", "change link target", "add a field" to these actions. Use exact visible text copied from the request for targetText. For multi-part requests return multiple edits instead of dropping parts.`,
-        user: `Request: ${request.title}\n${request.description}\n\nLikely target route: ${hintedRoute}\nReference URL route: /find\n\nExisting screens:\n${routeList || "/ :: Home :: page/Default"}\n\nLive controls on ${hintedRoute}:\n${targetControls || "(none detected)"}\n\nLive controls on reference /find:\n${referenceControls || "(none detected)"}\n\nReturn JSON.`,
+        user: `Request: ${request.title}\n${request.description}\n\nLikely target route: ${hintedRoute}\nReference URL route: ${referenceRoute || "(none)"}\n\nExisting screens:\n${routeList || "/ :: Home :: page/Default"}\n\nLive controls on ${hintedRoute}:\n${targetControls || "(none detected)"}\n\nLive controls on reference ${referenceRoute || "(none)"}:\n${referenceControls || "(none detected)"}\n\nReturn JSON.`,
         maxTokens: 900,
       });
       const allowedActions = new Set([
