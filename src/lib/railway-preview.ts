@@ -299,21 +299,7 @@ export async function createRailwayBranchPreview(args: {
     }).catch(() => null);
   };
   try {
-    let createdDomainUrl = "";
-    try {
-      const domainRes = await railwayGraphql<{
-        serviceDomainCreate?: { id?: string; domain?: string };
-      }>(
-        token,
-        `mutation($input:ServiceDomainCreateInput!){ serviceDomainCreate(input:$input){ id domain } }`,
-        { input: { environmentId, serviceId } }
-      );
-      if (domainRes.serviceDomainCreate?.domain) {
-        createdDomainUrl = `https://${domainRes.serviceDomainCreate.domain}`;
-      }
-    } catch {
-      /* domain may already exist */
-    }
+    const createdDomainUrl = "";
     const deploy = await railwayGraphql<{ serviceInstanceDeployV2?: string }>(
       token,
       `mutation($commitSha:String!,$environmentId:String!,$serviceId:String!){ serviceInstanceDeployV2(commitSha:$commitSha, environmentId:$environmentId, serviceId:$serviceId) }`,
@@ -355,12 +341,12 @@ export async function createRailwayBranchPreview(args: {
       if (url) {
         try {
           const res = await fetch(url, { redirect: "manual" });
-          if (res.status < 500) break;
+          if (lastStatus === "SUCCESS" && res.status >= 200 && res.status < 400) break;
         } catch {
           /* wait for health */
         }
       }
-      await new Promise((r) => setTimeout(r, 5000));
+      await new Promise((r) => setTimeout(r, 4000));
     }
     if (!url || Date.now() - started >= 210000) {
       throw new Error(`Railway preview did not become healthy (last status: ${lastStatus}).`);
