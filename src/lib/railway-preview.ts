@@ -270,9 +270,15 @@ export async function createRailwayBranchPreview(args: {
     serviceId = refreshed.railwayServiceId || "";
     prodEnvId = refreshed.railwayProductionEnvironmentId || "";
   }
+  const safeSlug = args.branch
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(-16)
+    .replace(/-+$/g, "");
   const envName =
     args.environmentName ||
-    `mylittleba-preview-${args.branch.replace(/[^a-z0-9]+/gi, "-").slice(-28).toLowerCase()}`;
+    `preview-${safeSlug || Date.now().toString(36).slice(-6)}`.slice(0, 32);
   const created = await railwayGraphql<{ environmentCreate?: { id?: string } }>(
     token,
     `mutation($input:EnvironmentCreateInput!){ environmentCreate(input:$input){ id name } }`,
