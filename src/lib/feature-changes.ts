@@ -1090,6 +1090,16 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
       Boolean(extractColorReplacement(rawRequestText)) ||
       visualStyleChange ||
       validationOnly;
+    const umlKeywords = Array.from(
+      new Set([
+        ...ctx.scopeKeywords,
+        ...extractKeywords(
+          `${ctx.affectedFiles.map((file) => file.path).join(" ")} ${ctx.proposedScreens
+            .map((screen) => `${screen.name} ${screen.route ?? ""}`)
+            .join(" ")}`
+        ),
+      ])
+    );
     let affected = visualOnlyChange ? [] : ctx.baselineDiagrams
       .filter(
         (diagram) =>
@@ -1098,7 +1108,7 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
       )
       .map((diagram) => ({
         diagram,
-        score: scoreText(`${diagram.label} ${diagram.kind ?? ""} ${diagram.source}`, ctx.scopeKeywords),
+        score: scoreText(`${diagram.label} ${diagram.kind ?? ""} ${diagram.source}`, umlKeywords),
       }))
       .filter((item) => item.score > 0)
       .sort((a, b) => b.score - a.score)
@@ -2545,6 +2555,7 @@ async function buildBundleContext(
   const componentPaths = affectedFiles
     .map((file) => file.path)
     .filter((path) => /^src\/(components?|lib)\//i.test(path));
+  const consumerPages: string[] = [];
   if (componentPaths.length > 0 && repo) {
     const token = await getCompanyGithubToken(companyId).catch(() => null);
     if (token) {
@@ -2553,7 +2564,7 @@ async function buildBundleContext(
         .filter((name) => name.length >= 3);
       const pagePaths = baselinePaths
         .filter((path) => /^(src\/)?app\/.+\/page\.tsx?$/i.test(path))
-        .slice(0, 60);
+        .slice(0, 200);
       const consumers: string[] = [];
       for (let i = 0; i < pagePaths.length; i += 8) {
         const batch = pagePaths.slice(i, i + 8);
@@ -2575,6 +2586,7 @@ async function buildBundleContext(
         }
       }
       if (consumers.length > 0) {
+        consumerPages.push(...consumers);
         routeSourceFiles = Array.from(new Set([...routeSourceFiles, ...consumers]));
       }
     }
@@ -2688,6 +2700,74 @@ async function buildBundleContext(
           baselineId: "",
         },
       ];
+    }
+  }
+
+  // Code is the source of truth for where the change lives. Derive affected
+  // page routes from changed page files, pages that import changed components,
+  // and component-name matches against synced routes. Design, branch preview
+  // and downstream outputs share these resolved targets.
+  const componentNameRouteMatches = componentPaths.flatMap((path) => {
+    const base = (path.split("/").pop() ?? "").replace(/\.[a-z0-9]+$/i, "").toLowerCase();
+    const tokens = base.split(/[-_]+/).filter((token) => token.length >= 3);
+    return Array.from(
+      new Set(
+        design.states
+          .filter((state) => (state.kind === "page" || state.kind === "auth") && state.route !== "/")
+          .filter((state) => {
+            const segments = (state.route || "").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+            return segments.some((segment) => tokens.includes(segment));
+          })
+          .map((state) => state.route as string)
+      )
+    );
+  });
+  const codeResolvedRoutes = Array.from(
+    new Set([
+      ...affectedFiles.map((file) => routeFromAppPagePath(file.path)).filter(Boolean),
+      ...consumerPages.map(routeFromAppPagePath).filter(Boolean),
+      ...componentNameRouteMatches,
+    ])
+  ).slice(0, 5);
+  if (codeResolvedRoutes.length > 0 && !removalIntent) {
+    const hinted = requestRoutes.hintRoute
+      ? codeResolvedRoutes.filter((route) => route === requestRoutes.hintRoute)
+      : [];
+    const targetRoutes = hinted.length > 0 ? hinted : codeResolvedRoutes;
+    const targetStates = targetRoutes
+      .map((route) =>
+        design.states.find(
+          (state) =>
+            state.route === route && (state.kind === "page" || state.kind === "auth")
+        )
+      )
+      .filter((state): state is (typeof design.states)[number] => Boolean(state));
+    if (targetStates.length > 0) {
+      proposed = targetStates.map((state) => ({
+        name: state.name,
+        route: state.route,
+        change: "changed" as const,
+        purpose: `Requested change: ${request.title}`,
+        changes: acceptanceCriteria.slice(0, 4),
+        states: [state.state],
+        baselineId: state.id,
+      }));
+      for (const state of targetStates) {
+        if (!affected.some((item) => item.id && item.id === state.id)) affected.push(state);
+      }
+    } else if (targetRoutes.length > 0 && !requestRoutes.hintRoute) {
+      proposed = targetRoutes.map((route) => {
+        const segment = route.split("/").filter(Boolean).pop() || "Page";
+        return {
+          name: segment.replace(/[-_]+/g, " ").replace(/\b\w/g, (char) => char.toUpperCase()),
+          route,
+          change: "changed" as const,
+          purpose: `Requested change: ${request.title}`,
+          changes: acceptanceCriteria.slice(0, 4),
+          states: ["Default"],
+          baselineId: "",
+        };
+      });
     }
   }
 
@@ -3475,6 +3555,12 @@ async function buildBundleContext(
         Boolean(designShots[screen.route] || designShots[screen.name])
       );
       if (matchingScreens.length > 0) proposed = matchingScreens;
+    }
+    if (Object.keys(designShots).length > 0 && proposed.length > 1) {
+      const capturedScreens = proposed.filter((screen) =>
+        Boolean(designShots[screen.route] || designShots[screen.name])
+      );
+      if (capturedScreens.length > 0) proposed = capturedScreens;
     }
     if (genericEdit && proposed.length > 1) {
       const primaryRoute = genericEdit.route || "";
