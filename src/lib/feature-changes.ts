@@ -1835,6 +1835,7 @@ async function buildBundleContext(
       }
     : null;
   let removalNotFound = false;
+  let copyReplacementNotFound = false;
   let alreadyPresent = false;
   let alreadyPresentReason = "";
   const allNewPageIntent =
@@ -1993,6 +1994,7 @@ async function buildBundleContext(
           }
           if (replacementMatches.length >= 4) break;
         }
+        if (replacementMatches.length === 0) copyReplacementNotFound = true;
       } else if (removalIntent && removalKeywords.length > 0) {
         // Removal requests: search real source content for the text being
         // removed instead of trusting file-path keywords.
@@ -2200,7 +2202,7 @@ async function buildBundleContext(
         options?.includeCodeProposal !== false &&
         !removalNotFound &&
         !alreadyPresent &&
-        !copyReplacement &&
+        (!copyReplacement || copyReplacementNotFound) &&
         !removalIntent &&
         !colorReplacement &&
         styleFix?.kind !== "buttons" &&
@@ -2477,14 +2479,23 @@ async function buildBundleContext(
     }
   }
 
-  if (proposed.length === 0 || proposed.every((screen) => screen.route === "/feature")) {
+  {
     const routeHints: Array<[RegExp, string]> = [
-      [/\bhome\s*page\b|\bhomepage\b|\bhome\b/i, "/"],
-      [/\bcontact(?:\s+page|\s+form)?\b/i, "/contact"],
-      [/\bfind(?:\s+page|\s+offers)?\b/i, "/find"],
-      [/\b(?:account\s+)?login\b|\bsign[ -]?in\b/i, "/account/login"],
-      [/\babout(?:\s+page)?\b/i, "/about"],
-      [/\btrack\s+order\b|\btracking\b/i, "/track"],
+      [/\bsign[\s-]?up\b|\bcreate (?:an )?account\b|\bregister\b/i, "/account/signup"],
+      [/\bsign[\s-]?in\b|\b(?:account\s+)?login\b|\bwelcome back\b/i, "/account/login"],
+      [/\bcontact(?:\s+page|\s+form)?\b|\btalk to us\b/i, "/contact"],
+      [/\bfaqs?\b|\bfrequently asked\b/i, "/faq"],
+      [/\breturns?\b/i, "/returns"],
+      [/\bprivacy(?: policy)?\b/i, "/privacy"],
+      [/\bterms(?: of service)?\b/i, "/terms"],
+      [/\bfinds\b|\bthings we found\b/i, "/finds"],
+      [/\bhow it works\b/i, "/how-it-works"],
+      [/\babout(?:\s+page)?\b|\bsourcing that starts\b/i, "/about"],
+      [/\bcart\b|\byour bag\b/i, "/cart"],
+      [/\bcheckout\b/i, "/checkout"],
+      [/\btrack\s+order\b|\btracking\b|\bwhere is it\b/i, "/track"],
+      [/\bfind(?:\s+page|\s+offers)?\b|\bwhat are you after\b/i, "/find"],
+      [/\bhome\s*page\b|\bhomepage\b|\bscreenshot it\b/i, "/"],
     ];
     const hint = routeHints.find(([pattern]) => pattern.test(scopeSource));
     if (hint) {
@@ -3057,7 +3068,7 @@ async function upsertChange(
     version,
     summary: payload.summary,
     content: payload.content.slice(0, 60000),
-    dataJson: payload.dataJson.slice(0, 500000),
+    dataJson: payload.dataJson,
     sourceSha: ctx.baseSha,
     model,
     generatedAt: new Date(),

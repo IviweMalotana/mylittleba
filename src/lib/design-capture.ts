@@ -1499,6 +1499,21 @@ export async function captureProposedDesignScreens(args: {
                     return 1;
                   }
                 }
+                const norm = (s) => String(s || "").replace(/\\s+/g, " ").trim().toLowerCase();
+                const targetNorm = norm(from);
+                let best = null;
+                let bestLen = Infinity;
+                document.querySelectorAll("h1, h2, h3, h4, p, a, button, li, span, strong, em, label, div").forEach((el) => {
+                  const t = norm(el.innerText || el.textContent);
+                  if (t && t.includes(targetNorm) && t.length < bestLen) {
+                    best = el;
+                    bestLen = t.length;
+                  }
+                });
+                if (best) {
+                  best.scrollIntoView({ block: "center" });
+                  return 1;
+                }
                 return 0;
               })()`)
             );
@@ -1523,6 +1538,23 @@ export async function captureProposedDesignScreens(args: {
                   if (re.test(value)) {
                     node.nodeValue = value.replace(re, to);
                     count++;
+                  }
+                }
+                if (count === 0) {
+                  const norm = (s) => String(s || "").replace(/\\s+/g, " ").trim().toLowerCase();
+                  const targetNorm = norm(from);
+                  let best = null;
+                  let bestLen = Infinity;
+                  document.querySelectorAll("h1, h2, h3, h4, p, a, button, li, span, strong, em, label, div").forEach((el) => {
+                    const t = norm(el.innerText || el.textContent);
+                    if (t && t.includes(targetNorm) && t.length < bestLen) {
+                      best = el;
+                      bestLen = t.length;
+                    }
+                  });
+                  if (best) {
+                    best.textContent = to;
+                    count = 1;
                   }
                 }
                 return count;
