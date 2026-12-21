@@ -3152,6 +3152,7 @@ async function buildBundleContext(
       searchAdd ||
       validationFix ||
       genericEdit ||
+      affectedFiles.some((file) => Boolean(file.fullContents)) ||
       proposed.some((screen) => screen.change === "new" && screen.route !== "/feature"))
   ) {
     const genericScreenTerms = new Set([
