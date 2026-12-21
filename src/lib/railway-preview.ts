@@ -334,7 +334,8 @@ export async function createRailwayBranchPreview(args: {
             { id: deploymentId }
           );
           lastStatus = dep.deployment?.status || lastStatus;
-          url = dep.deployment?.url || dep.deployment?.staticUrl || "";
+          const rawUrl = dep.deployment?.url || dep.deployment?.staticUrl || "";
+          url = rawUrl ? (/^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`) : "";
           if (lastStatus === "FAILED" || lastStatus === "CRASHED") {
             throw new Error(`Railway preview deployment ${lastStatus.toLowerCase()}.`);
           }
