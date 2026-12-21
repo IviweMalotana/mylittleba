@@ -1648,7 +1648,7 @@ export async function captureBranchPreviewScreens(args: {
       window.scrollTo(0, 0);
       return 0;
     })()`;
-    for (const screen of args.screens.slice(0, 2)) {
+    for (const screen of args.screens.slice(0, 6)) {
       const route = (screen.route || "/").trim();
       if (!route.startsWith("/")) continue;
       try {

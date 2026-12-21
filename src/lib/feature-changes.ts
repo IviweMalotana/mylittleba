@@ -2788,10 +2788,11 @@ async function buildBundleContext(
   ) {
     try {
       const requestTextAll = `${request.title} ${request.description}`;
-      const hintedRoute =
+      let hintedRoute =
         requestRoutes.hintRoute ||
         design.states.find((state) => state.kind === "page" || state.kind === "auth")?.route ||
         "/";
+      let matchedRoutes: string[] = [];
       const referenceRoute = requestRoutes.referenceRoute;
       const routeList = design.states
         .filter((state) => (state.kind === "auth" || state.kind === "page") && state.route)
@@ -2853,6 +2854,87 @@ async function buildBundleContext(
           return "";
         }
       };
+      // When the request does not name a route, find the page(s) whose visible
+      // main content actually contains the requested field/label/text. This
+      // resolves semantic targets like "Budget per item" to the real screen and
+      // supports changes that affect multiple screens.
+      if (!requestRoutes.hintRoute) {
+        const contentStop = new Set([
+          "the","and","for","with","this","that","from","into","onto","page","pages",
+          "screen","screens","site","placeholder","text","label","colour","color",
+          "style","make","should","would","could","when","what","all","things",
+          "default","rands","dollars","usd","currency","currencies","change","update",
+          "button","link","field","input","dropdown","screenshot","screenshots",
+          "same","look","like","behaviour","behavior","ensure","sure","please",
+        ]);
+        const terms = Array.from(
+          new Set(
+            (requestTextAll.toLowerCase().match(/[a-z0-9]+/g) ?? []).filter(
+              (word) => word.length >= 4 && !contentStop.has(word)
+            )
+          )
+        ).some((w) => w === "budget")
+          ? Array.from(
+              new Set(
+                (requestTextAll.toLowerCase().match(/[a-z0-9]+/g) ?? []).filter(
+                  (word) => word.length >= 3 && !contentStop.has(word)
+                )
+              )
+            )
+          : Array.from(
+              new Set(
+                (requestTextAll.toLowerCase().match(/[a-z0-9]+/g) ?? []).filter(
+                  (word) => word.length >= 4 && !contentStop.has(word)
+                )
+              )
+            );
+        const routePaths = Array.from(
+          new Set(
+            design.states
+              .filter((state) => (state.kind === "auth" || state.kind === "page") && state.route)
+              .map((state) => state.route as string)
+          )
+        ).slice(0, 24);
+        if (terms.length > 0 && routePaths.length > 0) {
+          const required = Math.min(2, terms.length);
+          const base = design.previewUrl.replace(/\/$/, "");
+          const scoredRoutes = await Promise.all(
+            routePaths.map(async (routePath) => {
+              try {
+                const res = await fetch(`${base}${routePath}`, {
+                  signal: AbortSignal.timeout(5000),
+                  headers: { "User-Agent": "MyLittleBA" },
+                });
+                if (!res.ok) return { route: routePath, score: 0 };
+                let html = await res.text();
+                html = html
+                  .replace(/<script[\s\S]*?<\/script>/gi, " ")
+                  .replace(/<style[\s\S]*?<\/style>/gi, " ")
+                  .replace(/<header[\s\S]*?<\/header>/gi, " ")
+                  .replace(/<footer[\s\S]*?<\/footer>/gi, " ")
+                  .replace(/<nav[\s\S]*?<\/nav>/gi, " ")
+                  .replace(/<[^>]+>/g, " ")
+                  .replace(/\s+/g, " ")
+                  .toLowerCase();
+                const score = terms.filter((term) => html.includes(term)).length;
+                return { route: routePath, score };
+              } catch {
+                return { route: routePath, score: 0 };
+              }
+            })
+          );
+          const eligible = scoredRoutes.filter((item) => item.score >= required);
+          const maxScore = eligible.reduce((max, item) => Math.max(max, item.score), 0);
+          const best = eligible
+            .filter((item) => item.score === maxScore)
+            .map((item) => item.route)
+            .slice(0, 5);
+          if (best.length > 0) {
+            matchedRoutes = best;
+            hintedRoute = best[0];
+          }
+        }
+      }
       const targetControls = await describeControls(hintedRoute);
       const referenceControls =
         referenceRoute && referenceRoute !== hintedRoute
@@ -2915,36 +2997,53 @@ async function buildBundleContext(
         .filter((step): step is GenericEditStep => Boolean(step))
         .slice(0, 6);
       if (steps.length > 0) {
-        let route = asString(json.route) || hintedRoute;
+        let route = matchedRoutes[0] || asString(json.route) || hintedRoute;
         if (!route.startsWith("/")) route = hintedRoute || "/";
         const ge: GenericDesignEdit = { ...steps[0], route, edits: steps };
         if (!hasDeterministicCapture) {
           const homeState = design.states.find(
             (item) => item.route === "/" && (item.kind === "auth" || item.kind === "page")
           );
-          let state = design.states.find(
-            (item) =>
-              item.route === route &&
-              (item.kind === "auth" || item.kind === "page")
-          );
-          if (!state && homeState) {
+          const routesToShow = matchedRoutes.length > 0 ? matchedRoutes : [route];
+          const states = routesToShow
+            .map((routePath) =>
+              design.states.find(
+                (item) =>
+                  item.route === routePath &&
+                  (item.kind === "auth" || item.kind === "page")
+              )
+            )
+            .filter((item): item is (typeof design.states)[number] => Boolean(item));
+          if (states.length > 0) {
+            route = states[0].route as string;
+            ge.route = route;
+            proposed = states.map((state) => ({
+              name: state.name,
+              route: state.route,
+              change: "changed" as const,
+              purpose: `Requested change: ${request.title}`,
+              changes: acceptanceCriteria.slice(0, 4),
+              states: [state.state],
+              baselineId: state.id,
+            }));
+            for (const state of states) {
+              if (!affected.some((item) => item.id && item.id === state.id)) affected.push(state);
+            }
+          } else if (homeState) {
             route = "/";
-            state = homeState;
-          }
-          ge.route = route;
-          if (state) {
+            ge.route = route;
             proposed = [
               {
-                name: state.name,
-                route: state.route,
+                name: homeState.name,
+                route: homeState.route,
                 change: "changed",
                 purpose: `Requested change: ${request.title}`,
                 changes: acceptanceCriteria.slice(0, 4),
-                states: [state.state],
-                baselineId: state.id,
+                states: [homeState.state],
+                baselineId: homeState.id,
               },
             ];
-            if (!affected.some((item) => item.id && item.id === state.id)) affected.push(state);
+            if (!affected.some((item) => item.id && item.id === homeState.id)) affected.push(homeState);
           } else {
             const segment = route.split("/").filter(Boolean).pop() || "Page";
             proposed = [
@@ -2960,6 +3059,7 @@ async function buildBundleContext(
             ];
           }
           if (
+            matchedRoutes.length === 0 &&
             route !== "/" &&
             homeState &&
             !proposed.some((screen) => screen.route === "/")
