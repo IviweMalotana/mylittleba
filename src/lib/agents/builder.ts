@@ -1663,6 +1663,7 @@ You are NOT writing full files in this step. Reply with ONE JSON object only:
 }
 Rules:
 - Choose the minimal file set (at most 5 files) needed to satisfy the request. Prefer editing existing files. New files must follow the existing repository structure.
+- For small UI additions (badges, labels, copy, buttons), prefer existing components/classes or inline styles in the page/component; do not list stylesheet files unless the request explicitly changes CSS.
 - Include every existing page/component/action file that must change. A request about a page must include that page file.
 - Do NOT include prisma/schema.prisma in "files"; schema changes go in "schema".
 - Only propose schema changes that are genuinely required. addFields definitions use Prisma syntax such as "archivedAt DateTime?" or "name String?". addModels definitions contain the model body (field lines), not a code block.
@@ -1799,6 +1800,10 @@ Return the plan JSON now.`,
       })
       .join("\n");
 
+    // Rewriting a large existing file (for example a long stylesheet) in one
+    // JSON string overflows the model output budget and truncates the JSON.
+    // Ask for small exact find/replace edits instead and apply them locally.
+    const useEdits = exists && oldContents.length > 12000;
     const buildUser = (validationErrors: string[]): string =>
       `${requestBlock}
 
@@ -1812,9 +1817,23 @@ ${exportsBlock ? `\nExisting module exports (import only these symbols):\n${expo
 ${exists ? `\nCurrent contents of ${path}:\n${oldContents}` : `\nNew file: follow the repository's existing patterns${args.conventionBlock ? `\n${args.conventionBlock}` : ""}`}
 ${contextBlock ? `\nOther relevant / already-generated files:\n${contextBlock}` : ""}
 
-Return the JSON with the complete new contents for exactly ${path}.`;
+${
+  useEdits
+    ? `This file is large, so return ONLY the minimal edits for ${path} as JSON:
+{ "summary": string, "path": "${path}", "edits": [{ "find": string, "replace": string }] }`
+    : `Return the JSON with the complete new contents for exactly ${path}.`
+}`;
 
-    const systemPrompt = `You are a senior software engineer implementing one file of an approved change in an existing Next.js App Router + TypeScript + Prisma app.
+    const systemPrompt = useEdits
+      ? `You are a senior software engineer implementing one file of an approved change in an existing Next.js App Router + TypeScript + Prisma app.
+You are assigned EXACTLY ONE large existing file. Reply with ONE JSON object only:
+{ "summary": string, "path": "${path}", "edits": [{ "find": string, "replace": string }] }
+Rules:
+- Each "find" must be an exact, unique substring copied verbatim from the current file, and "replace" is what it becomes.
+- Keep edits minimal and include enough surrounding context for uniqueness.
+- Only edit what the request requires; preserve all unrelated existing code, exports, styles and imports.
+- Do not return the whole file; do not explain your reasoning; output only the JSON object.`
+      : `You are a senior software engineer implementing one file of an approved change in an existing Next.js App Router + TypeScript + Prisma app.
 You are assigned EXACTLY ONE file. Reply with ONE JSON object only:
 { "summary": string, "files": [{ "path": "${path}", "contents": string }] }
 Rules:
@@ -1835,7 +1854,7 @@ Rules:
         response = await completeJson({
           system: systemPrompt,
           user: buildUser(lastErrors),
-          maxTokens: 6000,
+          maxTokens: useEdits ? 2500 : 6000,
         });
       } catch (error) {
         lastErrors = [`model did not return valid JSON: ${(error as Error).message}`];
@@ -1844,26 +1863,67 @@ Rules:
         if (/empty answer|timed out/i.test((error as Error).message)) break;
         continue;
       }
-      const candidates = Array.isArray(response.files) ? (response.files as unknown[]) : [];
-      let picked: { path?: unknown; contents?: unknown } | null = null;
-      for (const raw of candidates) {
-        const file = raw as { path?: unknown; contents?: unknown };
-        if (typeof file.contents !== "string") continue;
-        if (typeof file.path === "string") {
-          const mapped = args.mapProposedPath(file.path);
-          if (mapped === path || file.path === path) picked = file;
+      let contents: string;
+      if (useEdits) {
+        const rawEdits = Array.isArray(response.edits)
+          ? (response.edits as unknown[])
+          : Array.isArray(response.files)
+            ? (((response.files as Array<{ edits?: unknown }>)[0]?.edits as unknown[]) ?? [])
+            : [];
+        const editErrors: string[] = [];
+        let nextContents = oldContents.replace(/\r\n/g, "\n");
+        let appliedCount = 0;
+        for (const rawEdit of rawEdits) {
+          const edit = rawEdit as { find?: unknown; replace?: unknown };
+          const find = typeof edit?.find === "string" ? edit.find : "";
+          const replace = typeof edit?.replace === "string" ? edit.replace : "";
+          if (!find) {
+            editErrors.push("an edit had no find text");
+            continue;
+          }
+          const first = nextContents.indexOf(find);
+          if (first < 0) {
+            editErrors.push(`find text was not found verbatim: ${find.slice(0, 80)}`);
+            continue;
+          }
+          if (nextContents.indexOf(find, first + find.length) >= 0) {
+            editErrors.push(`find text matched more than once: ${find.slice(0, 80)}`);
+            continue;
+          }
+          nextContents =
+            nextContents.slice(0, first) + replace + nextContents.slice(first + find.length);
+          appliedCount++;
         }
-        if (!picked && candidates.length === 1) picked = file;
+        if (appliedCount === 0 || editErrors.length > 0) {
+          lastErrors =
+            editErrors.length > 0
+              ? editErrors
+              : ["response did not contain any applicable edits"];
+          continue;
+        }
+        contents = nextContents;
+      } else {
+        const candidates = Array.isArray(response.files) ? (response.files as unknown[]) : [];
+        let picked: { path?: unknown; contents?: unknown } | null = null;
+        for (const raw of candidates) {
+          const file = raw as { path?: unknown; contents?: unknown };
+          if (typeof file.contents !== "string") continue;
+          if (typeof file.path === "string") {
+            const mapped = args.mapProposedPath(file.path);
+            if (mapped === path || file.path === path) picked = file;
+          }
+          if (!picked && candidates.length === 1) picked = file;
+        }
+        if (!picked && candidates.length > 0) {
+          const first = candidates[0] as { path?: unknown; contents?: unknown };
+          if (typeof first.contents === "string") picked = first;
+        }
+        if (!picked || typeof picked.contents !== "string" || picked.contents.trim().length < 20) {
+          lastErrors = ["response did not contain the complete assigned file contents"];
+          continue;
+        }
+        contents = picked.contents.replace(/\r\n/g, "\n");
       }
-      if (!picked && candidates.length > 0) {
-        const first = candidates[0] as { path?: unknown; contents?: unknown };
-        if (typeof first.contents === "string") picked = first;
-      }
-      if (!picked || typeof picked.contents !== "string" || picked.contents.trim().length < 20) {
-        lastErrors = ["response did not contain the complete assigned file contents"];
-        continue;
-      }
-      let contents = picked.contents.replace(/\r\n/g, "\n");
       const candidateFiles = [
         ...generated,
         { path, contents },
