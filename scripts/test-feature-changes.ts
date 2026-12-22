@@ -48,8 +48,16 @@ function main() {
     ]).screens[0].id === "page"
   );
   check(
-    "tiny screenshots are all kept when under cap",
-    selectDemoBaselineScreens(many.slice(0, 5)).screens.length === 5
+    "all captured states are kept in full",
+    (() => {
+      const withExtras = [
+        ...many,
+        screen({ id: "hover-1", kind: "hover", route: "/hover" }),
+        screen({ id: "scroll-1", kind: "scroll", route: "/scroll" }),
+      ];
+      const picked = selectDemoBaselineScreens(withExtras);
+      return picked.screens.length === withExtras.length && picked.omitted === 0;
+    })()
   );
 
   const html = buildFeatureDemoHtml({

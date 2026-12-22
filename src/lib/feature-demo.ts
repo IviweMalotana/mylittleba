@@ -113,9 +113,8 @@ function pickInk(ds: DemoDesignSystem | null): string {
 }
 
 /**
- * Include every captured screen/route in the baseline demo. Interactive states
- * (scroll/hover) are added while they fit a generous size budget, so the demo
- * contains the whole app design rather than a small highlight subset.
+ * Include every captured screen and state in the baseline demo so the demo
+ * represents the whole app design, not a highlight subset.
  */
 export function selectDemoBaselineScreens(states: DemoBaselineScreen[]): {
   screens: DemoBaselineScreen[];
@@ -130,19 +129,7 @@ export function selectDemoBaselineScreens(states: DemoBaselineScreen[]): {
       (s.screenshot && s.screenshot.length > 900_000 ? 4 : 0);
     return score(a) - score(b);
   });
-  const coreKinds = new Set(["page", "role", "auth", "dialog", "menu", "state"]);
-  const core = ranked.filter((screen) => coreKinds.has(screen.kind));
-  const extras = ranked.filter((screen) => !coreKinds.has(screen.kind));
-  const selected: DemoBaselineScreen[] = [...core];
-  let bytes = selected.reduce((sum, screen) => sum + (screen.screenshot?.length ?? 0), 0);
-  const BUDGET = 6_000_000;
-  for (const screen of extras) {
-    const size = screen.screenshot?.length ?? 0;
-    if (bytes + size > BUDGET && selected.length >= 1) continue;
-    selected.push(screen);
-    bytes += size;
-  }
-  return { screens: selected, omitted: withShot.length - selected.length };
+  return { screens: ranked, omitted: 0 };
 }
 
 export function buildFeatureDemoHtml(input: FeatureDemoInput): string {
