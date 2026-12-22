@@ -56,8 +56,8 @@ interface RoleAccount {
   password: string;
 }
 
-const MAX_PAGES = 22;
-const MAX_STATES = 96;
+const MAX_PAGES = 120;
+const MAX_STATES = 420;
 const MAX_SCROLL_STATES = 3;
 const JPEG_QUALITY = 42;
 
@@ -192,7 +192,7 @@ export interface LiveDesignObservations {
 
 export async function captureDesignStates(
   companyId: string,
-  options?: { baseUrl?: string }
+  options?: { baseUrl?: string; knownRoutes?: string[] }
 ): Promise<{
   states: DesignState[];
   previewUrl: string;
@@ -218,6 +218,13 @@ export async function captureDesignStates(
       "No live preview app URL is configured for this repository. Set it in Workspace → Live preview app before syncing Design."
     );
   }
+  const knownRoutes = Array.from(
+    new Set(
+      (options?.knownRoutes ?? [])
+        .map((route) => route.trim())
+        .filter((route) => route.startsWith("/") && !route.includes(":") && !route.includes("*"))
+    )
+  );
 
   const password = company?.appTestPasswordCipher
     ? decryptSecret(company.appTestPasswordCipher)
@@ -525,9 +532,9 @@ export async function captureDesignStates(
     const hoverables = page.locator(
       HOVER_TRIGGER_SELECTOR + ', button:visible, a:visible, [role="button"]:visible'
     );
-    const hoverCount = Math.min(await hoverables.count().catch(() => 0), 14);
+    const hoverCount = Math.min(await hoverables.count().catch(() => 0), 24);
     let hovered = 0;
-    for (let i = 0; i < hoverCount && hovered < 3; i++) {
+    for (let i = 0; i < hoverCount && hovered < 5; i++) {
       if (states.length >= MAX_STATES) break;
       try {
         const target = hoverables.nth(i);
@@ -624,7 +631,9 @@ export async function captureDesignStates(
           );
         }
       }
-      const queue: string[] = [startRoute];
+      const queue: string[] = [startRoute, ...knownRoutes].filter(
+        (route, index, arr) => arr.indexOf(route) === index
+      );
       const visited = new Set<string>();
       while (queue.length > 0 && count < maxPages && states.length < MAX_STATES) {
         const route = queue.shift() as string;
@@ -698,11 +707,11 @@ export async function captureDesignStates(
             await page.waitForTimeout(150);
           }
 
-          await captureInteractive(page, finalRoute, login?.role, 3);
+          await captureInteractive(page, finalRoute, login?.role, 5);
 
           const links = await discoverLinks(page, baseUrl);
           for (const link of links) {
-            if (!visited.has(link) && !queue.includes(link) && queue.length < 30) {
+            if (!visited.has(link) && !queue.includes(link)) {
               queue.push(link);
             }
           }
@@ -718,7 +727,13 @@ export async function captureDesignStates(
 
   try {
     // 1. Signed-out pages (landing, login, register, forgot, legal etc.).
-    await crawlContext(undefined, "auth", null, "/", 10);
+    await crawlContext(
+      undefined,
+      "auth",
+      null,
+      "/",
+      Math.min(MAX_PAGES, Math.max(40, knownRoutes.length + 10))
+    );
 
     // 2. Signed-in crawl for each configured role.
     for (const role of roles) {

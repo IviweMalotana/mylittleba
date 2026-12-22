@@ -39,7 +39,7 @@ function main() {
     screen({ id: `s${i}`, route: `/${i}`, screenshot: `data:image/jpeg;base64,${"A".repeat(1000)}` })
   );
   const selected = selectDemoBaselineScreens(many);
-  check("baseline screens are capped", selected.screens.length <= 14 && selected.omitted >= 6);
+  check("all primary baseline screens are kept", selected.screens.length === 20 && selected.omitted === 0);
   check(
     "page screens are preferred",
     selectDemoBaselineScreens([

@@ -46,6 +46,7 @@ export interface DemoProposedScreen {
 export interface FeatureDemoInput {
   requestTitle: string;
   requestDescription: string;
+  isBaseline?: boolean;
   version: number;
   baseSha: string;
   previewUrl: string;
@@ -112,8 +113,9 @@ function pickInk(ds: DemoDesignSystem | null): string {
 }
 
 /**
- * Cap embedded baseline screenshots so a demo stays a practical size. Page
- * screens are preferred because they show the whole real screen.
+ * Include every captured screen/route in the baseline demo. Interactive states
+ * (scroll/hover) are added while they fit a generous size budget, so the demo
+ * contains the whole app design rather than a small highlight subset.
  */
 export function selectDemoBaselineScreens(states: DemoBaselineScreen[]): {
   screens: DemoBaselineScreen[];
@@ -128,12 +130,14 @@ export function selectDemoBaselineScreens(states: DemoBaselineScreen[]): {
       (s.screenshot && s.screenshot.length > 900_000 ? 4 : 0);
     return score(a) - score(b);
   });
-  const selected: DemoBaselineScreen[] = [];
-  let bytes = 0;
-  const BUDGET = 1_400_000;
-  for (const screen of ranked) {
+  const coreKinds = new Set(["page", "role", "auth", "dialog", "menu", "state"]);
+  const core = ranked.filter((screen) => coreKinds.has(screen.kind));
+  const extras = ranked.filter((screen) => !coreKinds.has(screen.kind));
+  const selected: DemoBaselineScreen[] = [...core];
+  let bytes = selected.reduce((sum, screen) => sum + (screen.screenshot?.length ?? 0), 0);
+  const BUDGET = 6_000_000;
+  for (const screen of extras) {
     const size = screen.screenshot?.length ?? 0;
-    if (selected.length >= 14) break;
     if (bytes + size > BUDGET && selected.length >= 1) continue;
     selected.push(screen);
     bytes += size;
@@ -185,6 +189,7 @@ export function buildFeatureDemoHtml(input: FeatureDemoInput): string {
   const data = {
     title: input.requestTitle,
     description: input.requestDescription,
+    isBaseline: Boolean(input.isBaseline),
     version: input.version,
     baseSha: input.baseSha,
     previewUrl: input.previewUrl,
@@ -216,7 +221,7 @@ export function buildFeatureDemoHtml(input: FeatureDemoInput): string {
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'" />
-<title>${escapeHtml(input.requestTitle)} — feature demo v${input.version}</title>
+<title>${escapeHtml(input.requestTitle)} - ${input.isBaseline ? "baseline app demo" : "feature demo"} v${input.version}</title>
 <style>
   :root {
     --primary: ${primary};
@@ -320,9 +325,13 @@ export function buildFeatureDemoHtml(input: FeatureDemoInput): string {
   }
   document.getElementById("brand").textContent = data.brand;
   document.getElementById("meta").textContent =
-    data.title + " — proposed change v" + data.version +
-    (data.baseSha ? " · baseline " + String(data.baseSha).slice(0, 7) : "") +
-    " · not deployed code";
+    data.isBaseline
+      ? data.title + " - baseline app demo v" + data.version +
+        (data.baseSha ? " - commit " + String(data.baseSha).slice(0, 7) : "") +
+        " - captured from the running app"
+      : data.title + " - proposed change v" + data.version +
+        (data.baseSha ? " - baseline " + String(data.baseSha).slice(0, 7) : "") +
+        " - not deployed code";
 
   var activeIndex = 0;
   var mode = "proposed";
@@ -491,7 +500,7 @@ export function buildFeatureDemoHtml(input: FeatureDemoInput): string {
     titleWrap.appendChild(el("p", { text: (screen.route || screen.kind) + (screen.kind === "proposed" ? (screen.change === "new" ? " · new screen proposed by this request" : " · changed by this request") : " · baseline app screen") }));
     topline.appendChild(titleWrap);
     main.appendChild(topline);
-    main.appendChild(el("div", { class: "banner", text: "Speculative feature demo — shows the intended change on top of the baseline snapshot. No code, branch or deployment was changed." }));
+    main.appendChild(el("div", { class: "banner", text: data.isBaseline ? "Baseline app demo - captured snapshots of the existing app at the synced commit. Select any screen or state on the left." : "Speculative feature demo - shows the intended change on top of the baseline snapshot. No code, branch or deployment was changed." }));
     if (screen.kind === "proposed") {
       if (screen.baselineId) {
         main.appendChild(proposedCard(screen, true));

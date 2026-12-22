@@ -4,6 +4,17 @@ import { getCompanyGithubToken } from "./github-token";
 import { features } from "./env";
 import { aiReady, pickModel, runAgentText } from "./ai/providers";
 import { notifyCompany } from "./notifications";
+import {
+  buildBaselineReleaseMarkdown,
+  buildBaselineStories,
+  buildBaselineStoriesMarkdown,
+  buildBaselineTestsMarkdown,
+  buildRepoInventory,
+  inventorySourcePaths,
+  staticRoutesFromPaths,
+  type InventoryDesignState,
+  type RepoInventory,
+} from "./baseline-inventory";
 
 /**
  * Workspace baseline Sync: turn an existing repository into the starting
@@ -957,10 +968,78 @@ async function readRepoFile(
       }
     );
     if (!res.ok) return "";
-    return (await res.text()).slice(0, 30000);
+    return (await res.text()).slice(0, 60000);
   } catch {
     return "";
   }
+}
+
+const repoInventoryCache = new Map<string, Promise<RepoInventory>>();
+
+async function readDesignStatesForInventory(companyId: string): Promise<InventoryDesignState[]> {
+  try {
+    const row = await db.workspaceOutput.findUnique({
+      where: { companyId_kind: { companyId, kind: "design" } },
+      select: { dataJson: true },
+    });
+    const parsed = JSON.parse(row?.dataJson || "{}") as { states?: unknown };
+    if (!Array.isArray(parsed.states)) return [];
+    return parsed.states
+      .filter(
+        (item): item is Record<string, unknown> =>
+          Boolean(item) &&
+          typeof (item as { route?: unknown }).route === "string" &&
+          typeof (item as { name?: unknown }).name === "string"
+      )
+      .map((item) => ({
+        name: String(item.name ?? "Screen"),
+        route: String(item.route ?? "/"),
+        state: String(item.state ?? "Default"),
+        kind: String(item.kind ?? "page"),
+        role: typeof item.role === "string" ? item.role : undefined,
+        description: typeof item.description === "string" ? item.description : undefined,
+      }));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Read the committed tree, every page/API/action source file and the captured
+ * design states once per sync, so stories/tests/release/UMLs all describe the
+ * complete committed system rather than a handful of files.
+ */
+async function loadRepoInventory(companyId: string, snapshot: RepoSnapshot): Promise<RepoInventory> {
+  const designStates = await readDesignStatesForInventory(companyId);
+  const key = `${companyId}|${snapshot.repo}|${snapshot.sha || snapshot.branch}|${designStates.length}|${designStates[0]?.name ?? ""}`;
+  const cached = repoInventoryCache.get(key);
+  if (cached) return cached;
+  const promise = (async () => {
+    const sources = new Map<string, string>();
+    if (snapshot.token) {
+      const sourcePaths = inventorySourcePaths(snapshot.paths);
+      const ref = snapshot.sha || snapshot.branch;
+      for (let index = 0; index < sourcePaths.length; index += 6) {
+        const batch = sourcePaths.slice(index, index + 6);
+        await Promise.all(
+          batch.map(async (path) => {
+            const contents = await readRepoFile(snapshot.token as string, snapshot.repo, path, ref);
+            if (contents) sources.set(path, contents);
+          })
+        );
+      }
+    }
+    return buildRepoInventory({
+      repo: snapshot.repo,
+      sha: snapshot.sha,
+      paths: snapshot.paths,
+      sources,
+      designStates,
+    });
+  })();
+  repoInventoryCache.set(key, promise);
+  promise.catch(() => repoInventoryCache.delete(key));
+  return promise;
 }
 
 /** Latest commit SHA on the connected repo's default branch, or null. */
@@ -2041,6 +2120,9 @@ async function buildGranularSystemDiagrams(
   const read = async (path: string) =>
     token ? readRepoFile(token, snapshot.repo, path, snapshot.sha || snapshot.branch) : "";
 
+  const inventory = await loadRepoInventory(companyId, snapshot);
+  const designStates = await readDesignStatesForInventory(companyId);
+
   const schemaPath =
     snapshot.paths.find((p) => /(^|\/)prisma\/schema\.prisma$/i.test(p)) ??
     snapshot.paths.find((p) => /schema\.prisma$/i.test(p)) ??
@@ -2065,35 +2147,32 @@ async function buildGranularSystemDiagrams(
   }
   const hasDep = (re: RegExp) => Object.keys(deps).filter((k) => re.test(k));
 
-  let designStates: Array<{ name: string; route: string; state: string; kind: string; role?: string }> = [];
-  try {
-    const designRow = await db.workspaceOutput.findUnique({
-      where: { companyId_kind: { companyId, kind: "design" } },
-      select: { dataJson: true },
+  // Complete screen inventory: every code route plus every captured live screen.
+  const pageByRoute = new Map<string, { name: string; route: string; role?: string }>();
+  for (const page of inventory.pages) {
+    pageByRoute.set(page.route, {
+      name: page.name,
+      route: page.route,
+      role: page.role,
     });
-    const parsed = JSON.parse(designRow?.dataJson || "{}") as { states?: typeof designStates };
-    designStates = Array.isArray(parsed.states) ? parsed.states : [];
-  } catch {
-    designStates = [];
   }
-
-  const pages = designStates.filter((s) => ["page", "auth", "role"].includes(s.kind));
-  const uniquePages: Array<{ name: string; route: string; role?: string }> = [];
-  const seenRoutes = new Set<string>();
-  for (const state of pages) {
-    if (seenRoutes.has(state.route)) continue;
-    seenRoutes.add(state.route);
-    uniquePages.push({ name: state.name, route: state.route, role: state.role });
+  for (const state of designStates) {
+    if (!["page", "auth", "role"].includes(state.kind)) continue;
+    const existing = pageByRoute.get(state.route);
+    if (!existing) {
+      pageByRoute.set(state.route, {
+        name: state.name,
+        route: state.route,
+        role: state.role,
+      });
+    } else if (state.kind === "page" && state.role) {
+      existing.role = state.role;
+      existing.name = state.name || existing.name;
+    }
   }
-
-  const apiPaths = snapshot.paths
-    .filter((p) => /(^|\/)(app|src\/app)\/api\/.*\/route\.(ts|js|tsx|jsx)$/.test(p) || /(^|\/)pages\/api\/.*\.(ts|js)$/.test(p))
-    .map((p) => {
-      const seg = p.replace(/^src\//, "").replace(/^(app|pages)\//, "");
-      return "/" + seg.replace(/\/route\.(ts|js|tsx|jsx)$/, "").replace(/\.(ts|js)$/, "").replace(/\/index$/, "");
-    })
-    .filter((v, i, arr) => arr.indexOf(v) === i)
-    .slice(0, 20);
+  const uniquePages = [...pageByRoute.values()].sort((a, b) =>
+    a.route === "/" ? -1 : b.route === "/" ? 1 : a.route.localeCompare(b.route)
+  );
 
   const diagrams: SystemDiagram[] = [];
 
@@ -2104,7 +2183,13 @@ async function buildGranularSystemDiagrams(
   if (hasDep(/resend|nodemailer|postmark/i).length || /email|resend/i.test(snapshot.readme)) externals.push("Email (Resend/SMTP)");
   if (hasDep(/deepseek|openai|anthropic/i).length || /deepseek/i.test(snapshot.readme)) externals.push("AI provider");
   if (hasDep(/s3|aws-sdk|r2/i).length) externals.push("Object storage");
-  const framework = hasDep(/^next$/i).length ? `Next.js ${deps.next ?? ""}` : hasDep(/^react$/i).length ? "React" : hasDep(/fastapi/i).length ? "FastAPI" : snapshot.language || "Web app";
+  const framework = hasDep(/^next$/i).length
+    ? `Next.js ${deps.next ?? ""}`
+    : hasDep(/^react$/i).length
+      ? "React"
+      : hasDep(/fastapi/i).length
+        ? "FastAPI"
+        : snapshot.language || "Web app";
   const dbLabel = /postgresql/i.test(schema) ? "PostgreSQL" : /sqlite/i.test(schema) ? "SQLite" : "Database";
   const contextSource = [
     "flowchart LR",
@@ -2116,44 +2201,59 @@ async function buildGranularSystemDiagrams(
       : []),
     `  APP --> DB[(${dbLabel})]`,
   ].join("\n");
-  diagrams.push({ kind: "context", label: "System context", source: contextSource, notes: `Framework ${framework}; data store ${dbLabel}.` });
+  diagrams.push({
+    kind: "context",
+    label: "System context",
+    source: contextSource,
+    notes: `Framework ${framework}; data store ${dbLabel}; ${uniquePages.length} routes in scope.`,
+  });
 
-  // 2. Use cases from captured live pages
+  // 2. Use cases — every captured/code screen and every actor.
   if (uniquePages.length > 0) {
-    const roles = [...new Set(uniquePages.map((p) => p.role || "Visitor"))].slice(0, 5);
+    const roles = [...new Set(uniquePages.map((p) => p.role || "Visitor"))];
     const useLines = ["flowchart LR", ...roles.map((r, i) => `  R${i + 1}(["${mermaidSafe(r)}"])`)];
-    uniquePages.slice(0, 16).forEach((page, i) => {
-      useLines.push(`  UC${i + 1}["${mermaidSafe(`${page.name} (${page.route})`)}"]`);
+    uniquePages.forEach((page, i) => {
+      useLines.push(`  UC${i + 1}["${mermaidSafe(`${page.name} (${page.route})`, 90)}"]`);
       const roleIndex = Math.max(0, roles.indexOf(page.role || "Visitor"));
       useLines.push(`  R${roleIndex + 1} --> UC${i + 1}`);
     });
-    diagrams.push({ kind: "usecase", label: "Use cases", source: useLines.join("\n"), notes: `${uniquePages.length} captured pages and their actors.` });
+    diagrams.push({
+      kind: "usecase",
+      label: "Use cases",
+      source: useLines.join("\n"),
+      notes: `All ${uniquePages.length} captured/code pages and their actors.`,
+    });
   }
 
-  // 3. Component diagram from actual module folders
-  const moduleCounts = new Map<string, number>();
-  for (const path of snapshot.paths) {
-    const segs = path.split("/");
-    let key = segs.length > 2 ? segs.slice(0, 2).join("/") : segs[0];
-    if (segs[0] === "src" && segs.length > 3) key = segs.slice(0, 3).join("/");
-    if (/(node_modules|\.next|public|prisma\/migrations)/.test(key)) continue;
-    moduleCounts.set(key, (moduleCounts.get(key) ?? 0) + 1);
-  }
-  const topModules = [...moduleCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 14);
+  // 3. Component diagram — every module in the repository, not a top-N slice.
   const compLines = ["flowchart TD", `  APP["${mermaidSafe(snapshot.repo.split("/").pop() || "app")}"]`];
-  topModules.forEach(([key, count], i) => {
-    compLines.push(`  M${i + 1}["${mermaidSafe(key)} (${count} files)"]`);
+  inventory.modules.forEach((module, i) => {
+    const detail = [
+      `${module.files} files`,
+      module.pages.length ? `${module.pages.length} pages` : "",
+      module.apis.length ? `${module.apis.length} APIs` : "",
+      module.actions.length ? `${module.actions.length} actions` : "",
+      module.components.length ? `${module.components.length} components` : "",
+    ]
+      .filter(Boolean)
+      .join(", ");
+    compLines.push(`  M${i + 1}["${mermaidSafe(`${module.name} (${detail})`, 100)}"]`);
     compLines.push(`  APP --> M${i + 1}`);
   });
-  diagrams.push({ kind: "component", label: "Components", source: compLines.join("\n"), notes: "Actual top-level source modules and file counts." });
+  diagramPushOnce(diagrams, {
+    kind: "component",
+    label: "Components",
+    source: compLines.join("\n"),
+    notes: `All ${inventory.modules.length} source modules and their file counts.`,
+  });
 
-  // 4. Class model from Prisma models
+  // 4. Class model — every Prisma model and every field.
   if (models.length > 0) {
     const lines = ["classDiagram"];
     const names = new Set(models.map((m) => m.name));
-    for (const model of models.slice(0, 12)) {
+    for (const model of models) {
       lines.push(`  class ${model.name} {`);
-      for (const field of model.fields.slice(0, 14)) {
+      for (const field of model.fields) {
         if (names.has(field.type) || field.type.endsWith("[]")) continue;
         lines.push(`    +${prismaFieldType(field.type, enums)} ${field.name}${field.optional ? "?" : ""}`);
       }
@@ -2165,16 +2265,21 @@ async function buildGranularSystemDiagrams(
         lines.push(`  ${model.name} --> ${field.type} : ${mermaidSafe(field.name)}`);
       }
     }
-    diagrams.push({ kind: "class", label: "Class model", source: lines.join("\n"), notes: `${models.length} Prisma models with real fields and relations.` });
+    diagrams.push({
+      kind: "class",
+      label: "Class model",
+      source: lines.join("\n"),
+      notes: `${models.length} Prisma models with all ${models.reduce((sum, m) => sum + m.fields.length, 0)} fields and relations.`,
+    });
   }
 
-  // 5. Detailed ERD from Prisma models
+  // 5. Complete ERD — all models, all fields, all relationships.
   if (models.length > 0) {
     const lines = ["erDiagram"];
     const names = new Set(models.map((m) => m.name));
-    for (const model of models.slice(0, 15)) {
+    for (const model of models) {
       lines.push(`  ${model.name} {`);
-      for (const field of model.fields.slice(0, 16)) {
+      for (const field of model.fields) {
         if (names.has(field.type)) continue;
         const isId = field.name === "id";
         lines.push(
@@ -2194,53 +2299,85 @@ async function buildGranularSystemDiagrams(
         lines.push(`  ${model.name} ${card} ${field.type} : "${mermaidSafe(field.name)}"`);
       }
     }
-    diagrams.push({ kind: "erd", label: "Data model (ERD)", source: lines.join("\n"), notes: "Prisma schema entities, fields, primary keys and relations." });
-  }
-
-  // 6. API / route map
-  if (apiPaths.length > 0) {
-    const lines = ["flowchart LR", "  CLIENT[Browser / UI] --> API[API route handlers]"];
-    apiPaths.forEach((api, i) => {
-      lines.push(`  API --> E${i + 1}["${mermaidSafe(api)}"]`);
+    diagrams.push({
+      kind: "erd",
+      label: "Data model (ERD)",
+      source: lines.join("\n"),
+      notes: `All ${models.length} Prisma entities, every field, primary keys and relations.`,
     });
+  }
+
+  // 6. API / route map — every API handler and method.
+  if (inventory.apis.length > 0) {
+    const lines = ["flowchart LR", "  CLIENT[Browser / UI] --> API[All API route handlers]"];
+    let index = 1;
+    for (const api of inventory.apis) {
+      for (const method of api.methods) {
+        lines.push(`  API --> E${index}["${mermaidSafe(`${method} ${api.route}`, 90)}"]`);
+        index++;
+      }
+    }
     lines.push("  API --> DB[(" + dbLabel + ")]");
-    diagrams.push({ kind: "api", label: "API routes", source: lines.join("\n"), notes: `${apiPaths.length} API route handlers detected.` });
+    diagrams.push({
+      kind: "api",
+      label: "API routes",
+      source: lines.join("\n"),
+      notes: `${inventory.apis.length} API route handlers and every exported HTTP method.`,
+    });
   }
 
-  // 7. Primary sequence from captured pages + data models
-  if (models.length > 0 || uniquePages.length > 0) {
-    const mainPages = uniquePages.filter((p) => !/^\/(login|register|forgot|verify|terms|privacy)/i.test(p.route)).slice(0, 4);
-    const seq = [
-      "sequenceDiagram",
-      "  autonumber",
-      "  actor User",
-      `  participant UI as ${mermaidSafe(framework + " UI")}`,
-      "  participant PAGE as Route handler / page",
-      "  participant AUTH as Auth & session",
-      `  participant ORM as Prisma client`,
-      `  participant DB as ${dbLabel}`,
-    ];
-    if (/login|auth|session/i.test(snapshot.paths.join(" "))) {
-      seq.push("  User->>UI: Open the app");
-      seq.push("  UI->>PAGE: GET /login or /app");
-      seq.push("  PAGE->>AUTH: Verify signed session");
-      seq.push("  AUTH-->>PAGE: User + workspace context");
+  // 7. Request flows — one sequence per module covering every page in that module.
+  if (uniquePages.length > 0) {
+    const groups = new Map<string, typeof uniquePages>();
+    for (const page of uniquePages) {
+      const segment = page.route.split("/").filter(Boolean)[0] ?? "home";
+      const key = segment === ":id" || segment === "*" ? "detail" : segment;
+      const list = groups.get(key) ?? [];
+      list.push(page);
+      groups.set(key, list);
     }
-    for (const page of mainPages.slice(0, 3)) {
-      seq.push(`  User->>UI: Open ${mermaidSafe(page.route)}`);
-      seq.push(`  UI->>PAGE: Request ${mermaidSafe(page.name)}`);
-      seq.push("  PAGE->>ORM: Query workspace data");
-      seq.push("  ORM->>DB: SQL");
-      seq.push("  DB-->>ORM: Rows");
-      seq.push("  ORM-->>PAGE: Typed records");
-      seq.push("  PAGE-->>UI: Render screen");
-      seq.push("  UI-->>User: Show " + mermaidSafe(page.name));
+    for (const [groupName, groupPages] of groups) {
+      const seq = [
+        "sequenceDiagram",
+        "  autonumber",
+        "  actor User",
+        `  participant UI as ${mermaidSafe(framework + " UI")}`,
+        "  participant PAGE as Route handler / page",
+        "  participant AUTH as Auth & session",
+        "  participant ORM as Prisma client",
+        `  participant DB as ${dbLabel}`,
+      ];
+      if (/login|auth|session/i.test(snapshot.paths.join(" "))) {
+        seq.push("  User->>UI: Open the app");
+        seq.push("  UI->>PAGE: Request route");
+        seq.push("  PAGE->>AUTH: Verify signed session");
+        seq.push("  AUTH-->>PAGE: User + workspace context");
+      }
+      for (const page of groupPages) {
+        seq.push(`  User->>UI: Open ${mermaidSafe(page.route, 80)}`);
+        seq.push(`  UI->>PAGE: Render ${mermaidSafe(page.name, 70)}`);
+        seq.push("  PAGE->>ORM: Query workspace data");
+        seq.push("  ORM->>DB: SQL");
+        seq.push("  DB-->>ORM: Rows");
+        seq.push("  ORM-->>PAGE: Typed records");
+        seq.push("  PAGE-->>UI: Render screen");
+        seq.push(`  UI-->>User: Show ${mermaidSafe(page.name, 70)}`);
+      }
+      diagrams.push({
+        kind: "sequence",
+        label: `Sequence — /${groupName}`,
+        source: seq.join("\n"),
+        notes: `${groupPages.length} page flow${groupPages.length === 1 ? "" : "s"}: ${groupPages
+          .map((page) => page.route)
+          .join(", ")}`,
+      });
     }
-    diagrams.push({ kind: "sequence", label: "Sequence", source: seq.join("\n"), notes: "Request lifecycle through real pages, auth, Prisma and database." });
   }
 
-  // 8. UI state transitions from captured interactive states
-  const interactions = designStates.filter((s) => ["dialog", "state", "menu", "hover"].includes(s.kind));
+  // 8. UI state transitions — every captured interaction state.
+  const interactions = designStates.filter((s) =>
+    ["dialog", "state", "menu", "hover"].includes(s.kind)
+  );
   if (interactions.length > 0) {
     const lines = ["stateDiagram-v2"];
     const byRoute = new Map<string, typeof interactions>();
@@ -2249,35 +2386,45 @@ async function buildGranularSystemDiagrams(
       list.push(item);
       byRoute.set(item.route, list);
     }
-    let count = 0;
     for (const [route, items] of byRoute) {
-      if (count >= 10) break;
       const base = "R" + Math.abs(hashString(route)) + "Default";
       lines.push(`  [*] --> ${base}`);
-      for (const item of items.slice(0, 4)) {
-        if (count >= 10) break;
-        const id = "S" + Math.abs(hashString(`${route}|${item.state}`));
-        lines.push(`  ${base} --> ${id}: ${mermaidSafe(item.state)}`);
+      for (const item of items) {
+        const id = "S" + Math.abs(hashString(`${route}|${item.kind}|${item.state}`));
+        lines.push(`  ${base} --> ${id}: ${mermaidSafe(item.state, 70)}`);
         lines.push(`  ${id} --> ${base}: close / reset`);
-        count++;
       }
       lines.push(`  ${base} --> [*]`);
     }
-    diagrams.push({ kind: "ui-state", label: "UI state machine", source: lines.join("\n"), notes: "Transitions recorded from real dialogs, hover and action states." });
+    diagrams.push({
+      kind: "ui-state",
+      label: "UI state machine",
+      source: lines.join("\n"),
+      notes: `All ${interactions.length} captured dialog, menu, hover and action states across ${byRoute.size} routes.`,
+    });
   }
 
-  // 9. Enum / workflow states from Prisma enums
+  // 9. Enum / workflow states — every enum and every value.
   if (Object.keys(enums).length > 0) {
     const lines = ["stateDiagram-v2"];
-    for (const [name, values] of Object.entries(enums).slice(0, 4)) {
+    for (const [name, values] of Object.entries(enums)) {
       const vals = values.map((v) => v.split(/\s+/)[0]).filter(Boolean);
       if (vals.length < 2) continue;
       lines.push(`  state ${name} {`);
       lines.push(`    [*] --> ${vals[0]}`);
-      for (let i = 1; i < vals.length; i++) lines.push(`    ${vals[i - 1]} --> ${vals[i]}`);
+      for (let i = 1; i < vals.length; i++) {
+        lines.push(`    ${vals[i - 1]} --> ${vals[i]}`);
+      }
       lines.push("  }");
     }
-    if (lines.length > 1) diagrams.push({ kind: "workflow", label: "Workflow states", source: lines.join("\n"), notes: "State values declared in the Prisma schema enums." });
+    if (lines.length > 1) {
+      diagrams.push({
+        kind: "workflow",
+        label: "Workflow states",
+        source: lines.join("\n"),
+        notes: `All ${Object.keys(enums).length} Prisma enums and every state value.`,
+      });
+    }
   }
 
   // 10. Deployment topology
@@ -2285,7 +2432,7 @@ async function buildGranularSystemDiagrams(
     "flowchart LR",
     "  Browser[Browser] --> Edge[Hosting / edge]",
     `  Edge --> Web["${mermaidSafe(framework)} server"]`,
-    `  Web --> ORM[Prisma]`,
+    "  Web --> ORM[Prisma]",
     `  ORM --> DB[(${dbLabel})]`,
   ];
   if (hasDep(/deepgram/i).length) deploy.push("  Web --> DG[Deepgram streaming]");
@@ -2293,9 +2440,20 @@ async function buildGranularSystemDiagrams(
   if (hasDep(/resend|nodemailer/i).length) deploy.push("  Web --> MAIL[Email delivery]");
   if (hasDep(/deepseek|openai|anthropic/i).length) deploy.push("  Web --> AI[AI provider]");
   if (snapshot.paths.some((p) => /^desktop\//.test(p))) deploy.push("  Desktop[Desktop wrapper] -.-> Web");
-  diagrams.push({ kind: "deployment", label: "Deployment", source: deploy.join("\n"), notes: "Runtime topology inferred from dependencies and schema." });
+  diagrams.push({
+    kind: "deployment",
+    label: "Deployment",
+    source: deploy.join("\n"),
+    notes: "Runtime topology inferred from dependencies and schema.",
+  });
 
   return diagrams;
+}
+
+function diagramPushOnce(diagrams: SystemDiagram[], diagram: SystemDiagram): void {
+  if (!diagrams.some((item) => item.kind === diagram.kind && item.label === diagram.label)) {
+    diagrams.push(diagram);
+  }
 }
 
 function hashString(value: string): number {
@@ -2594,6 +2752,7 @@ export async function runSyncJob(
       const { captureDesignStates } = await import("./design-capture");
       const captured = await captureDesignStates(companyId, {
         baseUrl: baselineEnvUrl || previewUrl,
+        knownRoutes: staticRoutesFromPaths(snapshot.paths),
       });
       await update({ progress: 55 });
 
@@ -2684,6 +2843,7 @@ export async function runSyncJob(
         const baselineHtml = buildFeatureDemoHtml({
           requestTitle: `${snapshot.repo} baseline`,
           requestDescription: "Baseline product demo captured by the workspace Sync.",
+          isBaseline: true,
           version: baselineVersion,
           baseSha: snapshot.sha,
           previewUrl: captured.previewUrl,
@@ -2713,7 +2873,55 @@ export async function runSyncJob(
       content = diagrams
         .map((diagram) => `## ${diagram.label}\n\n\`\`\`mermaid\n${diagram.source}\n\`\`\``)
         .join("\n\n");
-      summary = `${diagrams.length} diagrams of the system`;
+      summary = `${diagrams.length} diagrams covering the whole system`;
+      model = "scan";
+      await update({ progress: 75 });
+    } else if (kind === "stories") {
+      const inventory = await loadRepoInventory(companyId, snapshot);
+      const stories = buildBaselineStories(inventory);
+      content = buildBaselineStoriesMarkdown(inventory, stories);
+      dataJson = JSON.stringify({
+        repo: inventory.repo,
+        sha: inventory.sha,
+        counts: {
+          stories: stories.length,
+          pages: inventory.pages.length,
+          apis: inventory.apis.length,
+          actions: inventory.actions.length,
+          models: inventory.models.length,
+          components: inventory.components.length,
+        },
+        stories,
+      });
+      summary = `${stories.length} stories · ${inventory.pages.length} screens · ${inventory.apis.length} APIs · ${inventory.actions.length} actions · ${inventory.models.length} data models`;
+      model = "scan";
+      await update({ progress: 75 });
+    } else if (kind === "tests") {
+      const inventory = await loadRepoInventory(companyId, snapshot);
+      content = buildBaselineTestsMarkdown(inventory);
+      dataJson = JSON.stringify({
+        repo: inventory.repo,
+        sha: inventory.sha,
+        pages: inventory.pages.map((page) => page.route),
+        apis: inventory.apis.map((api) => `${api.methods.join(",")} ${api.route}`),
+        actions: inventory.actions.map((action) => action.name),
+        models: inventory.models.map((model) => model.name),
+      });
+      summary = `${inventory.pages.length} screen scenarios · ${inventory.apis.length} API handlers · ${inventory.actions.length} actions`;
+      model = "scan";
+      await update({ progress: 75 });
+    } else if (kind === "release") {
+      const inventory = await loadRepoInventory(companyId, snapshot);
+      content = buildBaselineReleaseMarkdown(inventory);
+      dataJson = JSON.stringify({
+        repo: inventory.repo,
+        sha: inventory.sha,
+        pages: inventory.pages.length,
+        apis: inventory.apis.length,
+        actions: inventory.actions.length,
+        models: inventory.models.length,
+      });
+      summary = `baseline notes · ${inventory.pages.length} screens · ${inventory.modules.length} modules`;
       model = "scan";
       await update({ progress: 75 });
     } else if (kind === "bugs") {
@@ -2783,7 +2991,7 @@ export async function runSyncJob(
       summary = (firstLine ?? meta.label).slice(0, 200);
     }
 
-    const finalContent = content.trim().slice(0, 60000);
+    const finalContent = content.trim().slice(0, 600000);
     await update({
       status: "done",
       progress: 100,

@@ -181,6 +181,14 @@ export default async function WorkspaceOutputPage(props: {
   const output = await db.workspaceOutput.findUnique({
     where: { companyId_kind: { companyId: user.companyId, kind } },
   });
+  const latestBaselineDemo =
+    kind === "design"
+      ? await db.baselineDemo.findFirst({
+          where: { companyId: user.companyId },
+          orderBy: { version: "desc" },
+          select: { version: true, summary: true },
+        })
+      : null;
 
   const done = output?.status === "done";
   const design = kind === "design" ? parseDesign(output?.dataJson ?? "") : null;
@@ -195,7 +203,7 @@ export default async function WorkspaceOutputPage(props: {
         .map((state) => state.route)
         .filter((route): route is string => typeof route === "string" && route.startsWith("/") && !/\.(mp4|webm|png|jpe?g|gif|svg|webp|ico|pdf|css|js|map)$/i.test(route))
     )
-  ).slice(0, 24);
+  );
   const shownPreviewRoles =
     kind === "design" && design && design.demoRoles.length > 0
       ? design.demoRoles
@@ -255,6 +263,17 @@ export default async function WorkspaceOutputPage(props: {
                   title={shownPreviewUrl}
                 >
                   {baselineEnv ? "Open baseline env ↗" : "Live app ↗"}
+                </a>
+              )}
+              {latestBaselineDemo && (
+                <a
+                  href={`/api/baseline-demos?v=${latestBaselineDemo.version}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="btn small secondary"
+                  title={latestBaselineDemo.summary ?? "Baseline demo"}
+                >
+                  Open baseline demo v{latestBaselineDemo.version}
                 </a>
               )}
             </>

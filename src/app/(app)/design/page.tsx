@@ -28,7 +28,7 @@ function parseRouteList(raw: string | null | undefined, extractor: (data: Record
           .map((item) => (item && typeof item === "object" ? (item as { route?: unknown }).route : null))
           .filter((route): route is string => typeof route === "string" && route.startsWith("/") && !/\.(mp4|webm|png|jpe?g|gif|svg|webp|ico|pdf|css|js|map)$/i.test(route))
       )
-    ).slice(0, 24);
+    );
   } catch {
     return [];
   }
@@ -62,7 +62,7 @@ export default async function DesignPage(
 ) {
   const searchParams = await props.searchParams;
   const user = await requireUser();
-  const [requested, latest, history, proposalRows, environmentRows, designOutput, designChangeRows] = await Promise.all([
+  const [requested, latest, history, proposalRows, environmentRows, designOutput, designChangeRows, baselineDemo] = await Promise.all([
     searchParams?.version
       ? designVersionById(user.companyId, searchParams.version)
       : Promise.resolve(null),
@@ -98,6 +98,11 @@ export default async function DesignPage(
     db.featureChange.findMany({
       where: { companyId: user.companyId, kind: "design" },
       select: { requestId: true, dataJson: true },
+    }),
+    db.baselineDemo.findFirst({
+      where: { companyId: user.companyId },
+      orderBy: { version: "desc" },
+      select: { version: true, summary: true },
     }),
   ]);
   const version = requested ?? latest;
@@ -165,9 +170,22 @@ export default async function DesignPage(
             user-story proposal.
           </p>
         </div>
-        <Link href="/connections" className="btn secondary">
-          Baseline
-        </Link>
+        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+          {baselineDemo && (
+            <a
+              href={`/api/baseline-demos?v=${baselineDemo.version}`}
+              target="_blank"
+              rel="noreferrer"
+              className="btn secondary"
+              title={baselineDemo.summary ?? "Baseline demo"}
+            >
+              Open baseline demo v{baselineDemo.version}
+            </a>
+          )}
+          <Link href="/connections" className="btn secondary">
+            Baseline
+          </Link>
+        </div>
       </header>
 
       <section className="panel" style={{ marginBottom: 14 }}>
