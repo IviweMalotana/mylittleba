@@ -32,7 +32,13 @@ function safeName(prefix: string, suffix: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
-  return `${prefix}-${clean}`.replace(/-+/g, "-").slice(0, 32).replace(/-+$/g, "");
+  const head = `${prefix}-`;
+  const maxLength = 32;
+  const room = Math.max(1, maxLength - head.length);
+  // Keep the tail (the unique timestamp / request suffix) when the workspace
+  // slug is long, otherwise truncating the end makes every rebuild collide.
+  const tail = clean.length <= room ? clean : clean.slice(-room).replace(/^-+/, "");
+  return `${head}${tail}`.replace(/-+/g, "-").replace(/-+$/g, "").slice(0, maxLength);
 }
 
 export async function activeBaselineEnvironment(companyId: string, repoFullName?: string | null) {

@@ -207,10 +207,14 @@ export default async function DesignPage(
                     Open baseline ↗
                   </a>
                 )}
-                {baselineEnvironment.status !== "provisioning" && (
+                {baselineEnvironment && (
                   <form action={retryBaselineEnvironment}>
                     <button className="btn secondary small" type="submit">
-                      {baselineEnvironment.status === "error" ? "Retry baseline" : "Rebuild baseline"}
+                      {baselineEnvironment.status === "error"
+                        ? "Retry baseline"
+                        : baselineEnvironment.status === "provisioning"
+                          ? "Cancel & rebuild"
+                          : "Rebuild baseline"}
                     </button>
                   </form>
                 )}
@@ -260,12 +264,16 @@ export default async function DesignPage(
                       Open feature version ↗
                     </a>
                   )}
-                  {env.requestId && env.status !== "provisioning" && (
+                  {env.requestId && (
                     <>
                       <form action={retryFeatureEnvironment}>
                         <input type="hidden" name="requestId" value={env.requestId} />
                         <button className="btn secondary small" type="submit">
-                          {env.status === "error" ? "Retry" : "Rebuild"}
+                          {env.status === "error"
+                            ? "Retry"
+                            : env.status === "provisioning"
+                              ? "Cancel & rebuild"
+                              : "Rebuild"}
                         </button>
                       </form>
                       <form action={deleteFeatureEnvironment}>
