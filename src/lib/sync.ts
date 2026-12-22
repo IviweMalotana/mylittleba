@@ -541,7 +541,11 @@ async function autoDiscoverPreviewUrl(snapshot: RepoSnapshot): Promise<string> {
     "paystack.com",
     "resend.com",
     "deepgram.com",
+    "deepseek.com",
     "openai.com",
+    "anthropic.com",
+    "openrouter.ai",
+    "supabase.co",
     "stripe.com",
     "twilio.com",
     "cloudflare.com",
@@ -566,6 +570,7 @@ async function autoDiscoverPreviewUrl(snapshot: RepoSnapshot): Promise<string> {
       if (!host || blocked.some((domain) => host === domain || host.endsWith(`.${domain}`))) {
         return;
       }
+      if (/^(api|docs|status|cdn|assets|static)\./i.test(host)) return;
       if (/\.(png|jpe?g|gif|svg|webp|mp4|pdf|zip|css|js)$/i.test(url.pathname)) return;
       candidates.push(url.origin);
     } catch {
