@@ -55,6 +55,12 @@ export async function purgeDueCompanies(now: Date = new Date()): Promise<number>
   let purged = 0;
 
   for (const company of due) {
+    try {
+      const { cleanupCompanyPreviewEnvironments } = await import("./preview-environments");
+      await cleanupCompanyPreviewEnvironments(company.id);
+    } catch {
+      /* preview cleanup is best effort */
+    }
     // Write the evidence first; the companyId becomes null when the row goes.
     await auditEvent({
       companyId: company.id,

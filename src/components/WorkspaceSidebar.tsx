@@ -2,7 +2,7 @@ import Link from "next/link";
 import { requireUser } from "@/lib/guards";
 import { db } from "@/lib/db";
 import { can } from "@/lib/auth";
-import { deleteRequest } from "@/app/actions/requests";
+import { DeleteRequestButton } from "@/components/DeleteRequestButton";
 import { listWorkspaceOutputs, syncComplete } from "@/lib/sync";
 
 function statusDot(status: string): string {
@@ -87,18 +87,13 @@ export async function WorkspaceSidebar({ activeId }: { activeId?: string }) {
                     <span className="ws-side-title">{request.title}</span>
                   </Link>
                   {canDelete && (
-                    <form action={deleteRequest} className="ws-side-delete-form">
-                      <input type="hidden" name="requestId" value={request.id} />
-                      <input type="hidden" name="next" value={nextPath} />
-                      <button
-                        type="submit"
-                        className="ws-side-delete"
-                        aria-label={`Delete ${request.title}`}
-                        title="Delete request"
-                      >
-                        ×
-                      </button>
-                    </form>
+                    <DeleteRequestButton
+                      requestId={request.id}
+                      next={nextPath}
+                      title={request.title}
+                      className="ws-side-delete"
+                      ariaLabel={`Delete ${request.title}`}
+                    />
                   )}
                 </div>
               );
@@ -119,6 +114,13 @@ export async function WorkspaceSidebar({ activeId }: { activeId?: string }) {
           <div className="ws-side-repo">{company?.githubDefaultRepo}</div>
         </div>
       )}
+      <nav className="ws-side-nav" aria-label="Workspace navigation">
+        <Link href="/settings">Settings</Link>
+        <Link href="/inbox">Inbox</Link>
+        <Link href="/activity">Activity</Link>
+        <Link href="/delivery">Delivery</Link>
+        <Link href="/requirements">Requirements</Link>
+      </nav>
     </aside>
   );
 }

@@ -8,7 +8,8 @@ import { NewRequestChat } from "@/components/NewRequestChat";
 import { WorkspaceSidebar } from "@/components/WorkspaceSidebar";
 import { features } from "@/lib/env";
 import { enqueueGenerateKind } from "@/lib/queue";
-import { retryProposal } from "@/app/actions/requests";
+import { decideBrd, decideProposal, retryProposal } from "@/app/actions/requests";
+import { deleteFeatureEnvironment, retryFeatureEnvironment } from "@/app/actions/preview-environments";
 import { startProposal } from "@/lib/proposal";
 import { listWorkspaceOutputs, syncComplete } from "@/lib/sync";
 import {
@@ -17,6 +18,16 @@ import {
 } from "@/lib/feature-changes";
 
 export const dynamic = "force-dynamic";
+
+function parseJsonArray(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.map(String) : [];
+  } catch {
+    return [];
+  }
+}
 
 function stageCopy(status: string): string {
   switch (status) {
@@ -63,12 +74,22 @@ export default async function RequestDetail(
       id: true,
       title: true,
       status: true,
+      brd: {
+        select: {
+          model: true,
+          narrative: true,
+          gherkin: true,
+          acceptanceCriteria: true,
+        },
+      },
       featureChanges: {
         select: {
           kind: true,
           summary: true,
           version: true,
           generatedAt: true,
+          model: true,
+          dataJson: true,
         },
       },
       events: {
@@ -87,6 +108,20 @@ export default async function RequestDetail(
   });
   const repoReady = Boolean(company?.githubConnected && company.githubDefaultRepo);
   const syncReady = repoReady ? syncComplete(await listWorkspaceOutputs(user.companyId)) : false;
+  const [featureEnvironment, latestFeatureEnvironment, baselineEnvironment] = await Promise.all([
+    db.previewEnvironment.findFirst({
+      where: { companyId: user.companyId, requestId: request.id, kind: "feature", status: "ready" },
+      orderBy: { createdAt: "desc" },
+    }),
+    db.previewEnvironment.findFirst({
+      where: { companyId: user.companyId, requestId: request.id, kind: "feature", status: { not: "deleted" } },
+      orderBy: { createdAt: "desc" },
+    }),
+    db.previewEnvironment.findFirst({
+      where: { companyId: user.companyId, kind: "baseline", status: "ready" },
+      orderBy: { createdAt: "desc" },
+    }),
+  ]);
 
   const displayKinds = FEATURE_CHANGE_KINDS.filter((kind) => kind !== "demo");
   const byKind = new Map(request.featureChanges.map((change) => [change.kind, change]));
@@ -94,29 +129,51 @@ export default async function RequestDetail(
   const failed = request.status === "FAILED";
   const canRun = can.runPipeline(user.role);
 
-  // Legacy requests created before the auto-proposal flow can still be sitting
-  // in Discovery. Kick off their proposal run on first view.
-  const kickoffStatuses = [
-    "INTAKE",
-    "DISCOVERY",
-    "QUESTIONS",
-    "UX_CHECK",
-    "BRD_DRAFTING",
-    "AWAITING_APPROVAL",
-    "PLANNING",
-    "TEAM_PLANNING",
-  ];
+  // Only fresh intake/Discovery requests auto-start a proposal. Requests that
+  // already have a brief and are waiting for human approval (or are mid-flight)
+  // must never be auto-accepted just because someone opened the page.
+  const kickoffStatuses = ["INTAKE", "DISCOVERY", "QUESTIONS"];
   const shouldKickoff =
-    repoReady && syncReady && missing.length > 0 && kickoffStatuses.includes(request.status);
+    repoReady &&
+    syncReady &&
+    !request.brd &&
+    missing.length > 0 &&
+    kickoffStatuses.includes(request.status);
   if (shouldKickoff) {
     await startProposal(request.id).catch(() => null);
   }
+  const activeProposalJob = await db.job
+    .findFirst({
+      where: {
+        requestId: request.id,
+        kind: { in: ["proposal", "after_approval", "to_approval"] },
+        status: { in: ["queued", "running"] },
+      },
+      select: { id: true },
+    })
+    .catch(() => null);
   const generating =
     repoReady &&
     syncReady &&
     missing.length > 0 &&
     !failed &&
-    kickoffStatuses.includes(request.status);
+    (Boolean(activeProposalJob) ||
+      ((request.status === "PLANNING" || request.status === "TEAM_PLANNING") && !request.brd) ||
+      (!request.brd && kickoffStatuses.includes(request.status)));
+  const fallbackMode =
+    request.brd?.model === "template-fallback" ||
+    request.featureChanges.some((change) => {
+      if (change.model === "fallback") return true;
+      try {
+        return JSON.parse(change.dataJson || "{}").fallback === true;
+      } catch {
+        return false;
+      }
+    });
+  const awaitingBrdApproval = request.status === "AWAITING_APPROVAL" && Boolean(request.brd);
+  const canDecideProposal =
+    canRun && request.status === "AWAITING_TEAM_VALIDATION" && missing.length === 0;
+  const briefCriteria = parseJsonArray(request.brd?.acceptanceCriteria);
   const activeGenJobs = await db.job.findMany({
     where: { requestId: request.id, kind: "generate_kind", status: { in: ["queued", "running"] } },
     select: { payload: true },
@@ -205,7 +262,7 @@ export default async function RequestDetail(
 
   return (
     <div className="ws-chat">
-      {repoReady && syncReady && (generating || shouldKickoff || activeKinds.size > 0 || missing.length > 0) && (
+      {repoReady && syncReady && (generating || shouldKickoff || activeKinds.size > 0 || missing.length > 0 || latestFeatureEnvironment?.status === "provisioning") && (
         <AutoRefresh />
       )}
       <WorkspaceSidebar activeId={request.id} />
@@ -214,6 +271,138 @@ export default async function RequestDetail(
           <p className="eyebrow" style={{ margin: 0 }}>Feature</p>
           <h1 className="ws-chat-title">{request.title}</h1>
         </div>
+
+        {(featureEnvironment?.url || baselineEnvironment?.url || latestFeatureEnvironment) && repoReady && syncReady && (
+          <div className="notice" style={{ marginBottom: 14 }}>
+            <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+              <strong>Live environments</strong>
+              {baselineEnvironment?.url && (
+                <a href={baselineEnvironment.url} target="_blank" rel="noreferrer" className="btn secondary small">
+                  Open baseline ↗
+                </a>
+              )}
+              {featureEnvironment?.url && (
+                <a href={featureEnvironment.url} target="_blank" rel="noreferrer" className="btn small">
+                  Open feature version ↗
+                </a>
+              )}
+              {latestFeatureEnvironment && latestFeatureEnvironment.status !== "ready" && (
+                <span className="small muted">
+                  Feature version: {latestFeatureEnvironment.status === "provisioning" ? "building…" : latestFeatureEnvironment.status}
+                  {latestFeatureEnvironment.error ? ` — ${latestFeatureEnvironment.error}` : ""}
+                </span>
+              )}
+              {latestFeatureEnvironment && latestFeatureEnvironment.status !== "provisioning" && (
+                <>
+                  <form action={retryFeatureEnvironment}>
+                    <input type="hidden" name="requestId" value={request.id} />
+                    <button className="btn secondary small" type="submit">
+                      {latestFeatureEnvironment.status === "ready" ? "Rebuild feature version" : "Retry feature version"}
+                    </button>
+                  </form>
+                  <form action={deleteFeatureEnvironment}>
+                    <input type="hidden" name="requestId" value={request.id} />
+                    <input type="hidden" name="next" value={`/requests/${request.id}`} />
+                    <button className="btn secondary small" type="submit">
+                      Delete feature version
+                    </button>
+                  </form>
+                </>
+              )}
+              <Link href="/design" className="small muted">
+                All versions in Design →
+              </Link>
+            </div>
+          </div>
+        )}
+
+        {(request.status === "READY_FOR_DEV" || request.status === "REJECTED") && (
+          <div className="notice" style={{ marginBottom: 14 }}>
+            {request.status === "READY_FOR_DEV"
+              ? "Approved by a BA — ready for development. MyLittleBA has not written code, pushed a branch or opened a pull request."
+              : "Rejected by a BA. The proposed changes are kept for reference and no work will proceed."}
+          </div>
+        )}
+
+        {fallbackMode && repoReady && syncReady && (
+          <div className="notice" role="status" style={{ marginBottom: 14 }}>
+            <strong>Draft — deterministic fallback.</strong> No AI provider is configured (or the model failed), so
+            these outputs are derived from the request text and baseline without model review. Treat them as a
+            starting point and verify every statement before sharing or approving.
+          </div>
+        )}
+
+        {awaitingBrdApproval && request.brd && (
+          <section className="panel" style={{ marginBottom: 14 }}>
+            <div className="panel-head">
+              <h2>Brief awaiting approval</h2>
+            </div>
+            <div className="panel-body stack" style={{ gap: 10 }}>
+              <p className="small" style={{ margin: 0, whiteSpace: "pre-wrap" }}>
+                {request.brd.narrative}
+              </p>
+              {briefCriteria.length > 0 && (
+                <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>
+                  {briefCriteria.map((criterion, index) => (
+                    <li key={index}>{criterion}</li>
+                  ))}
+                </ul>
+              )}
+              {canRun && (
+                <form action={decideBrd} className="stack" style={{ gap: 8 }}>
+                  <input type="hidden" name="requestId" value={request.id} />
+                  <textarea
+                    name="note"
+                    rows={2}
+                    placeholder="Optional note for the approval record"
+                    className="form-input"
+                    aria-label="Approval note"
+                  />
+                  <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                    <button className="btn small" type="submit" name="decision" value="ACCEPTED">
+                      Approve brief
+                    </button>
+                    <button className="btn secondary small" type="submit" name="decision" value="REJECTED">
+                      Reject brief
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+          </section>
+        )}
+
+        {canDecideProposal && (
+          <section className="panel" style={{ marginBottom: 14 }}>
+            <div className="panel-head">
+              <h2>BA sign-off</h2>
+            </div>
+            <div className="panel-body stack" style={{ gap: 8 }}>
+              <p className="small muted" style={{ margin: 0 }}>
+                Review every proposed change before deciding. Approving marks this request ready for development;
+                it does not write code or open a pull request.
+              </p>
+              <form action={decideProposal} className="stack" style={{ gap: 8 }}>
+                <input type="hidden" name="requestId" value={request.id} />
+                <textarea
+                  name="note"
+                  rows={2}
+                  placeholder="Optional sign-off note or reason for rejection"
+                  className="form-input"
+                  aria-label="Sign-off note"
+                />
+                <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                  <button className="btn small" type="submit" name="decision" value="ACCEPTED">
+                    Approve — ready for dev
+                  </button>
+                  <button className="btn secondary small" type="submit" name="decision" value="REJECTED">
+                    Reject proposed changes
+                  </button>
+                </div>
+              </form>
+            </div>
+          </section>
+        )}
 
         {!repoReady ? (
           <div className="notice ws-chat-lock">
@@ -322,10 +511,12 @@ export default async function RequestDetail(
                           View change
                         </Link>
                       </>
-                    ) : failed ? (
+                    ) : failed || awaitingBrdApproval ? (
                       <span className="small muted">Not generated</span>
-                    ) : (
+                    ) : generating ? (
                       <span className="small muted">Generating…</span>
+                    ) : (
+                      <span className="small muted">Not generated</span>
                     )}
                   </div>
                 </div>

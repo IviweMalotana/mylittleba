@@ -190,7 +190,10 @@ export interface LiveDesignObservations {
   radius: string | null;
 }
 
-export async function captureDesignStates(companyId: string): Promise<{
+export async function captureDesignStates(
+  companyId: string,
+  options?: { baseUrl?: string }
+): Promise<{
   states: DesignState[];
   previewUrl: string;
   signedOutPages: number;
@@ -209,7 +212,7 @@ export async function captureDesignStates(companyId: string): Promise<{
       previewDevice: true,
     },
   });
-  const baseUrl = (company?.appBaseUrl ?? "").trim().replace(/\/$/, "");
+  const baseUrl = ((options?.baseUrl ?? company?.appBaseUrl) ?? "").trim().replace(/\/$/, "");
   if (!baseUrl) {
     throw new Error(
       "No live preview app URL is configured for this repository. Set it in Workspace → Live preview app before syncing Design."
@@ -1597,9 +1600,15 @@ export async function captureBranchPreviewScreens(args: {
   afterUrl: string;
   screens: Array<{ name: string; route?: string | null }>;
   focusTerms: string[];
-}): Promise<{ shots: Record<string, string>; beforeShots: Record<string, string> }> {
+  auth?: { loginPath?: string; email: string; password: string } | null;
+}): Promise<{
+  shots: Record<string, string>;
+  beforeShots: Record<string, string>;
+  routes: Record<string, { before: string; after: string }>;
+}> {
   const shots: Record<string, string> = {};
   const beforeShots: Record<string, string> = {};
+  const routes: Record<string, { before: string; after: string }> = {};
   const terms = Array.from(
     new Set(
       args.focusTerms
@@ -1608,7 +1617,7 @@ export async function captureBranchPreviewScreens(args: {
     )
   );
   if (!args.beforeUrl || !args.afterUrl || args.screens.length === 0) {
-    return { shots, beforeShots };
+    return { shots, beforeShots, routes };
   }
   const { chromium } = await import("playwright-core");
   const browser = await chromium.launch({
@@ -1616,8 +1625,26 @@ export async function captureBranchPreviewScreens(args: {
     executablePath: chromiumExecutablePath(),
   });
   try {
-    const page = await browser.newPage();
-    await page.setViewportSize({ width: 1280, height: 800 });
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const page = await context.newPage();
+    const signInFor = async (baseUrl: string) => {
+      if (!args.auth) return;
+      try {
+        const { signIn } = await import("./agents/browser");
+        await context.clearCookies();
+        await page.goto(`${baseUrl.replace(/\/$/, "")}${args.auth.loginPath || "/login"}`, {
+          waitUntil: "domcontentloaded",
+          timeout: 20000,
+        });
+        await signIn(page, baseUrl, {
+          loginPath: args.auth.loginPath || "/login",
+          email: args.auth.email,
+          password: args.auth.password,
+        });
+      } catch {
+        /* capture proceeds with whatever session we have */
+      }
+    };
     const scrollScript = `(() => {
       const terms = ${JSON.stringify(terms)};
       const norm = (el) => ((el.innerText || el.textContent || "").replace(/\\s+/g, " ").trim().toLowerCase());
@@ -1648,16 +1675,61 @@ export async function captureBranchPreviewScreens(args: {
       window.scrollTo(0, 0);
       return 0;
     })()`;
+    const resolveLiveRoute = async (baseUrl: string, route: string, name?: string) => {
+      const base = baseUrl.replace(/\/$/, "");
+      const segments = route.split("/").filter(Boolean);
+      const last = segments[segments.length - 1] || "";
+      const looksDynamic = /^[a-z0-9]{12,}$/i.test(last) || /^[0-9a-f-]{16,}$/i.test(last);
+      if (!looksDynamic) return route;
+      const parent = `/${segments.slice(0, -1).join("/")}`;
+      try {
+        await page.goto(`${base}${parent}`, { waitUntil: "networkidle", timeout: 30000 });
+        const nameWords = (name || "")
+          .toLowerCase()
+          .split(/[^a-z0-9]+/)
+          .filter((word) => word.length >= 3);
+        const href = await page.evaluate(
+          ({ parentPath, words }) => {
+            const links = Array.from(document.querySelectorAll("a"))
+              .map((anchor) => ({
+                href: anchor.getAttribute("href") || "",
+                text: (anchor.textContent || "").replace(/\s+/g, " ").trim().toLowerCase(),
+              }))
+              .filter((item) => item.href.startsWith(`${parentPath}/`));
+            if (links.length === 0) return "";
+            if (words.length > 0) {
+              const best = links
+                .map((item) => ({
+                  ...item,
+                  score: words.filter((word) => item.text.includes(word)).length,
+                }))
+                .sort((a, b) => b.score - a.score)[0];
+              if (best && best.score > 0) return best.href;
+            }
+            return links[0].href;
+          },
+          { parentPath: parent, words: nameWords }
+        );
+        if (href && href.startsWith("/")) return href;
+      } catch {
+        /* fall through */
+      }
+      return route;
+    };
     for (const screen of args.screens.slice(0, 6)) {
       const route = (screen.route || "/").trim();
       if (!route.startsWith("/")) continue;
       try {
-        await page.goto(`${args.beforeUrl.replace(/\/$/, "")}${route}`, { waitUntil: "networkidle", timeout: 30000 });
+        if (args.auth) await signInFor(args.beforeUrl);
+        const beforeRoute = await resolveLiveRoute(args.beforeUrl, route, screen.name);
+        await page.goto(`${args.beforeUrl.replace(/\/$/, "")}${beforeRoute}`, { waitUntil: "networkidle", timeout: 30000 });
         await page.waitForTimeout(500);
         await page.evaluate(scrollScript);
         await page.waitForTimeout(350);
         const beforeBuf = await page.screenshot({ type: "jpeg", quality: 60 });
-        await page.goto(`${args.afterUrl.replace(/\/$/, "")}${route}`, { waitUntil: "networkidle", timeout: 30000 });
+        if (args.auth) await signInFor(args.afterUrl);
+        const afterRoute = await resolveLiveRoute(args.afterUrl, route, screen.name);
+        await page.goto(`${args.afterUrl.replace(/\/$/, "")}${afterRoute}`, { waitUntil: "networkidle", timeout: 30000 });
         await page.waitForTimeout(500);
         await page.evaluate(scrollScript);
         await page.waitForTimeout(350);
@@ -1669,16 +1741,19 @@ export async function captureBranchPreviewScreens(args: {
         const key = route || screen.name;
         beforeShots[key] = `data:image/jpeg;base64,${beforeBuf.toString("base64")}`;
         shots[key] = `data:image/jpeg;base64,${afterBuf.toString("base64")}`;
+        routes[key] = { before: beforeRoute, after: afterRoute };
         if (screen.name) {
           beforeShots[screen.name] = beforeShots[key];
           shots[screen.name] = shots[key];
+          routes[screen.name] = routes[key];
         }
       } catch (err) {
         console.warn("[design-capture] branch preview capture failed:", (err as Error).message);
       }
     }
+    await context.close().catch(() => null);
   } finally {
     await browser.close().catch(() => null);
   }
-  return { shots, beforeShots };
+  return { shots, beforeShots, routes };
 }

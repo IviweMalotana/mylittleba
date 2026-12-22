@@ -7,6 +7,7 @@ import { logEvent } from "@/lib/agents/orchestrator";
 import { listCompanyRepos } from "@/lib/repos";
 import { deletionBlockMessage } from "@/lib/company-deletion";
 import { startProposal } from "@/lib/proposal";
+import { classifyIntake } from "@/lib/intake";
 
 export const dynamic = "force-dynamic";
 
@@ -47,6 +48,13 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         `/dashboard?error=${encodeURIComponent("Add a bit more detail so the agent can work.")}`,
         env.APP_URL
       ),
+      303
+    );
+  }
+  const intake = classifyIntake(description);
+  if (intake.kind !== "change") {
+    return NextResponse.redirect(
+      new URL(`/dashboard?error=${encodeURIComponent(intake.message)}`, env.APP_URL),
       303
     );
   }

@@ -93,6 +93,9 @@ function fallbackPlan(ctx: AgentContext, brd: BrdResult): PlanResult {
   return {
     summary: `Plan covering ${brd.acceptanceCriteria.length} acceptance criteria for "${ctx.request.title}".`,
     steps,
-    files: ["src/(area-to-be-resolved-by-real-planner)", "tests/(new-coverage)"],
+    // Never invent placeholder paths. With no indexed baseline the planner has
+    // no grounded file list, so leave it empty and let the code change explain
+    // that a re-sync or a human implementation plan is needed.
+    files: [],
   };
 }

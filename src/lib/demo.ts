@@ -630,5 +630,188 @@ export async function seedDemoWorkspace(): Promise<boolean> {
     ],
   });
 
+  // A seeded demo workspace has no real GitHub token, so it cannot run live
+  // GitHub Sync. Seed a completed baseline snapshot from the fabricated demo
+  // repository instead, so the dashboard is ready to use immediately and the
+  // output links and request pages are not gated behind an impossible sync.
+  const demoPreviewUrl = "https://storefront.example.com";
+  const demoBaselinePaths = [
+    "src/app/checkout/payment/page.tsx",
+    "src/components/CardTile.tsx",
+    "src/components/SavedCards.tsx",
+    "src/app/api/payments/methods/route.ts",
+    "src/lib/payments.ts",
+    "src/lib/vat.ts",
+    "src/app/api/invoices/route.ts",
+    "src/app/api/expenses/export/route.ts",
+    "src/app/products/[slug]/page.tsx",
+    "src/app/account/invoices/page.tsx",
+  ];
+  const demoDesignScreens = [
+    ["checkout-payment", "Checkout payment", "/checkout/payment", "Pay for the basket with a new or saved card"],
+    ["product-detail", "Product detail", "/products/:slug", "Product information before adding to the basket"],
+    ["account-invoices", "Invoices", "/account/invoices", "View and print invoices"],
+    ["finance-expenses", "Rejected expenses", "/finance/expenses/rejected", "Review rejected expense claims"],
+  ] as const;
+  const svgShot = (label: string) =>
+    `data:image/svg+xml;utf8,${encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#f5f4f0"/><rect x="24" y="24" width="592" height="52" fill="#151514"/><text x="44" y="56" fill="#ffffff" font-family="Arial" font-size="20">Acme Storefront</text><text x="36" y="150" fill="#151514" font-family="Arial" font-size="28">${label}</text><text x="36" y="190" fill="#666" font-family="Arial" font-size="16">Seeded demo baseline screen (fabricated sample data)</text></svg>`
+    )}`;
+  const demoDesignData = {
+    previewUrl: demoPreviewUrl,
+    sha: "demo-baseline",
+    states: demoDesignScreens.map(([id, name, route, description]) => ({
+      id: `screen-${id}`,
+      name,
+      route,
+      kind: "page",
+      state: "default",
+      description,
+      screenshot: svgShot(name),
+    })),
+    designSystem: {
+      brandName: "Acme Storefront",
+      primary: "#0B0B0B",
+      fonts: ["Inter"],
+      radius: "8px",
+      colors: [{ name: "Ink", role: "primary", value: "#0B0B0B" }],
+    },
+  };
+  const demoDiagrams = [
+    {
+      id: "uml-checkout-flow",
+      kind: "flowchart",
+      label: "Checkout flow",
+      source: "flowchart TD\n  A[Browse products] --> B[Add to basket]\n  B --> C[Checkout]\n  C --> D[Payment]\n  D --> E[Order confirmed]",
+    },
+    {
+      id: "uml-order-lifecycle",
+      kind: "stateDiagram",
+      label: "Order lifecycle",
+      source: "stateDiagram-v2\n  [*] --> Basket\n  Basket --> Paid\n  Paid --> Fulfilled\n  Fulfilled --> [*]",
+    },
+  ];
+  const demoOutputs: Array<{
+    kind: string;
+    summary: string;
+    content: string;
+    dataJson: string;
+  }> = [
+    {
+      kind: "code",
+      summary: `${demoBaselinePaths.length} files indexed from acme/storefront (seeded demo baseline).`,
+      content: `# Code snapshot\n\nSeeded baseline for \`acme/storefront\` at commit \`demo-baseline\`.\n\n${demoBaselinePaths
+        .map((path) => `- \`${path}\``)
+        .join("\n")}`,
+      dataJson: JSON.stringify({
+        repo: "acme/storefront",
+        branch: "main",
+        sha: "demo-baseline",
+        paths: demoBaselinePaths,
+      }),
+    },
+    {
+      kind: "design",
+      summary: `${demoDesignScreens.length} baseline screens captured from the seeded demo app.`,
+      content: `# Design baseline\n\nSeeded demo screens captured from ${demoPreviewUrl}.`,
+      dataJson: JSON.stringify(demoDesignData),
+    },
+    {
+      kind: "uml",
+      summary: `${demoDiagrams.length} baseline diagrams from the seeded demo repository.`,
+      content: `# UML baseline\n\n${demoDiagrams.map((diagram) => `## ${diagram.label}\n\n\`\`\`mermaid\n${diagram.source}\n\`\`\``).join("\n\n")}`,
+      dataJson: JSON.stringify({ diagrams: demoDiagrams }),
+    },
+    {
+      kind: "stories",
+      summary: "4 baseline user stories from the seeded demo repository.",
+      content: [
+        "# Baseline user stories",
+        "",
+        "## Checkout keeps the basket visible on every step",
+        "As a customer, I want the basket summary visible through checkout, so that I can check my order before paying.",
+        "",
+        "## Saved payment methods at checkout",
+        "As a returning customer, I want to pick a card I have used before, so that I do not re-enter card details.",
+        "",
+        "## VAT is calculated on the summed net",
+        "As a finance team member, I want VAT calculated on the summed net, so that printed invoices match the stored total.",
+        "",
+        "## Expense exports are scoped to the caller's company",
+        "As a finance team member, I want exports limited to my company, so that another company's claims can never leak.",
+      ].join("\n"),
+      dataJson: "{}",
+    },
+    {
+      kind: "tests",
+      summary: "4 baseline regression checks from the seeded demo repository.",
+      content: [
+        "# Baseline tests",
+        "",
+        "- Checkout basket summary is visible on every step and totals match the server calculation.",
+        "- A saved card can be selected and a declined new card keeps the basket intact.",
+        "- A multi-line invoice shows VAT calculated on the summed net.",
+        "- An expense export request from another company returns 404 with no rows.",
+      ].join("\n"),
+      dataJson: "{}",
+    },
+    {
+      kind: "release",
+      summary: "Seeded demo baseline notes for release 2026.10.1.",
+      content:
+        "# Baseline release notes\n\n## User\n\nYou can now pay with a card you have saved. If a new card is declined, your basket stays where it is.\n\n## Technical\n\nAdds GET /api/payments/methods and the SavedCards component. No schema change.\n\n## Internal\n\nVAT rounding fix is in review. Invoice export authorisation requirement added after the CSV request.",
+      dataJson: "{}",
+    },
+    {
+      kind: "bugs",
+      summary: "1 open baseline issue from the seeded demo repository.",
+      content: [
+        "# Baseline bugs and risks",
+        "",
+        "## Saved-card decline keeps the basket (low)",
+        "Verify a declined new card leaves the basket and form values intact on the payment step.",
+      ].join("\n"),
+      dataJson: JSON.stringify({
+        bugs: [
+          {
+            title: "Saved-card decline keeps the basket",
+            severity: "low",
+            detail: "Verify a declined new card leaves the basket and form values intact on the payment step.",
+            source: "seeded-baseline",
+          },
+        ],
+      }),
+    },
+  ];
+  const baselineFinishedAt = new Date(Date.now() - 3 * 86_400_000);
+  for (const output of demoOutputs) {
+    await db.workspaceOutput.upsert({
+      where: { companyId_kind: { companyId, kind: output.kind } },
+      create: {
+        companyId,
+        kind: output.kind,
+        status: "done",
+        progress: 100,
+        summary: output.summary,
+        content: output.content,
+        dataJson: output.dataJson,
+        sourceSha: "demo-baseline",
+        changeLabel: "Seeded demo baseline",
+        finishedAt: baselineFinishedAt,
+      },
+      update: {
+        status: "done",
+        progress: 100,
+        summary: output.summary,
+        content: output.content,
+        dataJson: output.dataJson,
+        sourceSha: "demo-baseline",
+        changeLabel: "Seeded demo baseline",
+        error: null,
+        finishedAt: baselineFinishedAt,
+      },
+    });
+  }
+
   return true;
 }

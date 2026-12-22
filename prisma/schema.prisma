@@ -115,6 +115,7 @@ model Company {
   featureQaRuns      FeatureQaRun[]
   demoBuilds         DemoBuild[]
   baselineDemos      BaselineDemo[]
+  previewEnvironments PreviewEnvironment[]
   notifications      Notification[]
   repoPreviews       RepoPreview[]
 }
@@ -517,6 +518,7 @@ model Request {
   featureDemos        FeatureDemo[]
   featureQaRuns       FeatureQaRun[]
   demoBuilds          DemoBuild[]
+  previewEnvironments PreviewEnvironment[]
 
   @@index([companyId])
   @@index([status])
@@ -688,6 +690,29 @@ model WorkspaceOutputVersion {
 
 // Live preview app configuration remembered per connected repository so
 // switching away and back restores the preview URL, login and demo roles.
+model PreviewEnvironment {
+  id                   String    @id @default(cuid())
+  companyId            String
+  company              Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  requestId            String?
+  request              Request?  @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  kind                 String // baseline | feature
+  repoFullName         String
+  branch               String    @default("")
+  commitSha            String    @default("")
+  url                  String    @default("")
+  railwayEnvironmentId String    @default("")
+  status               String    @default("provisioning") // provisioning | ready | error | deleted | expired
+  error                String?
+  summary              String    @default("")
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  @@index([companyId, kind, status])
+  @@index([requestId])
+  @@index([companyId, createdAt])
+}
+
 model RepoPreview {
   id                    String   @id @default(cuid())
   companyId             String

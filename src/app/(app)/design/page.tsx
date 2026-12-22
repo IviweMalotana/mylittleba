@@ -2,6 +2,12 @@ import Link from "next/link";
 import { requireUser } from "@/lib/guards";
 import { db } from "@/lib/db";
 import { DesignPrototype } from "@/components/DesignPrototype";
+import { AutoRefresh } from "@/components/AutoRefresh";
+import {
+  deleteFeatureEnvironment,
+  retryBaselineEnvironment,
+  retryFeatureEnvironment,
+} from "@/app/actions/preview-environments";
 import {
   designVersionById,
   designVersionHistory,
@@ -9,6 +15,35 @@ import {
 } from "@/lib/design/graph";
 
 export const dynamic = "force-dynamic";
+
+function parseRouteList(raw: string | null | undefined, extractor: (data: Record<string, unknown>) => unknown): string[] {
+  if (!raw) return [];
+  try {
+    const data = JSON.parse(raw) as Record<string, unknown>;
+    const list = extractor(data);
+    if (!Array.isArray(list)) return [];
+    return Array.from(
+      new Set(
+        list
+          .map((item) => (item && typeof item === "object" ? (item as { route?: unknown }).route : null))
+          .filter((route): route is string => typeof route === "string" && route.startsWith("/") && !/\.(mp4|webm|png|jpe?g|gif|svg|webp|ico|pdf|css|js|map)$/i.test(route))
+      )
+    ).slice(0, 24);
+  } catch {
+    return [];
+  }
+}
+
+function envRouteUrl(base: string, route: string): string {
+  return `${base.replace(/\/$/, "")}${route.startsWith("/") ? route : `/${route}`}`;
+}
+
+function envStatusLabel(status: string): string {
+  if (status === "ready") return "Ready";
+  if (status === "provisioning") return "Building…";
+  if (status === "error") return "Failed";
+  return status;
+}
 
 function shortDate(iso: string): string {
   return new Date(iso).toLocaleString("en-ZA", {
@@ -27,7 +62,7 @@ export default async function DesignPage(
 ) {
   const searchParams = await props.searchParams;
   const user = await requireUser();
-  const [requested, latest, history, proposalRows] = await Promise.all([
+  const [requested, latest, history, proposalRows, environmentRows, designOutput, designChangeRows] = await Promise.all([
     searchParams?.version
       ? designVersionById(user.companyId, searchParams.version)
       : Promise.resolve(null),
@@ -50,9 +85,52 @@ export default async function DesignPage(
         request: { select: { title: true } },
       },
     }),
+    db.previewEnvironment.findMany({
+      where: { companyId: user.companyId, status: { in: ["ready", "provisioning", "error"] } },
+      orderBy: { createdAt: "desc" },
+      take: 40,
+      include: { request: { select: { id: true, title: true } } },
+    }),
+    db.workspaceOutput.findUnique({
+      where: { companyId_kind: { companyId: user.companyId, kind: "design" } },
+      select: { dataJson: true },
+    }),
+    db.featureChange.findMany({
+      where: { companyId: user.companyId, kind: "design" },
+      select: { requestId: true, dataJson: true },
+    }),
   ]);
   const version = requested ?? latest;
   const graph = version?.graph ?? null;
+  const baselineEnvironment =
+    environmentRows.find((env) => env.kind === "baseline" && env.status === "ready") ??
+    environmentRows.find((env) => env.kind === "baseline") ??
+    null;
+  const seenFeatureRequests = new Set<string>();
+  const featureEnvironments = environmentRows
+    .filter((env) => env.kind === "feature" && env.requestId)
+    .filter((env) => {
+      if (!env.requestId || seenFeatureRequests.has(env.requestId)) return false;
+      seenFeatureRequests.add(env.requestId);
+      return true;
+    });
+  const baselineRoutes = parseRouteList(designOutput?.dataJson, (data) => data.states);
+  const featureRoutesByRequest = new Map<string, string[]>();
+  for (const row of designChangeRows) {
+    try {
+      const data = JSON.parse(row.dataJson || "{}") as { proposedScreens?: Array<{ route?: string }> };
+      const routes = Array.from(
+        new Set(
+          (data.proposedScreens ?? [])
+            .map((screen) => screen.route)
+            .filter((route): route is string => typeof route === "string" && route.startsWith("/") && !/\.(mp4|webm|png|jpe?g|gif|svg|webp|ico|pdf|css|js|map)$/i.test(route))
+        )
+      );
+      featureRoutesByRequest.set(row.requestId, routes);
+    } catch {
+      /* ignore malformed change data */
+    }
+  }
 
   // One row per request: the latest proposal is the live proposed truth.
   const seenRequests = new Set<string>();
@@ -76,6 +154,7 @@ export default async function DesignPage(
 
   return (
     <div className="page">
+      {environmentRows.some((env) => env.status === "provisioning") && <AutoRefresh intervalMs={5000} />}
       <header className="page-head">
         <div>
           <p className="eyebrow">Design truth</p>
@@ -90,6 +169,149 @@ export default async function DesignPage(
           Baseline
         </Link>
       </header>
+
+      <section className="panel" style={{ marginBottom: 14 }}>
+        <div className="panel-head">
+          <div>
+            <h2>Live environments</h2>
+            <p className="small muted" style={{ margin: "3px 0 0" }}>
+              Click through the baseline test environment and each Feature version created from
+              the proposed code.
+            </p>
+          </div>
+        </div>
+        <div className="panel-body stack" style={{ gap: 14 }}>
+          {!baselineEnvironment && featureEnvironments.length === 0 && (
+            <p className="small muted" style={{ margin: 0 }}>
+              No preview environments yet. Run Sync to clone the repository into a baseline
+              environment; feature requests create their own playgrounds.
+            </p>
+          )}
+          {baselineEnvironment && (
+            <div className="stack" style={{ gap: 6 }}>
+              <div className="row" style={{ gap: 10, alignItems: "baseline", flexWrap: "wrap" }}>
+                <strong>Baseline test environment</strong>
+                <span className={`badge ${baselineEnvironment.status === "ready" ? "ok" : ""}`}>
+                  {envStatusLabel(baselineEnvironment.status)}
+                </span>
+                <span className="small muted mono">
+                  {baselineEnvironment.repoFullName} · {baselineEnvironment.commitSha.slice(0, 7)}
+                </span>
+                {baselineEnvironment.url && (
+                  <a
+                    href={baselineEnvironment.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="btn small"
+                  >
+                    Open baseline ↗
+                  </a>
+                )}
+                {baselineEnvironment.status !== "provisioning" && (
+                  <form action={retryBaselineEnvironment}>
+                    <button className="btn secondary small" type="submit">
+                      {baselineEnvironment.status === "error" ? "Retry baseline" : "Rebuild baseline"}
+                    </button>
+                  </form>
+                )}
+              </div>
+              {baselineEnvironment.error && (
+                <p className="small error-text" style={{ margin: 0 }}>{baselineEnvironment.error}</p>
+              )}
+              {baselineEnvironment.url && baselineRoutes.length > 0 && (
+                <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                  {baselineRoutes.map((route) => (
+                    <a
+                      key={route}
+                      href={envRouteUrl(baselineEnvironment.url, route)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="badge mono"
+                      title={`Open ${route} in the baseline environment`}
+                    >
+                      {route}
+                    </a>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+          {featureEnvironments.map((env) => {
+            const routes = env.requestId ? featureRoutesByRequest.get(env.requestId) ?? [] : [];
+            return (
+              <div key={env.id} className="stack" style={{ gap: 6 }}>
+                <div className="row" style={{ gap: 10, alignItems: "baseline", flexWrap: "wrap" }}>
+                  <strong>
+                    Feature version:{" "}
+                    {env.requestId ? (
+                      <Link href={`/requests/${env.requestId}`}>{env.request?.title ?? "Request"}</Link>
+                    ) : (
+                      "Request"
+                    )}
+                  </strong>
+                  <span className={`badge ${env.status === "ready" ? "ok" : ""}`}>
+                    {envStatusLabel(env.status)}
+                  </span>
+                  <span className="small muted mono">
+                    {env.branch || env.repoFullName} · {env.commitSha.slice(0, 7)}
+                  </span>
+                  {env.url && (
+                    <a href={env.url} target="_blank" rel="noreferrer" className="btn small">
+                      Open feature version ↗
+                    </a>
+                  )}
+                  {env.requestId && env.status !== "provisioning" && (
+                    <>
+                      <form action={retryFeatureEnvironment}>
+                        <input type="hidden" name="requestId" value={env.requestId} />
+                        <button className="btn secondary small" type="submit">
+                          {env.status === "error" ? "Retry" : "Rebuild"}
+                        </button>
+                      </form>
+                      <form action={deleteFeatureEnvironment}>
+                        <input type="hidden" name="requestId" value={env.requestId} />
+                        <input type="hidden" name="next" value="/design" />
+                        <button className="btn secondary small" type="submit">
+                          Delete
+                        </button>
+                      </form>
+                    </>
+                  )}
+                </div>
+                {env.error && <p className="small error-text" style={{ margin: 0 }}>{env.error}</p>}
+                {env.url && routes.length > 0 && (
+                  <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                    {routes.map((route) => (
+                      <span key={route} className="row" style={{ gap: 3, alignItems: "center" }}>
+                        {baselineEnvironment?.url && (
+                          <a
+                            href={envRouteUrl(baselineEnvironment.url, route)}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="badge mono"
+                            title={`Before: open ${route} in the baseline`}
+                          >
+                            Before
+                          </a>
+                        )}
+                        <a
+                          href={envRouteUrl(env.url, route)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="badge mono"
+                          title={`After: open ${route} in the feature version`}
+                        >
+                          {route} ↗
+                        </a>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </section>
 
       {!graph ? (
         <section className="panel">

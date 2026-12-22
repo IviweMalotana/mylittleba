@@ -67,6 +67,18 @@ check("every story has a Playwright draft", fallback.every((s) => s.playwright.i
 check("Playwright uses BASE_URL", fallback[0].playwright.includes("process.env.BASE_URL"));
 check("files are attached", fallback[0].files.length === 2);
 
+const wishlist = fallbackStories(
+  {
+    title: "Add a wishlist button to product pages so customers can save items for later.",
+    acceptanceCriteria: ["Customers can save items for later."],
+    files: [],
+  },
+  { ...context, routes: [], screens: [] }
+);
+check("no invented landing route", !wishlist[0].qaRules[0].given.includes("landing page"));
+check("infers the customer role", wishlist[0].asA === "customer");
+check("does not use placeholder files", wishlist[0].files.length === 0);
+
 console.log("normalization");
 const normalized = normalizeStories(
   {

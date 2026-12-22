@@ -114,31 +114,94 @@ Write the BRD as JSON.`;
   }
 }
 
+function cleanCriterion(value: string): string {
+  const cleaned = value
+    .replace(/\s+/g, " ")
+    .replace(/^(?:please\s+|also\s+|and\s+|but\s+|so\s+)/i, "")
+    .replace(/[.!?]+$/g, "")
+    .trim();
+  if (!cleaned) return "";
+  if (cleaned.length > 180) return `${cleaned.slice(0, 179).trimEnd()}…`;
+  return `${cleaned[0].toUpperCase()}${cleaned.slice(1)}.`;
+}
+
+function lowerFirst(value: string): string {
+  if (!value) return value;
+  // Keep acronyms and proper nouns (VAT, CSV, Jira) intact.
+  if (/^[A-Z]{2,}/.test(value)) return value;
+  return `${value[0].toLowerCase()}${value.slice(1)}`;
+}
+
+/**
+ * Deterministic acceptance criteria derived from the request text itself.
+ * These are deliberately conservative: they quote the requested behaviour
+ * instead of inventing generic "discoverable in the relevant area" bullets.
+ * They are still a fallback, not AI-written requirements — the UI labels them.
+ */
+export function deriveFallbackCriteria(
+  title: string,
+  description: string,
+  isBug: boolean
+): string[] {
+  const cleanTitle = cleanCriterion(title.replace(/[\r\n]+/g, " ")) || "The requested change";
+  const sentences = description
+    .split(/(?<=[.!?])\s+|\r?\n+/)
+    .map(cleanCriterion)
+    .filter(Boolean);
+  const out: string[] = [];
+  const add = (value: string) => {
+    if (!value || value.length < 12) return;
+    if (out.some((existing) => existing.toLowerCase() === value.toLowerCase())) return;
+    out.push(value);
+  };
+
+  if (isBug) {
+    add(`The reported problem is resolved: ${lowerFirst(cleanTitle)}`);
+    for (const sentence of sentences) {
+      if (/^fix\b/i.test(sentence)) continue;
+      if (/^it only happens\b/i.test(sentence)) {
+        add(`The fix covers the condition described: ${lowerFirst(sentence)}`);
+        continue;
+      }
+      if (/\b(should|must|needs? to|instead of|rather than|no longer|never|cannot|can't|matches?|agree)\b/i.test(sentence)) {
+        add(sentence);
+      }
+    }
+  } else {
+    add(`The requested change is delivered: ${lowerFirst(cleanTitle)}`);
+    for (const sentence of sentences) {
+      const so = sentence.match(/\bso(?:\s+that)?\s+([^.;]+)/i);
+      if (so) add(cleanCriterion(so[1]));
+      if (/\b(should|must|needs? to|can never|cannot|can't|wants?|only ever)\b/i.test(sentence)) {
+        add(sentence);
+      }
+    }
+  }
+
+  // Keep the criteria grounded in the stakeholder's own wording when the
+  // request gave no explicit outcome/modal sentences.
+  for (const sentence of sentences) {
+    if (out.length >= 4) break;
+    add(sentence);
+  }
+  if (out.length === 0) add(cleanTitle);
+  return out.slice(0, 5);
+}
+
 /** Deterministic BRD so the pipeline is demoable with no API key. */
 function fallbackBrd(ctx: AgentContext, uxCheck: UxCheckResult): BrdResult {
   const { title, description } = ctx.request;
   const isBug = uxCheck.classifiedType === "BUG";
   const feature = title.replace(/[\r\n]+/g, " ").slice(0, 80);
+  const acceptanceCriteria = deriveFallbackCriteria(title, description, isBug);
 
   const narrative = isBug
     ? `Stakeholders reported that "${feature}" is not behaving as expected. ${description} This document captures the expected experience so the fix can be validated by a non-technical reviewer.`
     : `Stakeholders would like "${feature}". ${description} This document describes the desired experience in business terms so it can be reviewed and approved before any work begins.`;
 
   const gherkin = isBug
-    ? `Feature: ${feature}\n\n  Scenario: The reported problem no longer occurs\n    Given a user is using the product as described\n    When they follow the steps that previously failed\n    Then the product behaves correctly and the error does not appear`
-    : `Feature: ${feature}\n\n  Scenario: The new capability is available to the user\n    Given a user with permission to use this area\n    When they perform the newly requested action\n    Then they see the expected outcome and can complete their goal`;
-
-  const acceptanceCriteria = isBug
-    ? [
-        "The previously failing flow completes successfully.",
-        "No error message or broken state is shown to the user.",
-        "The correct result is visible and matches expectations.",
-      ]
-    : [
-        "The requested action is discoverable in the relevant area.",
-        "Completing the action produces the expected outcome.",
-        "The experience is clear to a first-time user without instructions.",
-      ];
+    ? `Feature: ${feature}\n\n  Scenario: The reported problem no longer occurs\n    Given a user follows the flow described in the request\n    When they repeat the steps that previously failed\n    Then ${lowerFirst(acceptanceCriteria[0].replace(/[.]$/, ""))}`
+    : `Feature: ${feature}\n\n  Scenario: The requested change is available\n    Given a user is in the area affected by "${feature}"\n    When they complete the requested action\n    Then ${lowerFirst(acceptanceCriteria[0].replace(/[.]$/, ""))}`;
 
   return { narrative, gherkin, acceptanceCriteria, devOpsNotes: [], model: "template-fallback" };
 }

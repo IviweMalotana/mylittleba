@@ -131,11 +131,28 @@ export function codebaseContextText(context: CodebaseContext): string {
   ].join("\n");
 }
 
-/** Deterministic preparation when the model is unavailable. */
+/** Infer the primary actor from the request wording instead of defaulting to "site visitor". */
+export function inferStoryRole(text: string): string {
+  const lower = text.toLowerCase();
+  if (/\b(finance|accounts|accounting|bookkeep\w*|payroll)\b/.test(lower)) return "finance team member";
+  if (/\b(admin|administrator|owner)\b/.test(lower)) return "administrator";
+  if (/\b(staff|operator|operations|warehouse|agent|support)\b/.test(lower)) return "operations team member";
+  if (/\b(developer|engineer)\b/.test(lower)) return "developer";
+  if (/\b(returning customers?|shoppers?|customers?|guests?|visitors?|buyers?|clients?)\b/.test(lower)) return "customer";
+  if (/\b(manager|director|lead)\b/.test(lower)) return "manager";
+  return "user";
+}
+
+/**
+ * Deterministic UX rule used when no model is available. It never invents a
+ * route: if the baseline has no matching indexed screen it describes the
+ * affected screen in words rather than sending every story to "/".
+ */
 export function buildUxRule(input: {
   criterion: string;
   title: string;
   context: CodebaseContext;
+  role?: string;
 }): QaRule {
   const criterion = input.criterion.replace(/\s+/g, " ").trim();
   const cleanCriterion = criterion
@@ -144,8 +161,7 @@ export function buildUxRule(input: {
     .trim();
   const criterionLower = criterion.toLowerCase();
   const titleLower = input.title.toLowerCase();
-  const routes = input.context.routes.length > 0 ? input.context.routes : ["/"];
-  const homeRoute = routes.includes("/") ? "/" : routes[0];
+  const routes = input.context.routes.filter(Boolean);
   const matchRoute = (text: string) => {
     const matching = routes
       .filter((route) => route !== "/")
@@ -158,57 +174,66 @@ export function buildUxRule(input: {
       );
     return matching || "";
   };
-  const mentionsHome = /\b(landing|homepage|home page)\b/.test(criterionLower);
+  const mentionsHome = /\b(landing|homepage|home page)\b/.test(criterionLower + " " + titleLower);
   const route = mentionsHome
-    ? homeRoute
-    : matchRoute(criterionLower) ||
-      (/\b(landing|homepage|home page)\b/.test(titleLower) ? homeRoute : "") ||
-      matchRoute(titleLower) ||
-      homeRoute;
-  const routeName =
-    route === "/" ? "landing page (/)" : `${route} page`;
-  const screenshotAction = /\b(upload|screenshot|drop|drag|file|image)\b/.test(criterionLower);
-  let when = `I open ${route} and use the affected control as a customer would`;
-  if (screenshotAction && /\b(reject|invalid|unsupported|too large|error|message)\b/.test(criterionLower)) {
-    when = `I open ${route}, click the upload area and choose an unsupported or oversized image file`;
+    ? routes.includes("/") ? "/" : routes[0] ?? ""
+    : matchRoute(criterionLower) || matchRoute(titleLower);
+  const role = input.role || inferStoryRole(`${input.title} ${criterion}`);
+
+  const actionText = `${criterionLower} ${titleLower}`;
+  const screenshotAction = /\b(upload|screenshot|drop|drag|file|image)\b/.test(actionText);
+  let action = "I follow the steps in the acceptance criterion on the affected screen";
+  if (screenshotAction && /\b(reject|invalid|unsupported|too large|error|message)\b/.test(actionText)) {
+    action = "I click the upload area and choose an unsupported or oversized image file";
   } else if (screenshotAction) {
-    when = `I open ${route}, click the upload area and choose a screenshot image file`;
-  } else if (/\b(remove|removed|hidden|no longer|not shown)\b/.test(criterionLower)) {
-    when = `I open ${route} and look at the area where the removed element used to appear`;
-  } else if (/\b(link|navigation|header|footer|menu)\b/.test(criterionLower)) {
-    when = `I open ${route} and click the affected link in the navigation`;
-  } else if (/\b(form|field|input|email|type|enter|submit)\b/.test(criterionLower)) {
-    when = `I open ${route}, fill in the visible form fields and click the submit button`;
-  } else if (/\b(button|click|cta)\b/.test(criterionLower)) {
-    when = `I open ${route} and click the affected button`;
-  } else if (/\b(colour|color|style|look|design|layout|padding|spacing)\b/.test(criterionLower)) {
-    when = `I open ${route} and look at the affected visual area on screen`;
+    action = "I click the upload area and choose a screenshot image file";
+  } else if (/\b(remove|removed|hidden|no longer|not shown)\b/.test(actionText)) {
+    action = "I look at the area where the removed element used to appear";
+  } else if (/\b(wishlist|wish list|save for later|saved item)\b/.test(actionText)) {
+    action = "I find the wishlist control on the product and save the item for later";
+  } else if (/\b(export|csv|download)\b/.test(actionText)) {
+    action = "I click Export and download the file";
+  } else if (/\b(vat|invoice|rounding|tax|total)\b/.test(actionText)) {
+    action = "I open an invoice with several lines and compare the VAT shown with the total";
+  } else if (/\b(delivery estimate|postcode|postal|shipping)\b/.test(actionText)) {
+    action = "I enter a postcode and check the delivery estimate shown on the page";
+  } else if (/\b(link|navigation|header|footer|menu)\b/.test(actionText)) {
+    action = "I click the affected link in the navigation";
+  } else if (/\b(form|field|input|email|submit)\b/.test(actionText)) {
+    action = "I fill in the visible form fields and click the submit button";
+  } else if (/\b(button|click|cta)\b/.test(actionText)) {
+    action = "I click the affected button";
+  } else if (/\b(colour|color|style|look|design|layout|padding|spacing)\b/.test(actionText)) {
+    action = "I look at the affected visual area on screen";
   }
+
+  const place = route
+    ? route === "/"
+      ? "the landing page (/)"
+      : `the ${route} page`
+    : `the screen affected by "${input.title.trim().slice(0, 80)}"`;
+  const given = `I am on ${place} as a ${role} in a desktop browser`;
+  const when = route ? `I open ${route} and ${action.replace(/^I\s+/, "")}` : action;
   return {
     criterion: cleanCriterion,
-    given: `I am on the ${routeName} as a signed-out customer in a desktop browser`,
+    given,
     when,
-    then: cleanCriterion.replace(/^the\s+/i, "the ").replace(/^./, (c) => c.toUpperCase()),
+    then: cleanCriterion.replace(/^./, (c) => c.toUpperCase()),
   };
 }
 
 export function fallbackStories(
-  input: { title: string; acceptanceCriteria: string[]; files: string[] },
+  input: { title: string; acceptanceCriteria: string[]; files: string[]; description?: string },
   context: CodebaseContext
 ): StoryDraft[] {
   const criteria = input.acceptanceCriteria.length
     ? input.acceptanceCriteria
     : [`The requested change works end to end: ${input.title}`];
+  const role = inferStoryRole(`${input.title} ${input.description ?? ""} ${criteria.join(" ")}`);
 
   return criteria.slice(0, 8).map((criterion, index) => {
     const size: StorySize = input.files.length > 4 ? "L" : input.files.length > 1 ? "M" : "S";
-    const rule = buildUxRule({ criterion, title: input.title, context });
-    const lower = `${input.title} ${criterion}`.toLowerCase();
-    const role = /\b(admin|owner|staff)\b/.test(lower)
-      ? "site admin"
-      : /\b(customer|shopper|visitor|guest)\b/.test(lower)
-        ? "customer"
-        : "site visitor";
+    const rule = buildUxRule({ criterion, title: input.title, context, role });
     const want = rule.criterion.replace(/^The\s+/i, "the ");
     return {
       key: `S${index + 1}`,
@@ -216,18 +241,18 @@ export function fallbackStories(
       title: criterion.length > 90 ? `${criterion.slice(0, 89)}.` : criterion,
       asA: role,
       iWant: want,
-      soThat: "I can see the expected result on screen and continue without confusion or errors",
+      soThat: `I can complete this step for "${input.title.trim().slice(0, 70)}" without errors`,
       acceptance: [criterion],
       size,
       points: POINTS[size],
-      confidence: "medium",
+      confidence: "low",
       frontend: context.components.length
         ? `Update the screens/components involved: ${context.components.slice(0, 4).join(", ")}.`
-        : "Identify the affected screens and components before development.",
+        : "Identify the affected screens and components from the synced baseline before development.",
       backend: context.apis.length
         ? `Check the routes/APIs involved: ${context.apis.slice(0, 4).join(", ")}.`
         : "Confirm whether the data model or an API contract changes.",
-      ux: `Open ${rule.given.replace(/^I am on the /, "").replace(/ as a signed-out.*$/, "")} and verify the visible result by clicking through the flow like a customer.`,
+      ux: `Open ${rule.given.replace(/^I am on /, "")} and verify the visible result by clicking through the flow as a user.`,
       testing: `In a real browser: ${rule.given}. ${rule.when}. Confirm: ${rule.then}`,
       qaRules: [rule],
       playwright: playwrightDraft(rule, index + 1),
@@ -364,10 +389,12 @@ export function normalizeStories(
     });
   });
 
+  // Do not drop a story just because the persona is a business analyst or
+  // developer: for a BA/developer tool those are the real users. Only filter
+  // stories that are about internal process work rather than product behaviour.
   const isInternalProcessStory = (draft: StoryDraft) =>
-    /^(business analyst|developer|engineer|qa|product owner)/i.test(draft.asA || "") ||
     /\b(traceability|requirement ids?|req-[a-z0-9-]+|blast[- ]radius|scope decision|implementation plan|acceptance process|code structure|reuse decision)\b/i.test(
-      `${draft.title} ${draft.iWant} ${draft.acceptance.join(" ")}`
+      `${draft.title} ${draft.iWant} ${draft.acceptance.join(" ")} ${draft.asA}`
     );
   const uxDrafts = drafts.filter((draft) => !isInternalProcessStory(draft)).slice(0, 6);
   return uxDrafts.length > 0 ? uxDrafts : fallback;
@@ -406,6 +433,7 @@ export async function runStories(
   const context = await loadCodebaseContext(ctx.request.companyId, ctx.repo ?? null);
   const input = {
     title: ctx.request.title,
+    description: ctx.request.description,
     acceptanceCriteria: brd.acceptanceCriteria,
     files: plan.files,
   };

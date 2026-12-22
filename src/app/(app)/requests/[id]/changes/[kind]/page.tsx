@@ -44,6 +44,8 @@ interface BaselineStateShot {
 interface ProposedScreen {
   name?: string;
   route?: string;
+  beforeRoute?: string;
+  afterRoute?: string;
   change?: string;
   purpose?: string;
   changes?: string[];
@@ -67,7 +69,7 @@ export default async function RequestChangePage(props: {
       id: true,
       title: true,
       description: true,
-      brd: { select: { acceptanceCriteria: true } },
+      brd: { select: { acceptanceCriteria: true, model: true } },
       featureChanges: {
         select: { kind: true, summary: true, version: true },
       },
@@ -117,6 +119,37 @@ export default async function RequestChangePage(props: {
       : null;
 
   const data = parseJson<Record<string, unknown>>(change?.dataJson, {});
+  const fallbackMode =
+    data.fallback === true ||
+    change?.model === "fallback" ||
+    request.brd?.model === "template-fallback";
+  const [featureEnvironment, latestFeatureEnvironment, baselineEnvironment] = await Promise.all([
+    db.previewEnvironment.findFirst({
+      where: { companyId: user.companyId, requestId: request.id, kind: "feature", status: "ready" },
+      orderBy: { createdAt: "desc" },
+    }),
+    db.previewEnvironment.findFirst({
+      where: { companyId: user.companyId, requestId: request.id, kind: "feature" },
+      orderBy: { createdAt: "desc" },
+    }),
+    db.previewEnvironment.findFirst({
+      where: { companyId: user.companyId, kind: "baseline", status: "ready" },
+      orderBy: { createdAt: "desc" },
+    }),
+  ]);
+  const dataPlayground =
+    data.playground && typeof data.playground === "object"
+      ? (data.playground as { url?: unknown; baselineUrl?: unknown; branch?: unknown; commitSha?: unknown })
+      : null;
+  const featureEnvUrl =
+    (typeof dataPlayground?.url === "string" && dataPlayground.url) ||
+    featureEnvironment?.url ||
+    "";
+  const baselineEnvUrl =
+    (typeof dataPlayground?.baselineUrl === "string" && dataPlayground.baselineUrl) ||
+    baselineEnvironment?.url ||
+    (typeof data.previewUrl === "string" ? data.previewUrl : "") ||
+    "";
 
   let baselineShots: BaselineStateShot[] = [];
   let designTokens: {
@@ -484,6 +517,94 @@ export default async function RequestChangePage(props: {
           </div>
         </div>
       </header>
+
+      {fallbackMode && change && (
+        <div className="notice" role="status" style={{ marginBottom: 14 }}>
+          <strong>Draft — deterministic fallback.</strong> No AI provider was available for this output (or the
+          model failed). It is derived from the request and synced baseline without model review. Verify every
+          statement before sharing, approving or implementing.
+        </div>
+      )}
+
+      {(featureEnvUrl || baselineEnvUrl || latestFeatureEnvironment) && (
+        <section className="panel" style={{ marginBottom: 14 }}>
+          <div className="panel-head">
+            <div>
+              <h2 style={{ margin: 0, fontSize: 16 }}>Live environments</h2>
+              <p className="muted small" style={{ margin: "4px 0 0" }}>
+                Traverse the baseline and the Feature version built from the proposed code.
+              </p>
+            </div>
+          </div>
+          <div className="panel-body stack" style={{ gap: 8 }}>
+            <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+              {baselineEnvUrl && (
+                <a href={baselineEnvUrl} target="_blank" rel="noreferrer" className="btn secondary small">
+                  Open baseline ↗
+                </a>
+              )}
+              {featureEnvUrl && (
+                <a href={featureEnvUrl} target="_blank" rel="noreferrer" className="btn small">
+                  Open Feature version ↗
+                </a>
+              )}
+              {featureEnvironment && (
+                <span className="small muted mono">
+                  {featureEnvironment.branch} · {featureEnvironment.commitSha.slice(0, 7)}
+                </span>
+              )}
+            </div>
+            {!featureEnvUrl && latestFeatureEnvironment && (
+              <p className="small muted" style={{ margin: 0 }}>
+                {latestFeatureEnvironment.status === "error"
+                  ? `Feature version failed: ${latestFeatureEnvironment.error || latestFeatureEnvironment.summary}`
+                  : latestFeatureEnvironment.summary || "Feature version is being built…"}
+              </p>
+            )}
+            {kind === "design" && proposedScreens.length > 0 && (baselineEnvUrl || featureEnvUrl) && (
+              <div className="stack" style={{ gap: 8 }}>
+                {proposedScreens.slice(0, 6).map((screen, index) => {
+                  const route = (screen.route || "/").startsWith("/") ? (screen.route || "/") : "/";
+                  const beforeRoute =
+                    typeof screen.beforeRoute === "string" && screen.beforeRoute.startsWith("/")
+                      ? screen.beforeRoute
+                      : route;
+                  const afterRoute =
+                    typeof screen.afterRoute === "string" && screen.afterRoute.startsWith("/")
+                      ? screen.afterRoute
+                      : route;
+                  return (
+                    <div key={`${screen.name ?? index}`} className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                      <strong className="small">{screen.name ?? "Screen"}</strong>
+                      <span className="small muted mono">{route}</span>
+                      {baselineEnvUrl && (
+                        <a
+                          href={`${baselineEnvUrl.replace(/\/$/, "")}${beforeRoute}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="badge mono"
+                        >
+                          Before ↗
+                        </a>
+                      )}
+                      {featureEnvUrl && (
+                        <a
+                          href={`${featureEnvUrl.replace(/\/$/, "")}${afterRoute}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="badge mono"
+                        >
+                          After ↗
+                        </a>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </section>
+      )}
 
       {kind === "code" && (
         <section className="panel ws-jira-handoff" style={{ marginBottom: 8 }}>

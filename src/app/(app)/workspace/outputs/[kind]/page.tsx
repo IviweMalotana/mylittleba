@@ -130,8 +130,20 @@ export default async function WorkspaceOutputPage(props: {
   const user = await requireUser();
   const company = await db.company.findUnique({
     where: { id: user.companyId },
-    select: { appBaseUrl: true, previewRolesCipher: true, previewDevice: true },
+    select: { appBaseUrl: true, previewRolesCipher: true, previewDevice: true, githubDefaultRepo: true },
   });
+  const baselineEnv =
+    kind === "design"
+      ? await db.previewEnvironment.findFirst({
+          where: {
+            companyId: user.companyId,
+            kind: "baseline",
+            status: "ready",
+            ...(company?.githubDefaultRepo ? { repoFullName: company.githubDefaultRepo } : {}),
+          },
+          orderBy: { createdAt: "desc" },
+        })
+      : null;
   const previewUrl = company?.appBaseUrl ?? null;
   const previewDevice = company?.previewDevice === "mobile" ? "mobile" : "desktop";
   let previewRoles: Array<{ role: string; email: string; password: string }> = [];
@@ -176,7 +188,14 @@ export default async function WorkspaceOutputPage(props: {
   // The Design output is a snapshot: its URL and demo accounts come from the
   // sync that captured it, not from whatever Settings says today.
   const shownPreviewUrl =
-    kind === "design" ? (design?.previewUrl ?? previewUrl) : previewUrl;
+    kind === "design" ? (baselineEnv?.url ?? design?.previewUrl ?? previewUrl) : previewUrl;
+  const designRoutes = Array.from(
+    new Set(
+      (design?.states ?? [])
+        .map((state) => state.route)
+        .filter((route): route is string => typeof route === "string" && route.startsWith("/") && !/\.(mp4|webm|png|jpe?g|gif|svg|webp|ico|pdf|css|js|map)$/i.test(route))
+    )
+  ).slice(0, 24);
   const shownPreviewRoles =
     kind === "design" && design && design.demoRoles.length > 0
       ? design.demoRoles
@@ -235,7 +254,7 @@ export default async function WorkspaceOutputPage(props: {
                   className="btn small"
                   title={shownPreviewUrl}
                 >
-                  Live app ↗
+                  {baselineEnv ? "Open baseline env ↗" : "Live app ↗"}
                 </a>
               )}
             </>
@@ -276,6 +295,48 @@ export default async function WorkspaceOutputPage(props: {
             )
           ) : (
             <>
+              {shownPreviewUrl && (
+                <section className="panel" style={{ marginBottom: 14 }}>
+                  <div className="panel-head">
+                    <div>
+                      <h2 style={{ margin: 0, fontSize: 16 }}>
+                        {baselineEnv ? "Baseline test environment" : "Live app"}
+                      </h2>
+                      <p className="muted small" style={{ margin: "4px 0 0" }}>
+                        {baselineEnv
+                          ? `Cloned from ${baselineEnv.repoFullName} at commit ${baselineEnv.commitSha.slice(0, 7)}. Click a route to traverse the running app.`
+                          : "The configured live app used for this design snapshot."}
+                      </p>
+                    </div>
+                    <a
+                      href={shownPreviewUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="btn small"
+                    >
+                      Open {baselineEnv ? "baseline" : "live app"} ↗
+                    </a>
+                  </div>
+                  {designRoutes.length > 0 && (
+                    <div className="panel-body">
+                      <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                        {designRoutes.map((route) => (
+                          <a
+                            key={route}
+                            href={`${shownPreviewUrl.replace(/\/$/, "")}${route}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="badge mono"
+                            title={`Open ${route}`}
+                          >
+                            {route}
+                          </a>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </section>
+              )}
               <DesignOutput
                 key={output.updatedAt.toISOString()}
                 states={design.states}

@@ -114,21 +114,9 @@ export async function scanWorkspaceBugs(companyId: string): Promise<BugFinding[]
           fixDescription: `The preview app at ${previewUrl} is returning HTTP ${res.status}. Please restore it.`,
         });
       }
-      const frame = res.headers.get("x-frame-options") ?? "";
-      const csp = res.headers.get("content-security-policy") ?? "";
-      if (/deny/i.test(frame) || /frame-ancestors\s+'none'/i.test(csp)) {
-        bugs.push({
-          id: "preview-frame-blocked",
-          title: "Preview app blocks embedding",
-          severity: "low",
-          source: "UX / deployment",
-          detail:
-            "The preview sends X-Frame-Options DENY or frame-ancestors 'none', so it can only open as a separate link.",
-          fixTitle: "Allow preview app to be embedded",
-          fixDescription:
-            "Update response headers so the rebuilt preview app can be framed inside MyLittleBA while still blocking third-party origins.",
-        });
-      }
+      // Note: an app sending X-Frame-Options DENY / frame-ancestors 'none' is a
+      // normal security posture, not a product bug. MyLittleBA opens preview
+      // apps as a separate link rather than embedding them.
     } catch {
       bugs.push({
         id: "preview-down",

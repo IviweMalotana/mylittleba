@@ -3,6 +3,7 @@ import { requireUser } from "@/lib/guards";
 import { db } from "@/lib/db";
 import { can } from "@/lib/auth";
 import { features } from "@/lib/env";
+import { decryptSecret } from "@/lib/crypto";
 import { chooseWorkspaceRepo } from "@/app/actions/workspace";
 import { listUserRepos } from "@/lib/github";
 import {
@@ -292,6 +293,78 @@ export default async function SettingsPage(
         </div>
       </section>
 
+      {typeof searchParams?.railway === "string" && (
+        <div
+          className={searchParams.railway.startsWith("invalid") ? "error" : "notice"}
+          style={{ marginBottom: 14 }}
+        >
+          {searchParams.railway === "saved"
+            ? "Railway preview environment settings saved."
+            : searchParams.railway.startsWith("invalid")
+              ? `Railway preview settings saved, but validation failed: ${searchParams.railway.replace(/^invalid:/, "")}`
+              : searchParams.railway}
+        </div>
+      )}
+
+      <section className="panel" id="railway-preview">
+        <div className="panel-head">
+          <h2>Railway preview environments</h2>
+          <span className={`badge ${company?.railwayProjectId && company?.railwayServiceId ? "ok" : ""}`}>
+            {company?.railwayProjectId && company?.railwayServiceId ? "Configured" : "Not configured"}
+          </span>
+        </div>
+        <div className="panel-body stack" style={{ gap: 8 }}>
+          <p className="small muted" style={{ margin: 0 }}>
+            Connect a Railway project/service linked to this repository. Sync clones the production
+            environment into a fresh baseline environment, and each feature request creates a
+            feature version from the proposed code.
+          </p>
+          {manage ? (
+            <form action="/api/workspace/railway-preview" method="post" className="stack" style={{ gap: 8 }}>
+              <input
+                className="form-input"
+                name="railwayProjectId"
+                defaultValue={company?.railwayProjectId ?? ""}
+                placeholder="Railway project ID"
+                aria-label="Railway project ID"
+              />
+              <input
+                className="form-input"
+                name="railwayServiceId"
+                defaultValue={company?.railwayServiceId ?? ""}
+                placeholder="Railway service ID for the app"
+                aria-label="Railway service ID"
+              />
+              <input
+                className="form-input"
+                name="railwayToken"
+                type="password"
+                autoComplete="off"
+                placeholder={
+                  company?.railwayTokenCipher
+                    ? "Railway API token saved (leave blank to keep)"
+                    : "Railway account/project API token"
+                }
+                aria-label="Railway API token"
+              />
+              <label className="row" style={{ gap: 8, alignItems: "center" }}>
+                <input type="checkbox" name="clearRailway" style={{ width: 16, minHeight: 0 }} />
+                <span className="small">Disconnect Railway preview environments</span>
+              </label>
+              <div>
+                <button className="btn secondary small" type="submit">
+                  Save Railway settings
+                </button>
+              </div>
+            </form>
+          ) : (
+            <p className="small muted" style={{ margin: 0 }}>
+              {company?.railwayProjectId ? "Configured by an owner/admin." : "Not configured."}
+            </p>
+          )}
+        </div>
+      </section>
+
       <section className="panel" id="preview">
         <div className="panel-head">
           <h2>Live preview app</h2>
@@ -341,10 +414,45 @@ export default async function SettingsPage(
                   }
                   aria-label="Demo test account password"
                 />
+                <select
+                  className="form-input"
+                  style={{ maxWidth: 140 }}
+                  name="device"
+                  defaultValue={company?.previewDevice === "mobile" ? "mobile" : "desktop"}
+                  aria-label="Preview device"
+                >
+                  <option value="desktop">Desktop</option>
+                  <option value="mobile">Mobile</option>
+                </select>
                 <button className="btn secondary small" type="submit">
                   Save
                 </button>
               </div>
+              <label className="stack" style={{ gap: 4 }}>
+                <span className="small">Preview role accounts</span>
+                <textarea
+                  className="form-input"
+                  name="roles"
+                  rows={3}
+                  defaultValue={(() => {
+                    if (!company?.previewRolesCipher) return "";
+                    try {
+                      const raw = decryptSecret(company.previewRolesCipher);
+                      const rows = raw ? (JSON.parse(raw) as Array<{ role?: string; email?: string; password?: string }>) : [];
+                      return rows.map((row) => `${row.role ?? ""}|${row.email ?? ""}|${row.password ?? ""}`).join("\n");
+                    } catch {
+                      return "";
+                    }
+                  })()}
+                  placeholder={"Owner|owner@example.com|password123\nMember|member@example.com|password123"}
+                  aria-label="Preview role accounts"
+                />
+                <span className="small muted">
+                  One per line: <span className="mono">role|email|password</span>. Sync design signs in
+                  with each account and captures that role&apos;s pages. Leave blank to keep the single
+                  demo test account above.
+                </span>
+              </label>
             </form>
           ) : (
             <p className="small muted" style={{ margin: 0 }}>

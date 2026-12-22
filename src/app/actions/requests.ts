@@ -11,6 +11,7 @@ import { enqueue } from "@/lib/queue";
 import { listCompanyRepos } from "@/lib/repos";
 import { deletionBlockMessage } from "@/lib/company-deletion";
 import { startProposal } from "@/lib/proposal";
+import { classifyIntake } from "@/lib/intake";
 
 const createSchema = z.object({
   title: z.string().min(4, "Give the request a clear title"),
@@ -53,6 +54,8 @@ export async function createRequest(
   if (!parsed.success) {
     return { error: parsed.error.issues[0]?.message ?? "Invalid input" };
   }
+  const intake = classifyIntake(parsed.data.description);
+  if (intake.kind !== "change") return { error: intake.message };
 
   // Only accept a repo that's actually connected to this company; else leave
   // null so the pipeline falls back to the company default.
@@ -125,6 +128,12 @@ export async function retryProposal(formData: FormData): Promise<void> {
   if (!request) redirect("/dashboard");
   if (!can.runPipeline(user.role)) redirect(`/requests/${requestId}`);
   await logEvent(requestId, "changes", "Proposal generation retried.");
+  try {
+    const { cleanupRequestPreviewEnvironments } = await import("@/lib/preview-environments");
+    await cleanupRequestPreviewEnvironments(user.companyId, requestId);
+  } catch {
+    /* preview cleanup is best effort */
+  }
   await startProposal(requestId, { force: true });
   revalidatePath(`/requests/${requestId}`);
   redirect(`/requests/${requestId}`);
@@ -190,6 +199,62 @@ export async function decideBrd(formData: FormData): Promise<void> {
   redirect(`/requests/${requestId}`);
 }
 
+/**
+ * Human decision on the proposed change bundle produced by the Workspace chat.
+ * The BA either accepts it as ready for development or rejects it with a note.
+ * No code is written or pushed either way — this only moves the request to the
+ * final preparation state or stops it.
+ */
+export async function decideProposal(formData: FormData): Promise<void> {
+  const user = await requireUser();
+  if (await deletionBlockMessage(user.companyId)) redirect("/settings");
+  if (!can.runPipeline(user.role)) redirect("/dashboard");
+  const requestId = String(formData.get("requestId") ?? "");
+  const rawDecision = String(formData.get("decision") ?? "").toUpperCase();
+  const decision = rawDecision === "ACCEPTED" || rawDecision === "REJECTED" ? rawDecision : null;
+  if (!requestId || !decision) redirect("/dashboard");
+  const note = (formData.get("note") as string | null)?.trim() || null;
+
+  const request = await db.request.findFirst({
+    where: { id: requestId, companyId: user.companyId },
+    select: { id: true, status: true, title: true },
+  });
+  if (!request) redirect("/dashboard");
+  if (request.status !== "AWAITING_TEAM_VALIDATION") {
+    redirect(`/requests/${requestId}`);
+  }
+
+  await db.approval.create({
+    data: { requestId, userId: user.id, decision, note },
+  });
+  await db.request.update({
+    where: { id: requestId },
+    data:
+      decision === "ACCEPTED"
+        ? { status: "READY_FOR_DEV", teamValidatedAt: new Date() }
+        : { status: "REJECTED" },
+  });
+  await logEvent(
+    requestId,
+    "approval",
+    decision === "ACCEPTED"
+      ? `${user.name ?? user.email} approved the proposed changes and marked the request ready for development.`
+      : `${user.name ?? user.email} rejected the proposed changes.`,
+    note ? { note } : undefined
+  );
+  if (decision === "REJECTED") {
+    try {
+      const { cleanupRequestPreviewEnvironments } = await import("@/lib/preview-environments");
+      await cleanupRequestPreviewEnvironments(user.companyId, requestId);
+    } catch {
+      /* preview cleanup is best effort */
+    }
+  }
+  revalidatePath(`/requests/${requestId}`);
+  revalidatePath("/dashboard");
+  redirect(`/requests/${requestId}`);
+}
+
 /** Re-run the whole pipeline from scratch (e.g. after a FAILED stage). */
 export async function retryRequest(formData: FormData): Promise<void> {
   const user = await requireUser();
@@ -232,6 +297,13 @@ export async function deleteRequest(formData: FormData): Promise<void> {
     select: { id: true, title: true },
   });
   if (!request) redirect("/dashboard");
+
+  try {
+    const { cleanupRequestPreviewEnvironments } = await import("@/lib/preview-environments");
+    await cleanupRequestPreviewEnvironments(user.companyId, requestId);
+  } catch {
+    /* preview cleanup is best effort */
+  }
 
   // Stop any queued proposal/sync work aimed at this request before removing
   // it; Jobs have no FK to Request, so clear them explicitly.

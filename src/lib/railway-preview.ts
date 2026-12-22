@@ -190,6 +190,133 @@ export async function deleteTemporaryBranch(token: string, repo: string, branch:
   }
 }
 
+/**
+ * Create fresh empty volumes for volume-backed dependency services cloned from
+ * production (e.g. Postgres) and start those services in the preview env.
+ * No production data is copied.
+ */
+async function provisionClonedDependencies(
+  token: string,
+  projectId: string,
+  productionEnvironmentId: string,
+  previewEnvironmentId: string,
+  appServiceId: string
+): Promise<void> {
+  if (!productionEnvironmentId) return;
+  const data = await railwayGraphql<{
+    project?: {
+      volumes?: {
+        edges?: Array<{
+          node?: {
+            volumeInstances?: {
+              edges?: Array<{
+                node?: {
+                  mountPath?: string;
+                  serviceId?: string;
+                  environmentId?: string;
+                  region?: string;
+                };
+              }>;
+            };
+          };
+        }>;
+      };
+    };
+  }>(
+    token,
+    `query($id:String!){ project(id:$id){ volumes{edges{node{volumeInstances{edges{node{mountPath serviceId environmentId region}}}}}} } }`,
+    { id: projectId }
+  );
+  type VolumeNode = {
+    mountPath?: string;
+    serviceId?: string;
+    environmentId?: string;
+    region?: string;
+  };
+  const instances = (data.project?.volumes?.edges ?? [])
+    .flatMap((edge) => edge.node?.volumeInstances?.edges ?? [])
+    .map((edge) => edge.node)
+    .filter(
+      (node): node is VolumeNode & { mountPath: string; serviceId: string; environmentId: string } =>
+        node != null &&
+        node.environmentId === productionEnvironmentId &&
+        Boolean(node.serviceId) &&
+        node.serviceId !== appServiceId &&
+        Boolean(node.mountPath)
+    );
+  if (instances.length === 0) return;
+
+  const deployedServices = new Set<string>();
+  for (const instance of instances) {
+    try {
+      await railwayGraphql(
+        token,
+        `mutation($input:VolumeCreateInput!){ volumeCreate(input:$input){ id } }`,
+        {
+          input: {
+            projectId,
+            environmentId: previewEnvironmentId,
+            serviceId: instance.serviceId,
+            mountPath: instance.mountPath,
+            ...(instance.region ? { region: instance.region } : {}),
+          },
+        }
+      );
+      if (instance.serviceId && !deployedServices.has(instance.serviceId)) {
+        deployedServices.add(instance.serviceId);
+        await railwayGraphql(
+          token,
+          `mutation($e:String!,$s:String!){ serviceInstanceDeploy(environmentId:$e, serviceId:$s) }`,
+          { e: previewEnvironmentId, s: instance.serviceId }
+        );
+      }
+    } catch (error) {
+      throw new Error(
+        `Could not provision preview database service: ${(error as Error).message}`
+      );
+    }
+  }
+
+  // Wait for dependency services (databases) to become healthy before the app
+  // starts its migration/seed boot step.
+  for (const dependencyServiceId of deployedServices) {
+    let status = "";
+    for (let attempt = 0; attempt < 2 && status !== "SUCCESS"; attempt++) {
+      if (attempt > 0) {
+        // A freshly created volume occasionally fails its first boot; retry once.
+        await railwayGraphql(
+          token,
+          `mutation($e:String!,$s:String!){ serviceInstanceDeploy(environmentId:$e, serviceId:$s) }`,
+          { e: previewEnvironmentId, s: dependencyServiceId }
+        ).catch(() => null);
+        await new Promise((resolve) => setTimeout(resolve, 5000));
+      }
+      const started = Date.now();
+      status = "";
+      while (Date.now() - started < 120_000) {
+        const info = await getPreviewDeployment(
+          token,
+          previewEnvironmentId,
+          dependencyServiceId
+        ).catch(() => null);
+        status = info?.status || status;
+        if (status === "SUCCESS") break;
+        if (status === "FAILED" || status === "CRASHED") break;
+        await new Promise((resolve) => setTimeout(resolve, 3000));
+      }
+      if (status === "FAILED" || status === "CRASHED") {
+        if (attempt === 0) continue;
+        throw new Error(`Preview dependency service ${status.toLowerCase()}.`);
+      }
+    }
+    if (status !== "SUCCESS") {
+      throw new Error(
+        `Preview dependency service did not become healthy (last status: ${status || "unknown"}).`
+      );
+    }
+  }
+}
+
 async function getPreviewDeployment(
   token: string,
   environmentId: string,
@@ -299,7 +426,31 @@ export async function createRailwayBranchPreview(args: {
       id: environmentId,
     }).catch(() => null);
   };
+  let lastDeploymentId = "";
   try {
+    // Preview environments boot with a fresh database. Enable demo seeding in
+    // the cloned app so preview accounts exist for role-based design capture
+    // (apps that do not read DEMO_MODE simply ignore it).
+    await railwayGraphql(
+      token,
+      `mutation($input:VariableUpsertInput!){ variableUpsert(input:$input) }`,
+      {
+        input: {
+          projectId,
+          environmentId,
+          serviceId,
+          name: "DEMO_MODE",
+          value: "1",
+          skipDeploys: true,
+        },
+      }
+    ).catch(() => null);
+    // Railway clones environment variables and service definitions but not the
+    // production data volumes. Provision fresh, empty volumes for supporting
+    // services (for example Postgres) and start them before the app boots. The
+    // app's own start/migration/seed commands then create schema + demo data in
+    // this disposable preview database — production data is never copied.
+    await provisionClonedDependencies(token, projectId, prodEnvId, environmentId, serviceId);
     const createdDomainUrl = "";
     const deploy = await railwayGraphql<{ serviceInstanceDeployV2?: string }>(
       token,
@@ -307,10 +458,11 @@ export async function createRailwayBranchPreview(args: {
       { commitSha: args.commitSha, environmentId, serviceId }
     );
     const deploymentId = deploy.serviceInstanceDeployV2;
+    if (deploymentId) lastDeploymentId = deploymentId;
     const started = Date.now();
     let url = "";
     let lastStatus = "QUEUED";
-    while (Date.now() - started < 210000) {
+    while (Date.now() - started < 360000) {
       if (deploymentId) {
         try {
           const dep = await railwayGraphql<{
@@ -349,7 +501,7 @@ export async function createRailwayBranchPreview(args: {
       }
       await new Promise((r) => setTimeout(r, 4000));
     }
-    if (!url || Date.now() - started >= 210000) {
+    if (!url || Date.now() - started >= 360000) {
       throw new Error(`Railway preview did not become healthy (last status: ${lastStatus}).`);
     }
     return {
@@ -360,8 +512,99 @@ export async function createRailwayBranchPreview(args: {
       cleanup,
     };
   } catch (error) {
+    let detail = (error as Error).message || "Railway preview failed.";
+    if (lastDeploymentId) {
+      // Give the platform a moment to flush final build/type errors.
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      const collected: string[] = [];
+      for (const [label, field] of [
+        ["Deployment logs", "deploymentLogs"],
+        ["Build logs", "buildLogs"],
+      ] as const) {
+        try {
+          const logs = await railwayGraphql<{
+            deploymentLogs?: Array<{ message?: string; severity?: string }>;
+            buildLogs?: Array<{ message?: string; severity?: string }>;
+          }>(
+            token,
+            `query($id:String!){ ${field}(deploymentId:$id, limit:300){ message severity } }`,
+            { id: lastDeploymentId }
+          );
+          const entries = (field === "buildLogs" ? logs.buildLogs : logs.deploymentLogs) ?? [];
+          const lines = entries
+            .map((entry) => `${entry.severity === "error" ? "ERROR: " : ""}${(entry.message ?? "").trim()}`)
+            .filter((line) => line.length > 0)
+            .slice(-70);
+          if (lines.length > 0) collected.push(`${label} (tail):\n${lines.join("\n")}`);
+        } catch (logError) {
+          collected.push(`${label} unavailable: ${(logError as Error).message}`);
+        }
+      }
+      if (collected.length > 0) detail += `\n\n${collected.join("\n\n")}`;
+    }
     await cleanup().catch(() => null);
-    throw error;
+    const capped =
+      detail.length > 11000 ? `${detail.slice(0, 300)}\n...\n${detail.slice(-10600)}` : detail;
+    throw new Error(capped);
+  }
+}
+
+/** Delete a persisted Railway preview environment by its Railway environment id. */
+export async function deleteRailwayPreviewEnvironment(
+  companyId: string,
+  environmentId: string
+): Promise<void> {
+  if (!environmentId) return;
+  try {
+    const company = await db.company.findUnique({
+      where: { id: companyId },
+      select: { railwayTokenCipher: true, railwayProjectId: true },
+    });
+    const token = companyRailwayToken(company?.railwayTokenCipher);
+    if (!token) return;
+    const projectId = company?.railwayProjectId || process.env.MYLITTLEBA_RAILWAY_PROJECT_ID || "";
+    if (projectId) {
+      // Deleting an environment leaves its cloned Postgres volume behind; Railway
+      // caps projects at 10 volumes, so remove volumes attached to this preview
+      // environment explicitly.
+      try {
+        const volumes = await railwayGraphql<{
+          project?: {
+            volumes?: {
+              edges?: Array<{
+                node?: {
+                  id?: string;
+                  volumeInstances?: { edges?: Array<{ node?: { environmentId?: string } }> };
+                };
+              }>;
+            };
+          };
+        }>(
+          token,
+          `query($id:String!){ project(id:$id){ volumes{edges{node{id volumeInstances{edges{node{environmentId}}}}}} } }`,
+          { id: projectId }
+        );
+        for (const edge of volumes.project?.volumes?.edges ?? []) {
+          const vol = edge.node;
+          if (!vol?.id) continue;
+          const attached = (vol.volumeInstances?.edges ?? []).some(
+            (item) => item.node?.environmentId === environmentId
+          );
+          if (attached) {
+            await railwayGraphql(token, `mutation($id:String!){ volumeDelete(volumeId:$id) }`, {
+              id: vol.id,
+            }).catch(() => null);
+          }
+        }
+      } catch {
+        /* volume cleanup is best effort */
+      }
+    }
+    await railwayGraphql(token, `mutation($id:String!){ environmentDelete(id:$id) }`, {
+      id: environmentId,
+    });
+  } catch {
+    /* best effort cleanup */
   }
 }
 
@@ -374,6 +617,7 @@ export async function deployBranchPreviewFromFiles(args: {
   githubToken: string;
   files: PreviewFile[];
   message: string;
+  environmentName?: string;
 }): Promise<{
   url: string;
   branch: string;
@@ -396,6 +640,7 @@ export async function deployBranchPreviewFromFiles(args: {
       repo: args.repo,
       branch: pushed.branch,
       commitSha: pushed.commitSha,
+      environmentName: args.environmentName,
     });
     return {
       ...preview,

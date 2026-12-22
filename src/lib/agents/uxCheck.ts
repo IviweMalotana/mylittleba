@@ -40,6 +40,7 @@ export async function runUxCheck(ctx: AgentContext): Promise<UxCheckResult> {
 
   const bugSignals = [
     "bug",
+    "defect",
     "broken",
     "error",
     "crash",
@@ -54,14 +55,32 @@ export async function runUxCheck(ctx: AgentContext): Promise<UxCheckResult> {
     "exception",
     "cannot",
     "can't",
+    "incorrect",
+    "incorrectly",
+    "wrong",
+    "does not match",
+    "doesn't match",
+    "not match",
+    "mismatch",
+    "rounded wrong",
+    "rounding",
+    "penny out",
+    "penny off",
   ];
-  const isBug = bugSignals.some((s) => text.includes(s));
+  const isBug =
+    bugSignals.some((s) => text.includes(s)) ||
+    /^\s*(fix|resolve|correct)\b/i.test(title) ||
+    /\b(should not|shouldn't|instead of)\b/i.test(text) && /\b(shown|displayed|calculated|total|invoice|amount)\b/i.test(text);
+  // Requests that start with "Add/Show/..." are changes even if the description
+  // mentions an existing workaround (e.g. "today they screenshot the report").
+  const isExplicitChange = /^\s*(add|show|let|allow|create|build|introduce|export|display)\b/i.test(title);
+  const classifiedBug = isExplicitChange ? false : isBug;
 
   await ctx.log(
-    `Classified request as ${isBug ? "BUG" : "FEATURE"} from intake text.`
+    `Classified request as ${classifiedBug ? "BUG" : "FEATURE"} from intake text.`
   );
 
-  if (isBug) {
+  if (classifiedBug) {
     // Prefer a URL mentioned in the request; otherwise use the company's app.
     const targetUrl = extractUrl(`${title}\n${description}`) ?? ctx.appBaseUrl ?? null;
     const auth = browserAuthFromContext(ctx);

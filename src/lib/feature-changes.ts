@@ -666,6 +666,14 @@ interface BundleContext {
   notFound: boolean;
   alreadyPresent: boolean;
   alreadyPresentReason: string;
+  fallback: boolean;
+  playground: {
+    url: string;
+    branch: string;
+    commitSha: string;
+    environmentId: string;
+    baselineUrl: string;
+  } | null;
 }
 
 function buildProposedScreens(args: {
@@ -688,7 +696,10 @@ function buildProposedScreens(args: {
   designDiff: Array<{ type?: string; target?: string; detail?: string }>;
 }): { proposed: ProposedScreen[]; affected: DemoBaselineScreen[] } {
   const baselinePages = args.baselineStates.filter(
-    (state) => state.kind === "page" || state.kind === "role" || state.kind === "dialog" || state.kind === "auth"
+    (state) =>
+      (state.kind === "page" || state.kind === "role" || state.kind === "dialog" || state.kind === "auth") &&
+      !state.route.includes("[") &&
+      !state.route.includes(":")
   );
   const rawScored = baselinePages
     .map((state) => {
@@ -734,6 +745,9 @@ function buildProposedScreens(args: {
   for (const screen of proposalScreens) {
     if (!screen || typeof screen.name !== "string" || !screen.name.trim()) continue;
     const route = typeof screen.route === "string" ? screen.route : "";
+    // Dynamic template routes (e.g. /requests/[id]) are not concrete screens a
+    // BA can click through; keep them out of proposed screen/release mappings.
+    if (route.includes("[") || route.includes(":")) continue;
     const exactBaseline = args.baselineStates.find(
       (state) => route && state.route === route && (state.kind === "page" || state.kind === "role")
     );
@@ -772,6 +786,7 @@ function buildProposedScreens(args: {
     const seen = new Set<string>();
     for (const state of affected) {
       if (seen.has(state.route)) continue;
+      if (state.route.includes("[") || state.route.includes(":")) continue;
       seen.add(state.route);
       affectedUnique.push(state);
       if (affectedUnique.length >= 4) break;
@@ -793,11 +808,13 @@ function buildProposedScreens(args: {
         });
       }
     } else {
+      // Do not invent a route for an unmatched screen. Without a baseline
+      // screen or a live capture the honest output is "screen not resolved".
       proposed.push({
-        name: truncate(args.requestTitle, 60) || "Feature flow",
-        route: "/feature",
+        name: truncate(args.requestTitle, 60) || "Requested change",
+        route: "",
         change: "new",
-        purpose: `New/changed experience proposed by "${args.requestTitle}".`,
+        purpose: `No existing baseline screen matched "${args.requestTitle}".`,
         changes: args.acceptanceCriteria.slice(0, 6).length
           ? args.acceptanceCriteria.slice(0, 6)
           : [truncate(args.acceptanceCriteria[0] ?? args.requestTitle, 200)],
@@ -846,7 +863,11 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
     screens: ctx.design.states.map((state) => state.name),
     components: ctx.design.designSystem?.components ?? [],
     routes: Array.from(
-      new Set(ctx.baselinePaths.map(routeFromAppPagePath).filter(Boolean))
+      new Set(
+      ctx.baselinePaths
+        .map(routeFromAppPagePath)
+        .filter((route): route is string => Boolean(route) && !route.includes("[") && !route.includes(":"))
+    )
     ),
     entities: [] as string[],
     apis: [] as string[],
@@ -990,9 +1011,15 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
     const lines = [
       `# Design changes — ${ctx.title}`,
       "",
-      ctx.design.previewUrl
-        ? `Baseline design captured from ${ctx.design.previewUrl}. Only the affected screens and design-system impact are shown.`
+      ctx.playground?.baselineUrl || ctx.design.previewUrl
+        ? `Baseline design captured from ${ctx.playground?.baselineUrl || ctx.design.previewUrl}. Only the affected screens and design-system impact are shown.`
         : "No baseline preview URL was captured in the design snapshot.",
+      ...(ctx.playground?.url
+        ? [
+            "",
+            `**Feature version:** ${ctx.playground.url} (branch \`${ctx.playground.branch}\`, commit \`${ctx.playground.commitSha.slice(0, 7)}\`) — click through the proposed feature while it is live.`,
+          ]
+        : []),
       "",
       "## Affected existing screens",
       "",
@@ -1031,9 +1058,15 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
     ).length;
     const missingScreens = ctx.proposedScreens.length - capturedScreens;
     const couldNotGenerateReason =
-      ctx.proposedScreens.length === 0
+      ctx.proposedScreens.length > 0 && missingScreens === 0
+        ? ""
+        : ctx.proposedScreens.length === 0
         ? "No affected screen could be resolved for this request."
-        : "The target element could not be located or changed on the live page.";
+        : !ctx.design.previewUrl
+          ? "No live preview app was captured in the baseline, so an after screenshot could not be produced. The affected screens below are mapped from the baseline code and request only."
+          : !aiReady()
+            ? "No AI provider is configured, so a live page edit and after screenshot could not be captured. The affected screens below are mapped from the baseline and request only."
+            : "The target element could not be located or changed on the live page.";
     const designSummary =
       capturedScreens === 0
         ? `Could not generate — ${couldNotGenerateReason}`
@@ -1045,7 +1078,8 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
       content: lines.join("\n"),
       dataJson: JSON.stringify({
         baseSha: ctx.baseSha,
-        previewUrl: ctx.design.previewUrl,
+        previewUrl: ctx.playground?.baselineUrl || ctx.design.previewUrl,
+        playground: ctx.playground,
         baselineStates: ctx.affectedStates.map((state) => ({
           id: state.id ?? "",
           name: state.name,
@@ -1531,18 +1565,21 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
   const titleRule = uxRuleFor(ctx.title);
   if (!simpleVisualRequest) {
     for (const screen of ctx.proposedScreens.slice(0, 2)) {
-      const route = screen.route || "/";
+      if (/[\[\]:]/.test(screen.route || "") || /[\[\]:]/.test(screen.name || "")) continue;
+      const route = screen.route || "";
       const sharedCount = ctx.affectedFiles.filter(
         (file) => /shared|upload|component/i.test(file.path) || file.action === "new"
       ).length;
       const severity = sharedCount > 0 || ctx.affectedFiles.length > 2 ? "medium" : "low";
       const clickAction = titleRule.when
-        .replace(/^I open \/[^\s,]*[,\s]*/i, "")
+        .replace(/^I open \/[^\s,]*[,\s]*(?:and\s+)?/i, "")
         .replace(/^I\s+/i, "");
       risks.push({
         title: `Client click-through: ${screen.name}${route ? ` (${route})` : ""}`,
         severity,
-        detail: `As a signed-out customer in a real browser, open ${route} and ${clickAction}. Confirm: ${titleRule.then}. Click through the affected controls and check there is no visual shift, broken link, dead end, console error or layout jump.`,
+        detail: route
+          ? `As a ${/finance|invoice|vat/i.test(bugRequestText) ? "finance team member" : "user"} in a real browser, open ${route} and ${clickAction}. Confirm: ${titleRule.then}. Click through the affected controls and check there is no visual shift, broken link, dead end, console error or layout jump.`
+          : `In a real browser, open the screen affected by "${ctx.title}" and ${clickAction}. Confirm: ${titleRule.then}. Check there is no visual shift, broken link, dead end, console error or layout jump. The exact route was not resolved from the baseline — verify it before testing.`,
         source: "ux",
       });
     }
@@ -1555,11 +1592,27 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
         source: "ux-platform",
       });
     }
-    if (ctx.affectedFiles.some((file) => /\/api\/|auth|payment|paystack|db|prisma|checkout|order/i.test(file.path))) {
+    const sensitiveFile = ctx.affectedFiles
+      .map((file) => file.path)
+      .find((path) =>
+        /(^|\/)(auth|payments?|paystack|billing|checkout|orders?|prisma|db)(\/|\.|$)/i.test(path) ||
+        /\/(login|signup|register|checkout|billing|payments?)\//i.test(path)
+      );
+    const apiFiles = ctx.affectedFiles
+      .map((file) => file.path)
+      .filter((path) => /\/api\//i.test(path));
+    if (sensitiveFile) {
       risks.push({
-        title: "Account, payment or data flow behind the UI",
+        title: `Account, payment or data flow: ${sensitiveFile}`,
         severity: "high",
-        detail: "Complete the affected submit/payment/account step in the browser end to end and confirm no permission error, failed request, duplicate action or exposed account data is shown to the customer.",
+        detail: `Exercise the change end to end across ${sensitiveFile} and confirm the customer sees no permission error, failed request, duplicate submission or another account's data, and that state is saved correctly.`,
+        source: "platform",
+      });
+    } else if (apiFiles.length > 0) {
+      risks.push({
+        title: `API contract and authorisation: ${apiFiles.slice(0, 2).join(", ")}`,
+        severity: "medium",
+        detail: `Call ${apiFiles[0]} as an authorised user and as a signed-out or other-workspace user. Confirm the response shape and status codes match the UI's expectations, invalid input is rejected clearly, and only rows/data belonging to the caller's workspace are returned.`,
         source: "platform",
       });
     }
@@ -1625,6 +1678,61 @@ function routeFromAppPagePath(path: string): string {
     .split("/")
     .filter((part) => !/^\(.+\)$/.test(part))
     .join("/")}`.replace(/\/+/g, "/");
+}
+
+const SCREEN_MATCH_STOP = new Set([
+  "change", "changes", "label", "text", "button", "buttons", "page", "heading",
+  "title", "copy", "add", "remove", "update", "make", "small", "helper", "note",
+  "under", "next", "beside", "near", "workspace", "users", "user", "texts",
+]);
+
+/**
+ * Match a request to an existing captured screen by its visible name or route
+ * (e.g. "Calls page" -> Calls screen at /app/sessions). This bridges the gap
+ * between a business screen name and its actual App Router path.
+ */
+function resolveScreenTarget(
+  text: string,
+  designStates: Array<{ name: string; route: string; kind?: string }>,
+  baselinePaths: string[]
+): { route: string; filePath: string; name: string } | null {
+  const words = Array.from(
+    new Set(
+      text
+        .toLowerCase()
+        .split(/[^a-z0-9]+/)
+        .filter((word) => word.length >= 4 && !SCREEN_MATCH_STOP.has(word))
+        .map((word) => word.replace(/s$/, ""))
+    )
+  );
+  if (words.length === 0) return null;
+  let best: { route: string; score: number; name: string } | null = null;
+  for (const state of designStates) {
+    if (state.kind !== "page" && state.kind !== "role") continue;
+    if (!state.route || state.route === "/" || state.route.includes("[") || state.route.includes(":")) continue;
+    const nameTokens = state.name
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter(Boolean)
+      .map((token) => token.replace(/s$/, ""));
+    const routeTokens = state.route
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter(Boolean)
+      .map((token) => token.replace(/s$/, ""));
+    let score = 0;
+    for (const word of words) {
+      if (nameTokens.includes(word)) score += 5;
+      if (routeTokens.includes(word)) score += 4;
+    }
+    if (score > 0 && (!best || score > best.score)) {
+      best = { route: state.route, score, name: state.name };
+    }
+  }
+  if (!best) return null;
+  const filePath =
+    baselinePaths.find((path) => routeFromAppPagePath(path) === best!.route) ?? "";
+  return { route: best.route, filePath, name: best.name };
 }
 
 function resolveRequestRoutes(
@@ -1800,6 +1908,18 @@ async function buildBundleContext(
     typeof codeData.repo === "string" && codeData.repo
       ? codeData.repo
       : request.repoFullName || "";
+  const baselineEnvRow = await db.previewEnvironment
+    .findFirst({
+      where: { companyId, kind: "baseline", status: "ready", repoFullName: repo || undefined },
+      orderBy: { createdAt: "desc" },
+    })
+    .catch(() => null);
+  const baselinePreviewUrl = baselineEnvRow?.url || design.previewUrl;
+  const screenTarget = resolveScreenTarget(
+    `${request.title} ${request.description}`,
+    design.states,
+    baselinePaths
+  );
   const baselineDesignNotes: string[] = [];
   for (const output of outputs) {
     if (output.kind === "code" || output.kind === "design") continue;
@@ -2014,8 +2134,12 @@ async function buildBundleContext(
   let alreadyPresent = false;
   let alreadyPresentReason = "";
   const allNewPageIntent =
-    /\b(add|create|build)\s+(?:a\s+|an\s+)?(?:new\s+)?(?:[\w-]+\s+){0,4}(?:page|screen|dashboard)\b/i.test(
-      scopeSource
+    /\bnew\s+(?:[\w-]+\s+){0,3}(?:page|screen|dashboard)\b/i.test(scopeSource) ||
+    /^(?:create|build)\s+(?:a\s+|an\s+)?(?:[\w-]+\s+){0,3}(?:page|screen|dashboard)\b/i.test(
+      scopeSource.trim()
+    ) ||
+    /^(?:add|create|build)\s+(?:a\s+|an\s+)?[\w-]+\s+(?:page|screen|dashboard)[.!]?$/i.test(
+      scopeSource.trim()
     );
   if (allNewPageIntent) {
     const genericNewPageWords = new Set([
@@ -2407,7 +2531,10 @@ async function buildBundleContext(
               acceptanceCriteria,
               planSummary: request.plan?.summary ?? "",
               planSteps,
-              planFiles,
+              planFiles: screenTarget?.filePath
+                ? [screenTarget.filePath, ...planFiles.filter((file) => file !== screenTarget.filePath)]
+                : planFiles,
+              targetFilePath: screenTarget?.filePath || undefined,
             });
             if (proposed.files.length > 0) {
               const nextFiles: BundleContext["affectedFiles"] = [];
@@ -2532,7 +2659,7 @@ async function buildBundleContext(
           },
         ];
         if (!affected.some((item) => item.id && item.id === state.id)) affected.push(state);
-      } else if (chosenRoute !== "/feature") {
+      } else if (chosenRoute && chosenRoute !== "/feature") {
         const segment = chosenRoute.split("/").filter(Boolean).pop() || "Page";
         proposed = [
           {
@@ -2708,8 +2835,11 @@ async function buildBundleContext(
   // and component-name matches against synced routes. Design, branch preview
   // and downstream outputs share these resolved targets.
   const componentNameRouteMatches = componentPaths.flatMap((path) => {
-    const base = (path.split("/").pop() ?? "").replace(/\.[a-z0-9]+$/i, "").toLowerCase();
-    const tokens = base.split(/[-_]+/).filter((token) => token.length >= 3);
+    const base = (path.split("/").pop() ?? "")
+      .replace(/\.[a-z0-9]+$/i, "")
+      .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+      .toLowerCase();
+    const tokens = base.split(/[-_\s]+/).filter((token) => token.length >= 3);
     return Array.from(
       new Set(
         design.states
@@ -2771,6 +2901,40 @@ async function buildBundleContext(
     }
   }
 
+  // Never let a specific request collapse to the landing page when a named
+  // existing screen matches the request wording (e.g. "sessions page").
+  if (proposed.length > 0 && proposed.every((screen) => !screen.route || screen.route === "/")) {
+    const requestWordsForRoute = extractKeywords(`${request.title} ${request.description}`).filter(
+      (word) => !["sales", "manager", "managers", "download", "chosen", "week", "history", "button"].includes(word)
+    );
+    const better = design.states.find(
+      (state) =>
+        (state.kind === "page" || state.kind === "role") &&
+        state.route &&
+        state.route !== "/" &&
+        !state.route.includes("[") &&
+        !state.route.includes(":") &&
+        requestWordsForRoute.some((word) => {
+          const routeWords = state.route.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+          return routeWords.includes(word) || routeWords.includes(word.replace(/s$/, "")) || routeWords.includes(`${word}s`);
+        })
+    );
+    if (better) {
+      proposed = [
+        {
+          name: better.name,
+          route: better.route,
+          change: "changed",
+          purpose: `Requested change: ${request.title}`,
+          changes: acceptanceCriteria.slice(0, 4),
+          states: [better.state],
+          baselineId: better.id,
+        },
+      ];
+      if (!affected.some((item) => item.id && item.id === better.id)) affected.push(better);
+    }
+  }
+
   const visualFixFallback =
     styleFix?.kind === "buttons" ||
     Boolean(removalIntent) ||
@@ -2785,7 +2949,7 @@ async function buildBundleContext(
   }
   if (visualFixFallback && design.states.length > 0) {
     const genericScreen =
-      proposed.length === 0 || proposed.every((screen) => screen.route === "/feature");
+      proposed.length === 0 || proposed.every((screen) => !screen.route || screen.route === "/feature");
     if (genericScreen || styleFix?.kind === "buttons" || navAdd) {
       const primaryStates = design.states
         .filter((state) => (state.kind === "auth" || state.kind === "page") && state.route)
@@ -2809,7 +2973,7 @@ async function buildBundleContext(
   }
 
   if (colorReplacement && design.states.length > 0) {
-    const genericNew = proposed.length === 0 || proposed.every((screen) => screen.route === "/feature");
+    const genericNew = proposed.length === 0 || proposed.every((screen) => !screen.route || screen.route === "/feature");
     if (genericNew) {
       const primaryStates = design.states
         .filter((state) => (state.kind === "auth" || state.kind === "page") && state.route)
@@ -2858,7 +3022,7 @@ async function buildBundleContext(
         navAdd ||
         searchAdd ||
         validationFix ||
-        proposed.some((screen) => screen.change === "new" && screen.route !== "/feature"))
+        proposed.some((screen) => screen.change === "new" && Boolean(screen.route) && screen.route !== "/feature"))
   );
   if (
     (options?.includeDesignShots !== false || affectedFiles.length === 0) &&
@@ -3351,11 +3515,69 @@ async function buildBundleContext(
       }
     }
   }
+  // Final route authority: never let model route-picking collapse a concrete
+  // request to the landing page when the changed code resolves to a real
+  // existing screen (e.g. src/app/app/sessions/page.tsx -> /app/sessions).
+  if (proposed.length === 0 || proposed.every((screen) => !screen.route || screen.route === "/")) {
+    const codeRoutes = Array.from(
+      new Set([
+        ...(screenTarget?.route ? [screenTarget.route] : []),
+        ...affectedFiles
+          .map((file) => routeFromAppPagePath(file.path))
+          .filter(
+            (route) => route && route !== "/" && !route.includes("[") && !route.includes(":")
+          ),
+      ])
+    );
+    const fallbackWords = Array.from(
+      new Set(
+        `${request.title} ${request.description}`
+          .toLowerCase()
+          .split(/[^a-z0-9]+/)
+          .filter((word) => word.length >= 4)
+      )
+    ).filter(
+      (word) => !["sales", "manager", "managers", "button", "copy", "clipboard", "change", "label"].includes(word)
+    );
+    const matchingStates = design.states
+      .filter(
+        (item) =>
+          (item.kind === "page" || item.kind === "role") &&
+          item.route &&
+          item.route !== "/" &&
+          !item.route.includes("[") &&
+          !item.route.includes(":") &&
+          (codeRoutes.includes(item.route) ||
+            (screenTarget && item.route === screenTarget.route) ||
+            item.route
+              .toLowerCase()
+              .split(/[^a-z0-9]+/)
+              .some((part) => fallbackWords.includes(part) || fallbackWords.includes(part.replace(/s$/, ""))))
+      )
+      .sort((a, b) => (codeRoutes.includes(b.route) ? 1 : 0) - (codeRoutes.includes(a.route) ? 1 : 0));
+    for (const state of matchingStates) {
+      proposed = [
+        {
+          name: state.name,
+          route: state.route,
+          change: "changed",
+          purpose: `Requested change: ${request.title}`,
+          changes: acceptanceCriteria.slice(0, 4),
+          states: [state.state],
+          baselineId: state.id,
+        },
+      ];
+      if (!affected.some((item) => item.id && item.id === state.id)) affected.push(state);
+      break;
+    }
+  }
+
   let designShots: Record<string, string> = {};
   let designBeforeShots: Record<string, string> = {};
+  let playgroundInfo: BundleContext["playground"] = null;
   if (
     options?.includeDesignShots !== false &&
-    design.previewUrl &&
+    (design.previewUrl || baselinePreviewUrl) &&
     proposed.length > 0 &&
     (removalIntent ||
       copyReplacement ||
@@ -3367,8 +3589,52 @@ async function buildBundleContext(
       validationFix ||
       genericEdit ||
       affectedFiles.some((file) => Boolean(file.fullContents)) ||
-      proposed.some((screen) => screen.change === "new" && screen.route !== "/feature"))
+      proposed.some((screen) => screen.change === "new" && Boolean(screen.route) && screen.route !== "/feature"))
   ) {
+    // Code paths are the strongest signal for which captured screen to use.
+    // This also maps dynamic routes like /app/sessions/[id] to a concrete
+    // captured session detail state (/app/sessions/<id>).
+    const rawCodeRoutes = affectedFiles
+      .map((file) => routeFromAppPagePath(file.path))
+      .filter((route) => route && route !== "/");
+    let codeTargetState: (typeof design.states)[number] | null = null;
+    for (const route of rawCodeRoutes) {
+      if (route.includes("[") || route.includes(":")) {
+        const prefix = route.replace(/\/\[[^\]]+\].*$/, "").replace(/\/:[^/]+.*$/, "");
+        if (prefix) {
+          codeTargetState =
+            design.states.find(
+              (state) =>
+                (state.kind === "page" || state.kind === "role") &&
+                typeof state.route === "string" &&
+                state.route.startsWith(`${prefix}/`)
+            ) ?? null;
+        }
+      } else {
+        codeTargetState =
+          design.states.find(
+            (state) =>
+              state.route === route && (state.kind === "page" || state.kind === "role")
+          ) ?? null;
+      }
+      if (codeTargetState) break;
+    }
+    if (codeTargetState) {
+      proposed = [
+        {
+          name: codeTargetState.name,
+          route: codeTargetState.route,
+          change: "changed",
+          purpose: `Requested change: ${request.title}`,
+          changes: acceptanceCriteria.slice(0, 4),
+          states: [codeTargetState.state],
+          baselineId: codeTargetState.id,
+        },
+      ];
+      if (!affected.some((item) => item.id && item.id === codeTargetState!.id)) {
+        affected.push(codeTargetState);
+      }
+    }
     const genericScreenTerms = new Set([
       "sign",
       "signin",
@@ -3413,9 +3679,69 @@ async function buildBundleContext(
       removalIntent && removalTargetTerms.length > 0
         ? removalTargetTerms
         : extractKeywords(scopeSource).filter((term) => !genericScreenTerms.has(term));
+    const captureBaseUrl = baselinePreviewUrl || design.previewUrl;
+
+    // Deploy the proposed full-file code change as a persistent feature
+    // playground. It stays alive for traversal and before/after capture.
+    const completeFiles = affectedFiles.filter(
+      (file) => typeof file.fullContents === "string" && file.fullContents.length > 0
+    );
+    if (repo && completeFiles.length > 0) {
+      try {
+        const githubToken = await getCompanyGithubToken(companyId).catch(() => null);
+        if (githubToken) {
+          const { ensureFeatureEnvironment } = await import("./preview-environments");
+          const env = await ensureFeatureEnvironment({
+            companyId,
+            requestId,
+            repo,
+            baseSha: baseSha || "",
+            githubToken,
+            files: completeFiles.map((file) => ({
+              path: file.path,
+              contents: file.fullContents as string,
+            })),
+            title: request.title,
+          });
+          if (env?.url) {
+            playgroundInfo = {
+              url: env.url,
+              branch: env.branch,
+              commitSha: env.commitSha,
+              environmentId: env.railwayEnvironmentId,
+              baselineUrl: captureBaseUrl,
+            };
+            await db.pipelineEvent
+              .create({
+                data: {
+                  requestId,
+                  stage: "changes",
+                  message: `Feature version ready at ${env.url} (${completeFiles.length} proposed file${completeFiles.length === 1 ? "" : "s"}).`,
+                },
+              })
+              .catch(() => null);
+          }
+        }
+      } catch (error) {
+        console.warn(
+          "[playground] feature environment unavailable:",
+          (error as Error).message
+        );
+        await db.pipelineEvent
+          .create({
+            data: {
+              requestId,
+              stage: "changes",
+              level: "warn",
+              message: `Feature version could not be created: ${(error as Error).message}`,
+            },
+          })
+          .catch(() => null);
+      }
+    }
     const runCapture = async (ge?: GenericDesignEdit) =>
       captureProposedDesignScreens({
-        previewUrl: design.previewUrl,
+        previewUrl: captureBaseUrl,
         screens: proposed.map((screen) => ({
           name: screen.name,
           route: screen.route,
@@ -3457,10 +3783,17 @@ async function buildBundleContext(
       const homeState = design.states.find(
         (item) => item.route === "/" && (item.kind === "auth" || item.kind === "page")
       );
+      // Prefer the already-resolved target screen over the model's guessed
+      // genericEdit.route (which is often "/" on small copy/visual changes).
+      const resolvedRoute =
+        proposed.find((screen) => screen.route && screen.route !== "/")?.route ||
+        (screenTarget && screenTarget.route !== "/" ? screenTarget.route : "") ||
+        genericEdit.route ||
+        "/";
       let state = design.states.find(
         (item) =>
-          item.route === (genericEdit!.route || "/") &&
-          (item.kind === "auth" || item.kind === "page")
+          item.route === resolvedRoute &&
+          (item.kind === "auth" || item.kind === "page" || item.kind === "role")
       );
       if (!state) state = homeState;
       if (state) {
@@ -3497,45 +3830,61 @@ async function buildBundleContext(
         designBeforeShots = capturedDesign.beforeShots ?? {};
       }
     }
-    // If live DOM capture produced no real visual diff, deploy the proposed
-    // code to a temporary branch + Railway preview environment and screenshot
-    // the real After from the rendered branch.
+    // If live DOM capture produced no real visual diff, screenshot the affected
+    // routes from the persisted baseline environment (Before) and the feature
+    // playground (After). The playground is kept alive until cleanup.
     if (
       Object.keys(designShots).length === 0 &&
       proposed.length > 0 &&
-      repo &&
-      affectedFiles.some((file) => Boolean(file.fullContents))
+      playgroundInfo?.url
     ) {
       try {
-        const token = await getCompanyGithubToken(companyId).catch(() => null);
-        if (token) {
-          const { deployBranchPreviewFromFiles } = await import("./railway-preview");
-          const preview = await deployBranchPreviewFromFiles({
-            companyId,
-            requestId,
-            repo,
-            baseSha: baseSha || "HEAD",
-            githubToken: token,
-            files: affectedFiles
-              .filter((file) => typeof file.fullContents === "string")
-              .map((file) => ({ path: file.path, contents: file.fullContents as string })),
-            message: `Proposed change preview: ${request.title}`,
-          });
-          try {
-            const branchCaptured = await captureBranchPreviewScreens({
-              beforeUrl: design.previewUrl,
-              afterUrl: preview.url,
-              screens: proposed.map((screen) => ({ name: screen.name, route: screen.route })),
-              focusTerms: focusTerms.length > 0 ? focusTerms : scopeBase,
+        const roleAccount = design.demoRoles.find((role) => role.email && role.password);
+        const previewCompany = await db.company.findUnique({
+          where: { id: companyId },
+          select: {
+            appLoginPath: true,
+            appTestEmail: true,
+            appTestPasswordCipher: true,
+          },
+        });
+        const fallbackPassword = previewCompany?.appTestPasswordCipher
+          ? decryptSecret(previewCompany.appTestPasswordCipher)
+          : "";
+        const auth = roleAccount
+          ? {
+              loginPath: previewCompany?.appLoginPath ?? "/login",
+              email: roleAccount.email,
+              password: roleAccount.password,
+            }
+          : previewCompany?.appTestEmail && fallbackPassword
+            ? {
+                loginPath: previewCompany.appLoginPath ?? "/login",
+                email: previewCompany.appTestEmail,
+                password: fallbackPassword,
+              }
+            : null;
+        const branchCaptured = await captureBranchPreviewScreens({
+          beforeUrl: playgroundInfo.baselineUrl || captureBaseUrl,
+          afterUrl: playgroundInfo.url,
+          screens: proposed.map((screen) => ({ name: screen.name, route: screen.route })),
+          focusTerms: focusTerms.length > 0 ? focusTerms : scopeBase,
+          auth,
+        });
+        designShots = branchCaptured.shots;
+        designBeforeShots = branchCaptured.beforeShots;
+        const routeMap = branchCaptured.routes || {};
+        for (const screen of proposed) {
+          const resolved = routeMap[screen.route || ""] ?? routeMap[screen.name || ""];
+          if (resolved) {
+            Object.assign(screen, {
+              beforeRoute: resolved.before,
+              afterRoute: resolved.after,
             });
-            designShots = branchCaptured.shots;
-            designBeforeShots = branchCaptured.beforeShots;
-          } finally {
-            await preview.cleanup().catch(() => null);
           }
         }
       } catch (error) {
-        console.warn("[branch-preview] preview capture unavailable:", (error as Error).message);
+        console.warn("[playground] preview capture unavailable:", (error as Error).message);
       }
     }
     if (
@@ -3648,6 +3997,10 @@ async function buildBundleContext(
     notFound: removalNotFound,
     alreadyPresent,
     alreadyPresentReason,
+    fallback:
+      request.brd?.model === "template-fallback" ||
+      request.stories.some((story) => story.model === "fallback"),
+    playground: playgroundInfo,
   };
 }
 
@@ -3698,10 +4051,30 @@ export async function generateFeatureChanges(
     includeCodeProposal: kinds.includes("code"),
   });
 
+  const fallbackMode = !aiReady() || ctx.fallback;
   for (const kind of kinds) {
     if (kind === "demo") continue;
     const payload = featureBundleData(ctx, kind);
-    const model = kind === "stories" && ctx.stories.length > 0 ? "pipeline" : "derived";
+    if (fallbackMode) {
+      const data = parseJson<Record<string, unknown>>(payload.dataJson, {});
+      data.fallback = true;
+      payload.dataJson = JSON.stringify(data);
+      const notice =
+        "> **Draft — deterministic fallback.** No AI provider was available for this output. " +
+        "It is derived from the request and the synced baseline without model review; " +
+        "treat it as a starting point and verify every statement before sharing.";
+      if (payload.content.startsWith("# ")) {
+        const [heading, ...rest] = payload.content.split("\n");
+        payload.content = `${heading}\n\n${notice}\n${rest.join("\n")}`;
+      } else {
+        payload.content = `${notice}\n\n${payload.content}`;
+      }
+    }
+    const model = fallbackMode
+      ? "fallback"
+      : kind === "stories" && ctx.stories.length > 0
+        ? "pipeline"
+        : "derived";
     await upsertChange(ctx, kind, payload, model);
   }
 

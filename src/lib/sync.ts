@@ -122,6 +122,12 @@ export const SYNC_ACTIVITY: Record<SyncKind, string> = {
  * repo's saved preview; Unsync wipes previews completely).
  */
 export async function resetWorkspaceOutputs(companyId: string): Promise<void> {
+  try {
+    const { cleanupCompanyPreviewEnvironments } = await import("./preview-environments");
+    await cleanupCompanyPreviewEnvironments(companyId);
+  } catch {
+    /* preview cleanup is best effort */
+  }
   await db.job
     .updateMany({
       where: {
@@ -174,7 +180,7 @@ export async function resetWorkspaceOutputs(companyId: string): Promise<void> {
  * preview configuration, i.e. it must be unsynced before Disconnect GitHub.
  */
 export async function isWorkspaceSynced(companyId: string): Promise<boolean> {
-  const [activeOutputs, versions, changes, demos, baselineDemos, previews, company] = await Promise.all([
+  const [activeOutputs, versions, changes, demos, baselineDemos, previews, environments, company] = await Promise.all([
     db.workspaceOutput.count({
       where: {
         companyId,
@@ -191,6 +197,9 @@ export async function isWorkspaceSynced(companyId: string): Promise<boolean> {
     db.featureDemo.count({ where: { companyId } }).catch(() => 0),
     db.baselineDemo.count({ where: { companyId } }).catch(() => 0),
     db.repoPreview.count({ where: { companyId } }).catch(() => 0),
+    db.previewEnvironment
+      .count({ where: { companyId, status: { notIn: ["deleted", "expired"] } } })
+      .catch(() => 0),
     db.company.findUnique({
       where: { id: companyId },
       select: {
@@ -202,7 +211,7 @@ export async function isWorkspaceSynced(companyId: string): Promise<boolean> {
       },
     }),
   ]);
-  if (activeOutputs > 0 || versions > 0 || changes > 0 || demos > 0 || baselineDemos > 0 || previews > 0) return true;
+  if (activeOutputs > 0 || versions > 0 || changes > 0 || demos > 0 || baselineDemos > 0 || previews > 0 || environments > 0) return true;
   return Boolean(
     company?.appBaseUrl ||
       company?.previewRolesCipher ||
@@ -320,8 +329,14 @@ export async function enqueueWorkspaceSync(
     where: { id: companyId },
     select: { githubConnected: true, githubDefaultRepo: true, githubAccessToken: true },
   });
-  if (!company?.githubConnected || !company.githubDefaultRepo || !company.githubAccessToken) {
+  if (!company?.githubConnected || !company.githubDefaultRepo) {
     return { error: "Connect GitHub and choose a repository first." };
+  }
+  if (!company.githubAccessToken) {
+    return {
+      error:
+        "This workspace has no stored GitHub access token (the seeded demo baseline is pre-built). Reconnect GitHub to refresh the baseline from a real repository.",
+    };
   }
   const active = await db.job
     .findFirst({
@@ -365,8 +380,14 @@ export async function enqueueSyncStep(
     where: { id: companyId },
     select: { githubConnected: true, githubDefaultRepo: true, githubAccessToken: true },
   });
-  if (!company?.githubConnected || !company.githubDefaultRepo || !company.githubAccessToken) {
+  if (!company?.githubConnected || !company.githubDefaultRepo) {
     return { error: "Connect GitHub and choose a repository first." };
+  }
+  if (!company.githubAccessToken) {
+    return {
+      error:
+        "This workspace has no stored GitHub access token (the seeded demo baseline is pre-built). Reconnect GitHub to refresh the baseline from a real repository.",
+    };
   }
   const outputs = await listWorkspaceOutputs(companyId);
   const index = SYNC_STEPS.findIndex((step) => step.kind === kind);
@@ -2531,12 +2552,30 @@ export async function runSyncJob(
           await savePreviewForRepo(companyId, snapshot.repo);
         }
       }
-      if (!previewUrl) {
-        throw new Error(
-          "Could not detect a live app URL for this repository. Add the deployed app URL in Settings -> Live preview app, then Sync everything again."
+      // Clone the synced commit into a persistent baseline test environment on
+      // Railway when preview config is available. Design truth is captured from
+      // that exact commit, not from whatever happens to be deployed in prod.
+      let baselineEnvUrl = "";
+      try {
+        const { ensureBaselineEnvironment } = await import("./preview-environments");
+        const baseline = await ensureBaselineEnvironment(companyId, {
+          repo: snapshot.repo,
+          branch: snapshot.branch,
+          sha: snapshot.sha,
+        });
+        baselineEnvUrl = baseline?.url ?? "";
+      } catch (err) {
+        console.warn(
+          "[sync] baseline preview environment unavailable:",
+          (err as Error).message
         );
       }
-      if (snapshot.sha) {
+      if (!previewUrl && !baselineEnvUrl) {
+        throw new Error(
+          "Could not detect a live app URL for this repository, and no baseline preview environment could be created. Add the deployed app URL in Settings -> Live preview app, or configure Railway preview credentials, then Sync everything again."
+        );
+      }
+      if (snapshot.sha && !baselineEnvUrl) {
         const deployment = await previewDeploymentState(snapshot);
         if (deployment && deployment.sha !== snapshot.sha) {
           // The live app may lag the repository head (e.g. a queued deploy or a
@@ -2548,7 +2587,9 @@ export async function runSyncJob(
         }
       }
       const { captureDesignStates } = await import("./design-capture");
-      const captured = await captureDesignStates(companyId);
+      const captured = await captureDesignStates(companyId, {
+        baseUrl: baselineEnvUrl || previewUrl,
+      });
       await update({ progress: 55 });
 
       // Freeze the demo sign-ins shown with this design snapshot.
