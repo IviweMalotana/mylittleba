@@ -1,6 +1,7 @@
 import https from "https";
 import { env, features } from "../env";
-import { recordAiUsage } from "./usage";
+import { currentAiUsage, recordAiUsage } from "./usage";
+import { defaultWorkspaceAiConfig, resolveWorkspaceAiConfig } from "./workspace-ai";
 
 /**
  * The single text-generation choke point for MyLittleBA.
@@ -51,16 +52,30 @@ export function tokenBudgets(initial: number, max = 16000): number[] {
 }
 
 function postJson(
-  host: string,
+  baseUrl: string,
   path: string,
   headers: Record<string, string>,
   payload: string
 ): Promise<{ status: number; body: string }> {
   return new Promise((resolve, reject) => {
+    let url: URL;
+    try {
+      url = new URL(baseUrl);
+    } catch {
+      reject(new Error(`Invalid AI base URL: ${baseUrl}`));
+      return;
+    }
+    if (url.protocol !== "https:") {
+      reject(new Error("AI base URL must use https://"));
+      return;
+    }
+    const basePath = url.pathname.replace(/\/+$/, "");
+    const fullPath = `${basePath}${path.startsWith("/") ? path : `/${path}`}`;
     const req = https.request(
       {
-        host,
-        path,
+        hostname: url.hostname,
+        port: url.port ? Number(url.port) : 443,
+        path: fullPath,
         method: "POST",
         agent: false,
         headers: {
@@ -118,14 +133,22 @@ async function deepSeekText(args: {
   user: string;
   maxTokens?: number;
 }): Promise<string> {
-  if (!features.deepseek) throw new Error("DEEPSEEK_API_KEY not configured");
-  const base = env.DEEPSEEK_BASE_URL.replace(/\/$/, "").replace(/^https?:\/\//, "");
+  const ctx = currentAiUsage();
+  const workspaceConfig = ctx?.companyId
+    ? await resolveWorkspaceAiConfig(ctx.companyId)
+    : null;
+  const config = workspaceConfig ?? defaultWorkspaceAiConfig();
+  if (!config) {
+    throw new Error(
+      "No AI provider configured. Add your own API key in workspace info or set DEEPSEEK_API_KEY on the server."
+    );
+  }
 
   let lastFinish = "unknown";
   let bestText = "";
   for (const maxTokens of tokenBudgets(args.maxTokens ?? 2000)) {
     const payload = JSON.stringify({
-      model: env.DEEPSEEK_MODEL,
+      model: config.model,
       temperature: 0.2,
       max_tokens: maxTokens,
       stream: false,
@@ -138,35 +161,36 @@ async function deepSeekText(args: {
     let choice: { message?: { content?: string }; finish_reason?: string };
     try {
       choice = await withRetry(async () => {
-      const res = await postJson(
-        base,
-        "/chat/completions",
-        { authorization: `Bearer ${env.DEEPSEEK_API_KEY}` },
-        payload
-      );
-      if (res.status !== 200) {
-        const err = new Error(`DeepSeek ${res.status}: ${res.body.slice(0, 300)}`);
-        (err as { retryable?: boolean }).retryable = isRetryable(res.status, res.body);
-        throw err;
-      }
-      const data = JSON.parse(res.body) as {
-        choices?: { message?: { content?: string }; finish_reason?: string }[];
-        usage?: {
-          prompt_tokens?: number;
-          completion_tokens?: number;
-          total_tokens?: number;
-          prompt_cache_hit_tokens?: number;
+        const res = await postJson(
+          config.baseUrl,
+          "/chat/completions",
+          { authorization: `Bearer ${config.apiKey}` },
+          payload
+        );
+        if (res.status !== 200) {
+          const err = new Error(`${config.label} ${res.status}: ${res.body.slice(0, 300)}`);
+          (err as { retryable?: boolean }).retryable = isRetryable(res.status, res.body);
+          throw err;
+        }
+        const data = JSON.parse(res.body) as {
+          choices?: { message?: { content?: string }; finish_reason?: string }[];
+          usage?: {
+            prompt_tokens?: number;
+            completion_tokens?: number;
+            total_tokens?: number;
+            prompt_cache_hit_tokens?: number;
+          };
         };
-      };
-      if (data.usage) {
-        await recordAiUsage({
-          model: env.DEEPSEEK_MODEL,
-          promptTokens: data.usage.prompt_tokens,
-          completionTokens: data.usage.completion_tokens,
-          cachedTokens: data.usage.prompt_cache_hit_tokens,
-        });
-      }
-      return data.choices?.[0] ?? {};
+        if (data.usage) {
+          await recordAiUsage({
+            model: config.model,
+            promptTokens: data.usage.prompt_tokens,
+            completionTokens: data.usage.completion_tokens,
+            cachedTokens: data.usage.prompt_cache_hit_tokens,
+            customKey: config.source === "custom",
+          });
+        }
+        return data.choices?.[0] ?? {};
       });
     } catch (error) {
       // A model that rejects the larger budget is not worth retrying: stop the
@@ -186,7 +210,7 @@ async function deepSeekText(args: {
   }
 
   if (bestText) return bestText;
-  throw new Error(`DeepSeek returned an empty answer (finish: ${lastFinish}).`);
+  throw new Error(`${config.label} returned an empty answer (finish: ${lastFinish}).`);
 }
 
 /** Run a completion on DeepSeek. Kept for the provider adapter's call shape. */
@@ -203,7 +227,6 @@ export async function completeText(args: {
   user: string;
   maxTokens?: number;
 }): Promise<string> {
-  if (!features.deepseek) throw new Error("DEEPSEEK_API_KEY not configured");
   return deepSeekText(args);
 }
 

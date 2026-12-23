@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { requireUser } from "@/lib/guards";
 import { can } from "@/lib/auth";
 import { generateFeatureChanges } from "@/lib/feature-changes";
+import { withAiUsage } from "@/lib/ai/usage";
 
 /**
  * Recompute the request's affected-change outputs and issue a new feature demo
@@ -24,7 +25,9 @@ export async function regenerateFeatureChanges(formData: FormData): Promise<void
     redirect(`/requests/${requestId}`);
   }
   try {
-    await generateFeatureChanges(user.companyId, requestId);
+    await withAiUsage({ companyId: user.companyId, requestId, kind: "feature-changes" }, () =>
+      generateFeatureChanges(user.companyId, requestId)
+    );
   } catch (err) {
     console.warn(`[feature-changes] regenerate failed: ${(err as Error).message}`);
   }

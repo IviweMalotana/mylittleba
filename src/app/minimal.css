@@ -1253,6 +1253,33 @@ pre {
 .ws-info-grid-outputs .ws-info-btn:last-child:nth-child(odd),
 .ws-info-grid-nav .ws-info-btn:last-child:nth-child(odd) { grid-column: 1 / -1; }
 
+/* Per-workspace AI key form in the workspace info dialog */
+.ws-info-section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.ws-info-ai-status { color: #77736a; font-size: 11px; }
+.ws-ai-form { display: flex; flex-direction: column; gap: 10px; }
+.ws-ai-mode-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.ws-ai-choice {
+  padding: 8px 10px;
+  border: 1px solid #dedbd2;
+  border-radius: 9px;
+  background: #fff;
+  color: #35322d;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background .14s ease, color .14s ease, border-color .14s ease;
+}
+.ws-ai-choice:hover { border-color: #151514; }
+.ws-ai-choice.active { background: #151514; border-color: #151514; color: #fff; }
+.ws-ai-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ws-ai-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ws-ai-field > span { color: #6f6b62; font-size: 10px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
+.ws-ai-field .form-input { width: 100%; min-width: 0; }
+.ws-ai-save { align-self: flex-start; border-radius: 999px; }
+.ws-ai-message { margin: 0; font-size: 12px; line-height: 1.45; }
+.ws-ai-message.ok { color: #2f6b4f; }
+.ws-ai-message.error { color: #b42318; }
+
 /* Uniform cute tooltips */
 [data-tip] { position: relative; }
 [data-tip]::after {

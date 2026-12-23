@@ -81,9 +81,11 @@ export async function retryFeatureEnvironment(formData: FormData): Promise<void>
     }).catch(() => null);
     if (env?.url) {
       const { generateFeatureChanges } = await import("@/lib/feature-changes");
-      await generateFeatureChanges(user.companyId, requestId, { kinds: ["design", "demo"] }).catch(
-        () => null
-      );
+      const { withAiUsage } = await import("@/lib/ai/usage");
+      await withAiUsage(
+        { companyId: user.companyId, requestId, kind: "feature-changes" },
+        () => generateFeatureChanges(user.companyId, requestId, { kinds: ["design", "demo"] })
+      ).catch(() => null);
       revalidatePath(`/requests/${requestId}/changes/design`);
     }
   }

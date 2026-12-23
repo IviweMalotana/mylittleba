@@ -73,6 +73,7 @@ export async function recordAiUsage(input: {
   promptTokens?: number;
   completionTokens?: number;
   cachedTokens?: number;
+  customKey?: boolean;
 }): Promise<void> {
   const ctx = storage.getStore();
   if (!ctx?.companyId) return;
@@ -99,7 +100,9 @@ export async function recordAiUsage(input: {
         cachedTokens,
         completionTokens,
         totalTokens,
-        costMicros: costMicros(promptTokens, completionTokens, cachedTokens),
+        costMicros: input.customKey
+          ? 0
+          : costMicros(promptTokens, completionTokens, cachedTokens),
       },
     });
   } catch (err) {

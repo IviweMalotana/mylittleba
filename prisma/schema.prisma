@@ -85,6 +85,14 @@ model Company {
   // strongest tier.
   modelRouting String @default("{}")
 
+  // Per-workspace AI key. "default" uses the platform DeepSeek key; "custom"
+  // switches this workspace to its own encrypted key and optional endpoint/model.
+  aiKeyMode        String  @default("default")
+  aiProvider       String  @default("deepseek")
+  aiApiKeyCipher   String?
+  aiBaseUrl        String?
+  aiModel          String?
+
   members            Membership[]
   auditEvents        AuditEvent[]
   stories            Story[]

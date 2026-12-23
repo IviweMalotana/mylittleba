@@ -5,6 +5,7 @@ import { can } from "@/lib/auth";
 import { DeleteRequestButton } from "@/components/DeleteRequestButton";
 import { type WorkspaceIconName } from "@/components/WorkspaceIcons";
 import { WorkspaceInfoDialog } from "@/components/WorkspaceInfoDialog";
+import { getWorkspaceAiSettings } from "@/lib/ai/workspace-ai";
 import { listWorkspaceOutputs, syncComplete } from "@/lib/sync";
 
 function statusDot(status: string): string {
@@ -39,7 +40,7 @@ const NAV_LINKS: Array<{ href: string; label: string; icon: WorkspaceIconName }>
  */
 export async function WorkspaceSidebar({ activeId }: { activeId?: string }) {
   const user = await requireUser();
-  const [company, requests, outputs] = await Promise.all([
+  const [company, requests, outputs, aiSettings] = await Promise.all([
     db.company.findUnique({
       where: { id: user.companyId },
       select: {
@@ -54,9 +55,11 @@ export async function WorkspaceSidebar({ activeId }: { activeId?: string }) {
       select: { id: true, title: true, status: true },
     }),
     listWorkspaceOutputs(user.companyId).catch(() => []),
+    getWorkspaceAiSettings(user.companyId).catch(() => null),
   ]);
   const nextPath = activeId ? `/requests/${activeId}` : "/dashboard";
   const canDelete = can.runPipeline(user.role) || can.manageCompany(user.role);
+  const canManageAi = can.manageCompany(user.role);
   const synced =
     Boolean(company?.githubDefaultRepo) && syncComplete(outputs);
 
@@ -85,6 +88,18 @@ export async function WorkspaceSidebar({ activeId }: { activeId?: string }) {
               href: `/workspace/outputs/${item.kind}`,
             }))}
             navItems={NAV_LINKS}
+            aiSettings={
+              aiSettings ?? {
+                mode: "default",
+                provider: "deepseek",
+                hasKey: false,
+                baseUrl: "",
+                model: "",
+                defaultModel: "deepseek-flash",
+                defaultBaseUrl: "https://api.deepseek.com",
+              }
+            }
+            canManageAi={canManageAi}
           />
         </div>
         <Link
