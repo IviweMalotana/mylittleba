@@ -996,20 +996,18 @@ export default async function RequestChangePage(props: {
                       Open live demo ↗
                     </a>
                   </div>
-                  <div className="panel-body" style={{ paddingTop: 0 }}>
-                    <iframe
-                      title={`Live demo: ${request.title}`}
-                      src={featureEnvUrl}
-                      sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"
-                      referrerPolicy="no-referrer"
-                      style={{
-                        width: "100%",
-                        height: 680,
-                        border: "1px solid #e6e6e6",
-                        borderRadius: 8,
-                        background: "#fff",
-                      }}
-                    />
+                  <div className="panel-body stack" style={{ paddingTop: 0, gap: 8 }}>
+                    <p className="small" style={{ margin: 0 }}>
+                      <strong>Live URL:</strong>{" "}
+                      <a className="mono" href={featureEnvUrl} target="_blank" rel="noreferrer">
+                        {featureEnvUrl}
+                      </a>
+                    </p>
+                    <p className="small muted" style={{ margin: 0 }}>
+                      The live app opens in its own browser tab so its own security policy and
+                      login state apply. Use the button above or this link to click through the
+                      real branch deployment.
+                    </p>
                   </div>
                 </section>
               ) : (
