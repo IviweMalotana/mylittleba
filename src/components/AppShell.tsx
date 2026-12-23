@@ -95,6 +95,7 @@ export function AppShell({
             type="button"
             aria-label="Open workspaces menu"
             aria-expanded={menuOpen}
+            data-tip="Workspaces"
             onClick={() => setMenuOpen(true)}
             style={{
               background: "none",
@@ -162,7 +163,7 @@ export function AppShell({
               items={notifications}
             />
             <form action="/api/logout" method="post">
-              <button className="link-button" type="submit">
+              <button className="link-button" type="submit" data-tip="Sign out">
                 Sign out
               </button>
             </form>

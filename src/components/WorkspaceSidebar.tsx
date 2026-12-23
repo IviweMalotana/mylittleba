@@ -3,6 +3,8 @@ import { requireUser } from "@/lib/guards";
 import { db } from "@/lib/db";
 import { can } from "@/lib/auth";
 import { DeleteRequestButton } from "@/components/DeleteRequestButton";
+import { WorkspaceIcon, type WorkspaceIconName } from "@/components/WorkspaceIcons";
+import { WorkspaceInfoDialog } from "@/components/WorkspaceInfoDialog";
 import { listWorkspaceOutputs, syncComplete } from "@/lib/sync";
 
 function statusDot(status: string): string {
@@ -12,20 +14,28 @@ function statusDot(status: string): string {
   return "running";
 }
 
-const OUTPUT_LINKS: Array<{ kind: string; label: string }> = [
-  { kind: "code", label: "Code" },
-  { kind: "design", label: "Design" },
-  { kind: "uml", label: "UMLs" },
-  { kind: "stories", label: "User stories" },
-  { kind: "tests", label: "Tests" },
-  { kind: "release", label: "Release notes" },
-  { kind: "bugs", label: "Bugs" },
+const OUTPUT_LINKS: Array<{ kind: string; label: string; icon: WorkspaceIconName }> = [
+  { kind: "code", label: "Code", icon: "code" },
+  { kind: "design", label: "Design", icon: "design" },
+  { kind: "uml", label: "UMLs", icon: "uml" },
+  { kind: "stories", label: "User stories", icon: "stories" },
+  { kind: "tests", label: "Tests", icon: "tests" },
+  { kind: "release", label: "Release notes", icon: "release" },
+  { kind: "bugs", label: "Bugs", icon: "bugs" },
+];
+
+const NAV_LINKS: Array<{ href: string; label: string; icon: WorkspaceIconName }> = [
+  { href: "/settings", label: "Settings", icon: "settings" },
+  { href: "/inbox", label: "Inbox", icon: "inbox" },
+  { href: "/activity", label: "Activity", icon: "activity" },
+  { href: "/delivery", label: "Delivery", icon: "delivery" },
+  { href: "/requirements", label: "Requirements", icon: "requirements" },
 ];
 
 /**
- * Left-hand feature list for the Workspace chat shell. The footer appears only
- * once the workspace has a synced repository: output links above the connected
- * repo name, all one click away.
+ * Left-hand feature list for the Workspace chat shell. The workspace name and
+ * quick nav sit at the top; outputs, the connected repo and full navigation
+ * live in the workspace info dialog so the sidebar stays focused on features.
  */
 export async function WorkspaceSidebar({ activeId }: { activeId?: string }) {
   const user = await requireUser();
@@ -34,6 +44,7 @@ export async function WorkspaceSidebar({ activeId }: { activeId?: string }) {
       where: { id: user.companyId },
       select: {
         name: true,
+        githubConnected: true,
         githubDefaultRepo: true,
       },
     }),
@@ -52,17 +63,49 @@ export async function WorkspaceSidebar({ activeId }: { activeId?: string }) {
   return (
     <aside className="ws-side" aria-label="Features">
       <div className="ws-side-head">
-        <form action="/api/workspace/rename" method="post" className="ws-side-rename">
-          <input type="hidden" name="next" value={nextPath} />
-          <input
-            name="name"
-            defaultValue={company?.name ?? "Workspace"}
-            aria-label="Workspace name"
-            title="Edit workspace name and press Enter to save"
-            className="ws-title-input ws-side-name"
+        <div className="ws-side-head-row">
+          <form action="/api/workspace/rename" method="post" className="ws-side-rename">
+            <input type="hidden" name="next" value={nextPath} />
+            <input
+              name="name"
+              defaultValue={company?.name ?? "Workspace"}
+              aria-label="Workspace name"
+              title="Edit workspace name and press Enter to save"
+              className="ws-title-input ws-side-name"
+              data-tip="Rename workspace"
+              data-tip-pos="bottom"
+            />
+          </form>
+          <WorkspaceInfoDialog
+            workspaceName={company?.name ?? "Workspace"}
+            repoFullName={company?.githubDefaultRepo ?? null}
+            githubConnected={Boolean(company?.githubConnected)}
+            synced={synced}
+            outputs={OUTPUT_LINKS.map((item) => ({
+              ...item,
+              href: `/workspace/outputs/${item.kind}`,
+            }))}
+            navItems={NAV_LINKS}
           />
-        </form>
-        <Link href="/dashboard" className="btn small ws-side-new">
+        </div>
+        <nav className="ws-side-quick-nav" aria-label="Workspace navigation">
+          {NAV_LINKS.map((item) => (
+            <Link
+              key={item.href}
+              href={item.href}
+              className="ws-icon-btn"
+              aria-label={item.label}
+              data-tip={item.label}
+            >
+              <WorkspaceIcon name={item.icon} size={15} />
+            </Link>
+          ))}
+        </nav>
+        <Link
+          href="/dashboard"
+          className="btn small ws-side-new"
+          data-tip="Start a new feature request"
+        >
           New feature
         </Link>
       </div>
@@ -104,26 +147,6 @@ export async function WorkspaceSidebar({ activeId }: { activeId?: string }) {
           </nav>
         )}
       </div>
-
-      {synced && (
-        <div className="ws-side-conn">
-          <div className="ws-side-output-links ws-side-output-links-open">
-            {OUTPUT_LINKS.map((item) => (
-              <Link key={item.kind} href={`/workspace/outputs/${item.kind}`}>
-                {item.label}
-              </Link>
-            ))}
-          </div>
-          <div className="ws-side-repo">{company?.githubDefaultRepo}</div>
-        </div>
-      )}
-      <nav className="ws-side-nav" aria-label="Workspace navigation">
-        <Link href="/settings">Settings</Link>
-        <Link href="/inbox">Inbox</Link>
-        <Link href="/activity">Activity</Link>
-        <Link href="/delivery">Delivery</Link>
-        <Link href="/requirements">Requirements</Link>
-      </nav>
     </aside>
   );
 }
