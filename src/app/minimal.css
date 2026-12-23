@@ -1131,8 +1131,9 @@ pre {
   letter-spacing: -0.05em;
   line-height: 1.05;
   padding: 0 2px 4px;
-  border-bottom: 1px dashed #cfcbc0;
+  border-bottom-color: transparent;
 }
+.ws-workspace-name:focus { border-bottom-color: transparent; }
 .ws-chat {
   display: grid;
   grid-template-columns: 280px minmax(0, 1fr);
