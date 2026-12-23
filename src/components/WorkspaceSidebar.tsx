@@ -3,7 +3,7 @@ import { requireUser } from "@/lib/guards";
 import { db } from "@/lib/db";
 import { can } from "@/lib/auth";
 import { DeleteRequestButton } from "@/components/DeleteRequestButton";
-import { WorkspaceIcon, type WorkspaceIconName } from "@/components/WorkspaceIcons";
+import { type WorkspaceIconName } from "@/components/WorkspaceIcons";
 import { WorkspaceInfoDialog } from "@/components/WorkspaceInfoDialog";
 import { listWorkspaceOutputs, syncComplete } from "@/lib/sync";
 
@@ -70,7 +70,6 @@ export async function WorkspaceSidebar({ activeId }: { activeId?: string }) {
               name="name"
               defaultValue={company?.name ?? "Workspace"}
               aria-label="Workspace name"
-              title="Edit workspace name and press Enter to save"
               className="ws-title-input ws-side-name"
               data-tip="Rename workspace"
               data-tip-pos="bottom"
@@ -88,19 +87,6 @@ export async function WorkspaceSidebar({ activeId }: { activeId?: string }) {
             navItems={NAV_LINKS}
           />
         </div>
-        <nav className="ws-side-quick-nav" aria-label="Workspace navigation">
-          {NAV_LINKS.map((item) => (
-            <Link
-              key={item.href}
-              href={item.href}
-              className="ws-icon-btn"
-              aria-label={item.label}
-              data-tip={item.label}
-            >
-              <WorkspaceIcon name={item.icon} size={15} />
-            </Link>
-          ))}
-        </nav>
         <Link
           href="/dashboard"
           className="btn small ws-side-new"

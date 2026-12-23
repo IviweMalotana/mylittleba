@@ -39,10 +39,6 @@ export default async function NewRequestPage(props: {
     <div className="ws-chat">
       <WorkspaceSidebar />
       <main className="ws-chat-main">
-        <div className="ws-chat-head">
-          <p className="eyebrow" style={{ margin: 0 }}>Add feature</p>
-          <h1>What are we changing?</h1>
-        </div>
         <NewRequestChat
           defaultRepo={activeRepo}
           deepgramEnabled={features.deepgram}

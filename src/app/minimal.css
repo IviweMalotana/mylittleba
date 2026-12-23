@@ -1115,7 +1115,7 @@ pre {
 /* Workspace chat shell ---------------------------------------------------- */
 .ws-chat {
   display: grid;
-  grid-template-columns: 236px minmax(0, 1fr);
+  grid-template-columns: 330px minmax(0, 1fr);
   gap: 0;
   min-height: calc(100vh - 190px);
 }
@@ -1128,17 +1128,19 @@ pre {
   min-width: 0;
 }
 .ws-side-head { display: flex; flex-direction: column; gap: 10px; }
-.ws-side-head-row { display: flex; align-items: center; gap: 8px; }
+.ws-side-head-row { display: flex; align-items: flex-start; gap: 8px; }
 .ws-side-rename { display: block; flex: 1 1 auto; min-width: 0; }
 .ws-side-name {
-  font-size: 15px;
-  font-weight: 650;
-  letter-spacing: -0.025em;
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.045em;
+  line-height: 1.08;
   min-width: 0;
   max-width: 100%;
   width: 100%;
+  padding-bottom: 4px;
 }
-.ws-side-quick-nav { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ws-info-trigger { width: 32px; height: 32px; margin-top: 1px; }
 .ws-side-new { width: 100%; justify-content: center; border-radius: 999px; }
 .ws-icon-btn {
   width: 30px;
@@ -1261,7 +1263,7 @@ pre {
   transform: translate(-50%, -3px);
   z-index: 400;
   width: max-content;
-  max-width: 220px;
+  max-width: 260px;
   padding: 5px 9px;
   border-radius: 8px;
   background: #151514;

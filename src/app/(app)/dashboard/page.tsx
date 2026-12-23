@@ -92,10 +92,12 @@ export default async function Workspace(
       {stage === "sync" && syncRunning && <AutoRefresh intervalMs={2500} />}
       <WorkspaceSidebar />
       <main className="ws-chat-main">
-        <div className="ws-chat-head">
-          <p className="eyebrow" style={{ margin: 0 }}>{eyebrow}</p>
-          <h1>{heading}</h1>
-        </div>
+        {stage !== "ready" && (
+          <div className="ws-chat-head">
+            <p className="eyebrow" style={{ margin: 0 }}>{eyebrow}</p>
+            <h1>{heading}</h1>
+          </div>
+        )}
 
         {searchParams?.error && (
           <p className="error" style={{ marginBottom: 16 }}>

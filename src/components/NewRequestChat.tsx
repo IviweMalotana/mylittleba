@@ -221,32 +221,30 @@ export function NewRequestChat({
       {!compact && (
         <div
           className="panel"
-          style={{ margin: 0, padding: "18px 18px 16px", display: "flex", gap: 12, alignItems: "flex-start" }}
+          style={{ margin: 0, padding: "14px 18px", display: "flex", gap: 10, alignItems: "center" }}
         >
           <span
-            aria-hidden
+            tabIndex={0}
+            aria-label="What are we changing? Tell me the feature or bug in your own words. I'll check code, design, UMLs, stories, tests, release notes and bugs, then we'll refine it together before anything changes."
+            data-tip="What are we changing? Tell me the feature or bug in your own words. I'll check code, design, UMLs, stories, tests, release notes and bugs, then we'll refine it together before anything changes."
+            data-tip-pos="bottom"
             style={{
-              width: 28,
-              height: 28,
+              width: 34,
+              height: 34,
               borderRadius: 99,
               background: "#151514",
               color: "#fff",
               display: "grid",
               placeItems: "center",
               fontSize: 12,
+              fontWeight: 650,
               flex: "0 0 auto",
+              cursor: "default",
             }}
           >
             BA
           </span>
-          <div>
-            <p className="small" style={{ margin: 0, fontWeight: 600 }}>MyLittleBA</p>
-            <p className="small" style={{ margin: "4px 0 0", lineHeight: 1.6, color: "#444" }}>
-              What are we changing? Tell me the feature or bug in your own words.
-              I&apos;ll check code, design, UMLs, stories, tests, release notes and
-              bugs, then we&apos;ll refine it together before anything changes.
-            </p>
-          </div>
+          <p className="small" style={{ margin: 0, fontWeight: 600 }}>MyLittleBA</p>
         </div>
       )}
 
