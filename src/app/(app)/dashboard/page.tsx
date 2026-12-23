@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { NewRequestChat } from "@/components/NewRequestChat";
 import { WorkspaceSidebar } from "@/components/WorkspaceSidebar";
+import { WorkspaceHeader } from "@/components/WorkspaceHeader";
 import { features } from "@/lib/env";
 import { ensureReposBackfilled, listCompanyRepos } from "@/lib/repos";
 import { listUserRepos } from "@/lib/github";
@@ -88,7 +89,9 @@ export default async function Workspace(
           : "What are we changing?";
 
   return (
-    <div className="ws-chat">
+    <div className="ws-shell">
+      <WorkspaceHeader />
+      <div className="ws-chat">
       {stage === "sync" && syncRunning && <AutoRefresh intervalMs={2500} />}
       <WorkspaceSidebar />
       <main className="ws-chat-main">
@@ -227,6 +230,7 @@ export default async function Workspace(
           />
         )}
       </main>
+      </div>
     </div>
   );
 }

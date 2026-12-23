@@ -5,6 +5,7 @@ import { ensureReposBackfilled, listCompanyRepos } from "@/lib/repos";
 import { syncBlockMessage } from "@/lib/sync";
 import { NewRequestChat } from "@/components/NewRequestChat";
 import { WorkspaceSidebar } from "@/components/WorkspaceSidebar";
+import { WorkspaceHeader } from "@/components/WorkspaceHeader";
 import { features } from "@/lib/env";
 
 export const dynamic = "force-dynamic";
@@ -36,17 +37,20 @@ export default async function NewRequestPage(props: {
       : names[0] ?? null;
 
   return (
-    <div className="ws-chat">
-      <WorkspaceSidebar />
-      <main className="ws-chat-main">
-        <NewRequestChat
-          defaultRepo={activeRepo}
-          deepgramEnabled={features.deepgram}
-          initialMessage={[searchParams?.title, searchParams?.description ?? searchParams?.bug]
-            .filter(Boolean)
-            .join("\n\n")}
-        />
-      </main>
+    <div className="ws-shell">
+      <WorkspaceHeader />
+      <div className="ws-chat">
+        <WorkspaceSidebar />
+        <main className="ws-chat-main">
+          <NewRequestChat
+            defaultRepo={activeRepo}
+            deepgramEnabled={features.deepgram}
+            initialMessage={[searchParams?.title, searchParams?.description ?? searchParams?.bug]
+              .filter(Boolean)
+              .join("\n\n")}
+          />
+        </main>
+      </div>
     </div>
   );
 }

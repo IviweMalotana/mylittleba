@@ -1113,9 +1113,29 @@ pre {
 }
 
 /* Workspace chat shell ---------------------------------------------------- */
+.ws-shell { display: flex; flex-direction: column; gap: 18px; }
+.ws-workspace-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.ws-workspace-rename { display: inline-flex; max-width: calc(100% - 44px); min-width: 0; }
+.ws-workspace-name {
+  field-sizing: content;
+  width: auto;
+  min-width: 3ch;
+  max-width: min(920px, calc(100vw - 150px));
+  font-size: clamp(28px, 3.6vw, 38px);
+  font-weight: 700;
+  letter-spacing: -0.05em;
+  line-height: 1.05;
+  padding: 0 2px 4px;
+  border-bottom: 1px dashed #cfcbc0;
+}
 .ws-chat {
   display: grid;
-  grid-template-columns: 330px minmax(0, 1fr);
+  grid-template-columns: 280px minmax(0, 1fr);
   gap: 0;
   min-height: calc(100vh - 190px);
 }
@@ -1128,19 +1148,7 @@ pre {
   min-width: 0;
 }
 .ws-side-head { display: flex; flex-direction: column; gap: 10px; }
-.ws-side-head-row { display: flex; align-items: flex-start; gap: 8px; }
-.ws-side-rename { display: block; flex: 1 1 auto; min-width: 0; }
-.ws-side-name {
-  font-size: 26px;
-  font-weight: 700;
-  letter-spacing: -0.045em;
-  line-height: 1.08;
-  min-width: 0;
-  max-width: 100%;
-  width: 100%;
-  padding-bottom: 4px;
-}
-.ws-info-trigger { width: 32px; height: 32px; margin-top: 1px; }
+.ws-info-trigger { width: 34px; height: 34px; }
 .ws-side-new { width: 100%; justify-content: center; border-radius: 999px; }
 .ws-icon-btn {
   width: 30px;
@@ -1421,7 +1429,7 @@ pre {
   text-decoration: none;
 }
 .ws-side-foot-link:hover { color: #0a0a0a; }
-.ws-chat-main { min-width: 0; padding: 4px 0 40px 36px; }
+.ws-chat-main { min-width: 0; padding: 0 0 40px 28px; }
 .ws-chat-head { margin-bottom: 22px; }
 .ws-chat-head h1,
 .ws-chat-title {
@@ -1436,6 +1444,7 @@ pre {
 .ws-chat-main .page-head { margin-bottom: 24px; }
 .ws-chat-lock { margin-top: 8px; }
 @media (max-width: 760px) {
+  .ws-workspace-name { font-size: 28px; }
   .ws-chat { grid-template-columns: 1fr; }
   .ws-side {
     border-right: 0;

@@ -6,6 +6,7 @@ import { can } from "@/lib/auth";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { NewRequestChat } from "@/components/NewRequestChat";
 import { WorkspaceSidebar } from "@/components/WorkspaceSidebar";
+import { WorkspaceHeader } from "@/components/WorkspaceHeader";
 import { features } from "@/lib/env";
 import { enqueueGenerateKind } from "@/lib/queue";
 import { decideBrd, decideProposal, retryProposal } from "@/app/actions/requests";
@@ -261,7 +262,9 @@ export default async function RequestDetail(
   );
 
   return (
-    <div className="ws-chat">
+    <div className="ws-shell">
+      <WorkspaceHeader activeId={request.id} />
+      <div className="ws-chat">
       {repoReady && syncReady && (generating || shouldKickoff || activeKinds.size > 0 || missing.length > 0 || latestFeatureEnvironment?.status === "provisioning") && (
         <AutoRefresh />
       )}
@@ -535,6 +538,7 @@ export default async function RequestDetail(
           />
         </div>
       </main>
+      </div>
     </div>
   );
 }

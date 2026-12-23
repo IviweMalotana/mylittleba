@@ -3,9 +3,6 @@ import { requireUser } from "@/lib/guards";
 import { db } from "@/lib/db";
 import { can } from "@/lib/auth";
 import { DeleteRequestButton } from "@/components/DeleteRequestButton";
-import { type WorkspaceIconName } from "@/components/WorkspaceIcons";
-import { WorkspaceInfoDialog } from "@/components/WorkspaceInfoDialog";
-import { getWorkspaceAiSettings } from "@/lib/ai/workspace-ai";
 import { listWorkspaceOutputs, syncComplete } from "@/lib/sync";
 
 function statusDot(status: string): string {
@@ -15,36 +12,16 @@ function statusDot(status: string): string {
   return "running";
 }
 
-const OUTPUT_LINKS: Array<{ kind: string; label: string; icon: WorkspaceIconName }> = [
-  { kind: "code", label: "Code", icon: "code" },
-  { kind: "design", label: "Design", icon: "design" },
-  { kind: "uml", label: "UMLs", icon: "uml" },
-  { kind: "stories", label: "User stories", icon: "stories" },
-  { kind: "tests", label: "Tests", icon: "tests" },
-  { kind: "release", label: "Release notes", icon: "release" },
-  { kind: "bugs", label: "Bugs", icon: "bugs" },
-];
-
-const NAV_LINKS: Array<{ href: string; label: string; icon: WorkspaceIconName }> = [
-  { href: "/settings", label: "Settings", icon: "settings" },
-  { href: "/inbox", label: "Inbox", icon: "inbox" },
-  { href: "/activity", label: "Activity", icon: "activity" },
-  { href: "/delivery", label: "Delivery", icon: "delivery" },
-  { href: "/requirements", label: "Requirements", icon: "requirements" },
-];
-
 /**
- * Left-hand feature list for the Workspace chat shell. The workspace name and
- * quick nav sit at the top; outputs, the connected repo and full navigation
- * live in the workspace info dialog so the sidebar stays focused on features.
+ * Left-hand feature list for the Workspace chat shell. The workspace heading
+ * and info dialog sit above the two-column shell in WorkspaceHeader.
  */
 export async function WorkspaceSidebar({ activeId }: { activeId?: string }) {
   const user = await requireUser();
-  const [company, requests, outputs, aiSettings] = await Promise.all([
+  const [company, requests, outputs] = await Promise.all([
     db.company.findUnique({
       where: { id: user.companyId },
       select: {
-        name: true,
         githubConnected: true,
         githubDefaultRepo: true,
       },
@@ -55,53 +32,14 @@ export async function WorkspaceSidebar({ activeId }: { activeId?: string }) {
       select: { id: true, title: true, status: true },
     }),
     listWorkspaceOutputs(user.companyId).catch(() => []),
-    getWorkspaceAiSettings(user.companyId).catch(() => null),
   ]);
   const nextPath = activeId ? `/requests/${activeId}` : "/dashboard";
   const canDelete = can.runPipeline(user.role) || can.manageCompany(user.role);
-  const canManageAi = can.manageCompany(user.role);
-  const synced =
-    Boolean(company?.githubDefaultRepo) && syncComplete(outputs);
+  const synced = Boolean(company?.githubDefaultRepo) && syncComplete(outputs);
 
   return (
     <aside className="ws-side" aria-label="Features">
       <div className="ws-side-head">
-        <div className="ws-side-head-row">
-          <form action="/api/workspace/rename" method="post" className="ws-side-rename">
-            <input type="hidden" name="next" value={nextPath} />
-            <input
-              name="name"
-              defaultValue={company?.name ?? "Workspace"}
-              aria-label="Workspace name"
-              className="ws-title-input ws-side-name"
-              data-tip="Rename workspace"
-              data-tip-pos="bottom"
-            />
-          </form>
-          <WorkspaceInfoDialog
-            workspaceName={company?.name ?? "Workspace"}
-            repoFullName={company?.githubDefaultRepo ?? null}
-            githubConnected={Boolean(company?.githubConnected)}
-            synced={synced}
-            outputs={OUTPUT_LINKS.map((item) => ({
-              ...item,
-              href: `/workspace/outputs/${item.kind}`,
-            }))}
-            navItems={NAV_LINKS}
-            aiSettings={
-              aiSettings ?? {
-                mode: "default",
-                provider: "deepseek",
-                hasKey: false,
-                baseUrl: "",
-                model: "",
-                defaultModel: "deepseek-flash",
-                defaultBaseUrl: "https://api.deepseek.com",
-              }
-            }
-            canManageAi={canManageAi}
-          />
-        </div>
         <Link
           href="/dashboard"
           className="btn small ws-side-new"

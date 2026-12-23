@@ -220,8 +220,7 @@ export function NewRequestChat({
     <div className="stack" style={{ gap: 14 }}>
       {!compact && (
         <div
-          className="panel"
-          style={{ margin: 0, padding: "14px 18px", display: "flex", gap: 10, alignItems: "center" }}
+          style={{ margin: 0, padding: "0 2px", display: "flex", gap: 10, alignItems: "center" }}
         >
           <span
             tabIndex={0}
