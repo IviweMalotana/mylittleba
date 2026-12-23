@@ -217,7 +217,7 @@ export default async function Workspace(
           </div>
         )}
 
-        {(stage === "sync" || stage === "ready") && (
+        {stage === "ready" && (
           <NewRequestChat
             defaultRepo={activeRepo}
             deepgramEnabled={features.deepgram}

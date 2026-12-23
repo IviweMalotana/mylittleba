@@ -1,6 +1,8 @@
+import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/guards";
 import { db } from "@/lib/db";
 import { ensureReposBackfilled, listCompanyRepos } from "@/lib/repos";
+import { syncBlockMessage } from "@/lib/sync";
 import { NewRequestChat } from "@/components/NewRequestChat";
 import { WorkspaceSidebar } from "@/components/WorkspaceSidebar";
 import { features } from "@/lib/env";
@@ -12,6 +14,9 @@ export default async function NewRequestPage(props: {
 }) {
   const searchParams = await props.searchParams;
   const user = await requireUser();
+  // Lock the request composer until the baseline Sync is complete. Before
+  // Sync finishes the dashboard shows the Connect/Select/Sync gate instead.
+  if (await syncBlockMessage(user.companyId)) redirect("/dashboard");
   const company = await db.company.findUnique({ where: { id: user.companyId } });
   if (company?.githubConnected) {
     await ensureReposBackfilled({ id: company.id, githubDefaultRepo: company.githubDefaultRepo });
