@@ -1440,7 +1440,15 @@ pre {
   letter-spacing: -0.045em;
   line-height: 1.08;
 }
-.ws-chat-title { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.ws-chat-title {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.35;
+}
 .ws-chat-main .card { padding: 24px 0; }
 .ws-chat-main .page-head { margin-bottom: 24px; }
 .ws-chat-lock { margin-top: 8px; }
@@ -1875,7 +1883,7 @@ pre {
   box-shadow: 0 26px 70px rgba(0, 0, 0, .24);
 }
 .ws-outputs-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
-.ws-outputs-head h2 { margin: 3px 0 0; font-size: 20px; font-weight: 650; letter-spacing: -0.03em; line-height: 1.2; }
+.ws-outputs-head h2 { margin: 3px 0 0; font-size: 14px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.35; }
 .ws-outputs-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .ws-outputs-change-form {
   display: flex;
