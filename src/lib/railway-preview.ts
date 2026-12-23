@@ -28,10 +28,18 @@ async function railwayGraphql<T = Record<string, unknown>>(
   return (json.data ?? {}) as T;
 }
 
-function companyRailwayToken(value: string | null | undefined): string | null {
+function companyRailwayToken(
+  value: string | null | undefined,
+  companyProjectId?: string | null
+): string | null {
   const stored = decryptSecret(value);
-  if (stored) return stored;
-  return process.env.MYLITTLEBA_RAILWAY_TOKEN || null;
+  const envToken = process.env.MYLITTLEBA_RAILWAY_TOKEN || "";
+  const envProject = process.env.MYLITTLEBA_RAILWAY_PROJECT_ID || "";
+  // When the deployment-level Railway config targets the same project, the
+  // environment token is the freshest one (CLI login tokens rotate). Prefer it
+  // over an older encrypted copy saved during a previous Sync.
+  if (envToken && envProject && companyProjectId === envProject) return envToken;
+  return stored || envToken || null;
 }
 
 /**
@@ -59,8 +67,8 @@ export async function ensureRailwayPreviewConfig(
   if (!storedToken && envRepo && company.githubDefaultRepo !== envRepo) {
     return { configured: false, reason: "Railway preview env config is for a different repository" };
   }
-  const token = companyRailwayToken(company.railwayTokenCipher);
   const projectId = company.railwayProjectId || process.env.MYLITTLEBA_RAILWAY_PROJECT_ID || "";
+  const token = companyRailwayToken(company.railwayTokenCipher, projectId);
   const serviceId = company.railwayServiceId || process.env.MYLITTLEBA_RAILWAY_SERVICE_ID || "";
   if (!token || !projectId || !serviceId) {
     return { configured: false, reason: "Railway preview config not set for this company" };
@@ -378,7 +386,10 @@ export async function createRailwayBranchPreview(args: {
     },
   });
   if (!company) throw new Error("Company not found.");
-  const token = companyRailwayToken(company.railwayTokenCipher);
+  const token = companyRailwayToken(
+    company.railwayTokenCipher,
+    company.railwayProjectId || process.env.MYLITTLEBA_RAILWAY_PROJECT_ID
+  );
   if (!token) throw new Error("Railway preview token is not configured.");
   let projectId = company.railwayProjectId || "";
   let serviceId = company.railwayServiceId || "";
@@ -560,13 +571,17 @@ export async function deleteRailwayPreviewEnvironment(
       where: { id: companyId },
       select: { railwayTokenCipher: true, railwayProjectId: true },
     });
-    const token = companyRailwayToken(company?.railwayTokenCipher);
-    if (!token) return;
     const projectId = company?.railwayProjectId || process.env.MYLITTLEBA_RAILWAY_PROJECT_ID || "";
-    if (projectId) {
-      // Deleting an environment leaves its cloned Postgres volume behind; Railway
-      // caps projects at 10 volumes, so remove volumes attached to this preview
-      // environment explicitly.
+    const token = companyRailwayToken(company?.railwayTokenCipher, projectId);
+    if (!token) return;
+    // Deleting an environment leaves its cloned Postgres volume behind; Railway
+    // caps projects at 10 volumes, so remove volumes attached to this preview
+    // environment explicitly (before and after the environment itself is gone,
+    // because Railway may keep the volume attached until the environment delete
+    // finishes).
+    const purgeVolumes = async (): Promise<number> => {
+      if (!projectId) return 0;
+      let remaining = 0;
       try {
         const volumes = await railwayGraphql<{
           project?: {
@@ -590,19 +605,26 @@ export async function deleteRailwayPreviewEnvironment(
           const attached = (vol.volumeInstances?.edges ?? []).some(
             (item) => item.node?.environmentId === environmentId
           );
-          if (attached) {
-            await railwayGraphql(token, `mutation($id:String!){ volumeDelete(volumeId:$id) }`, {
-              id: vol.id,
-            }).catch(() => null);
-          }
+          if (!attached) continue;
+          remaining++;
+          await railwayGraphql(token, `mutation($id:String!){ volumeDelete(volumeId:$id) }`, {
+            id: vol.id,
+          }).catch(() => null);
         }
       } catch {
         /* volume cleanup is best effort */
       }
-    }
+      return remaining;
+    };
+    await purgeVolumes();
     await railwayGraphql(token, `mutation($id:String!){ environmentDelete(id:$id) }`, {
       id: environmentId,
-    });
+    }).catch(() => null);
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 350));
+      const remaining = await purgeVolumes();
+      if (remaining === 0) break;
+    }
   } catch {
     /* best effort cleanup */
   }

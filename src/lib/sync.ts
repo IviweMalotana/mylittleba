@@ -2859,7 +2859,7 @@ export async function runSyncJob(
             companyId,
             version: baselineVersion,
             sourceSha: snapshot.sha,
-            summary: `Baseline demo v${baselineVersion} · ${states.length} live states`,
+            summary: `Baseline snapshot gallery v${baselineVersion} · ${states.length} live states`,
             html: baselineHtml,
           },
         });

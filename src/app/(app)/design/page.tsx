@@ -177,9 +177,9 @@ export default async function DesignPage(
               target="_blank"
               rel="noreferrer"
               className="btn secondary"
-              title={baselineDemo.summary ?? "Baseline demo"}
+              title={baselineDemo.summary ?? "Baseline screenshot gallery"}
             >
-              Open baseline demo v{baselineDemo.version}
+              Open screenshots v{baselineDemo.version}
             </a>
           )}
           <Link href="/connections" className="btn secondary">
@@ -222,7 +222,7 @@ export default async function DesignPage(
                     rel="noreferrer"
                     className="btn small"
                   >
-                    Open baseline ↗
+                    Open live baseline demo ↗
                   </a>
                 )}
                 {baselineEnvironment && (
@@ -279,7 +279,7 @@ export default async function DesignPage(
                   </span>
                   {env.url && (
                     <a href={env.url} target="_blank" rel="noreferrer" className="btn small">
-                      Open feature version ↗
+                      Open live feature demo ↗
                     </a>
                   )}
                   {env.requestId && (

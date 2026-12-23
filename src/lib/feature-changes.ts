@@ -4129,7 +4129,7 @@ export async function generateFeatureChanges(
         "",
         `Speculative demo version ${demoVersion}, built from the baseline snapshot${ctx.baseSha ? ` at commit \`${ctx.baseSha.slice(0, 7)}\`` : ""} plus this request's intended changes.`,
         "",
-        "Open the demo URL to click through the changed/new screens and compare with the real baseline screenshots inside. No code, branch or deployment was touched.",
+        "Open the snapshot reference to compare the changed/new screens with the real baseline screenshots inside. The live branch deployment is linked separately in the Demo view; no production code was changed.",
         "",
         ...(ctx.proposedScreens.map(
           (screen) =>
@@ -4158,7 +4158,7 @@ export function featureChangeKindLabel(kind: string): string {
     case "design":
       return "Design changes";
     case "demo":
-      return "Demo app";
+      return "Live demo";
     case "uml":
       return "UMLs";
     case "stories":

@@ -208,7 +208,7 @@ export function buildFeatureDemoHtml(input: FeatureDemoInput): string {
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'" />
-<title>${escapeHtml(input.requestTitle)} - ${input.isBaseline ? "baseline app demo" : "feature demo"} v${input.version}</title>
+<title>${escapeHtml(input.requestTitle)} - ${input.isBaseline ? "baseline snapshot gallery" : "feature demo"} v${input.version}</title>
 <style>
   :root {
     --primary: ${primary};
@@ -313,7 +313,7 @@ export function buildFeatureDemoHtml(input: FeatureDemoInput): string {
   document.getElementById("brand").textContent = data.brand;
   document.getElementById("meta").textContent =
     data.isBaseline
-      ? data.title + " - baseline app demo v" + data.version +
+      ? data.title + " - baseline snapshot gallery v" + data.version +
         (data.baseSha ? " - commit " + String(data.baseSha).slice(0, 7) : "") +
         " - captured from the running app"
       : data.title + " - proposed change v" + data.version +
@@ -487,7 +487,7 @@ export function buildFeatureDemoHtml(input: FeatureDemoInput): string {
     titleWrap.appendChild(el("p", { text: (screen.route || screen.kind) + (screen.kind === "proposed" ? (screen.change === "new" ? " · new screen proposed by this request" : " · changed by this request") : " · baseline app screen") }));
     topline.appendChild(titleWrap);
     main.appendChild(topline);
-    main.appendChild(el("div", { class: "banner", text: data.isBaseline ? "Baseline app demo - captured snapshots of the existing app at the synced commit. Select any screen or state on the left." : "Speculative feature demo - shows the intended change on top of the baseline snapshot. No code, branch or deployment was changed." }));
+    main.appendChild(el("div", { class: "banner", text: data.isBaseline ? "Baseline screenshot gallery - captured snapshots of the existing app at the synced commit. Select any screen or state on the left." : "Speculative feature demo - shows the intended change on top of the baseline snapshot. No code, branch or deployment was changed." }));
     if (screen.kind === "proposed") {
       if (screen.baselineId) {
         main.appendChild(proposedCard(screen, true));

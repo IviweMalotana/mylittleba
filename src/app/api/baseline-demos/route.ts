@@ -18,7 +18,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     select: { html: true, version: true },
   });
   if (!demo) {
-    return NextResponse.json({ error: "No baseline demo has been captured yet." }, { status: 404 });
+    return NextResponse.json({ error: "No baseline screenshot gallery has been captured yet." }, { status: 404 });
   }
   return new NextResponse(demo.html, {
     status: 200,

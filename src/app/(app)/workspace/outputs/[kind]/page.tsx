@@ -262,7 +262,7 @@ export default async function WorkspaceOutputPage(props: {
                   className="btn small"
                   title={shownPreviewUrl}
                 >
-                  {baselineEnv ? "Open baseline env ↗" : "Live app ↗"}
+                  {baselineEnv ? "Open baseline live demo ↗" : "Live app ↗"}
                 </a>
               )}
               {latestBaselineDemo && (
@@ -271,9 +271,9 @@ export default async function WorkspaceOutputPage(props: {
                   target="_blank"
                   rel="noreferrer"
                   className="btn small secondary"
-                  title={latestBaselineDemo.summary ?? "Baseline demo"}
+                  title={latestBaselineDemo.summary ?? "Baseline screenshot gallery"}
                 >
-                  Open baseline demo v{latestBaselineDemo.version}
+                  Open screenshots v{latestBaselineDemo.version}
                 </a>
               )}
             </>

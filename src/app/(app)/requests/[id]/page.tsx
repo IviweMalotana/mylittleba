@@ -278,12 +278,12 @@ export default async function RequestDetail(
               <strong>Live environments</strong>
               {baselineEnvironment?.url && (
                 <a href={baselineEnvironment.url} target="_blank" rel="noreferrer" className="btn secondary small">
-                  Open baseline ↗
+                  Open live baseline demo ↗
                 </a>
               )}
               {featureEnvironment?.url && (
                 <a href={featureEnvironment.url} target="_blank" rel="noreferrer" className="btn small">
-                  Open feature version ↗
+                  Open live feature demo ↗
                 </a>
               )}
               {latestFeatureEnvironment && latestFeatureEnvironment.status !== "ready" && (

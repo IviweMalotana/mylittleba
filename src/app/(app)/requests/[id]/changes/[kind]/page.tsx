@@ -532,7 +532,7 @@ export default async function RequestChangePage(props: {
             <div>
               <h2 style={{ margin: 0, fontSize: 16 }}>Live environments</h2>
               <p className="muted small" style={{ margin: "4px 0 0" }}>
-                Traverse the baseline and the Feature version built from the proposed code.
+                Traverse the live baseline demo and the live feature demo built from the proposed code.
               </p>
             </div>
           </div>
@@ -540,12 +540,12 @@ export default async function RequestChangePage(props: {
             <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
               {baselineEnvUrl && (
                 <a href={baselineEnvUrl} target="_blank" rel="noreferrer" className="btn secondary small">
-                  Open baseline ↗
+                  Open live baseline demo ↗
                 </a>
               )}
               {featureEnvUrl && (
                 <a href={featureEnvUrl} target="_blank" rel="noreferrer" className="btn small">
-                  Open Feature version ↗
+                  Open live feature demo ↗
                 </a>
               )}
               {featureEnvironment && (
@@ -972,42 +972,101 @@ export default async function RequestChangePage(props: {
             </>
           )}
 
-          {kind === "demo" && latestDemo && (
-            <section className="panel" style={{ marginBottom: 14 }}>
-              <div className="panel-head">
-                <div>
-                  <h2>Feature demo · v{latestDemo.version}</h2>
-                  <p className="small muted" style={{ margin: 0 }}>
-                    Speculative app preview built from the baseline design snapshot plus
-                    this request&apos;s intended changes. Not deployed code.
-                  </p>
-                </div>
-                <a
-                  className="btn small"
-                  href={`/api/feature-demos/${request.id}?v=${latestDemo.version}`}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Open demo ↗
-                </a>
-              </div>
-              <div className="panel-body" style={{ paddingTop: 0 }}>
-                <iframe
-                  key={latestDemo.version}
-                  title={`Feature demo v${latestDemo.version}: ${request.title}`}
-                  src={`/api/feature-demos/${request.id}?v=${latestDemo.version}&embed=1`}
-                  sandbox="allow-scripts"
-                  referrerPolicy="no-referrer"
-                  style={{
-                    width: "100%",
-                    height: 680,
-                    border: "1px solid #e6e6e6",
-                    borderRadius: 8,
-                    background: "#fff",
-                  }}
-                />
-              </div>
-            </section>
+          {kind === "demo" && (
+            <>
+              {featureEnvUrl ? (
+                <section className="panel" style={{ marginBottom: 14 }}>
+                  <div className="panel-head">
+                    <div>
+                      <h2>Live demo — running on a branch</h2>
+                      <p className="small muted" style={{ margin: 0 }}>
+                        This is the real app with this request applied, deployed to its own preview branch
+                        {featureEnvironment
+                          ? ` (${featureEnvironment.branch} · ${featureEnvironment.commitSha.slice(0, 7)})`
+                          : ""}
+                        . Click through it live.
+                      </p>
+                    </div>
+                    <a
+                      className="btn small"
+                      href={featureEnvUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Open live demo ↗
+                    </a>
+                  </div>
+                  <div className="panel-body" style={{ paddingTop: 0 }}>
+                    <iframe
+                      title={`Live demo: ${request.title}`}
+                      src={featureEnvUrl}
+                      sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"
+                      referrerPolicy="no-referrer"
+                      style={{
+                        width: "100%",
+                        height: 680,
+                        border: "1px solid #e6e6e6",
+                        borderRadius: 8,
+                        background: "#fff",
+                      }}
+                    />
+                  </div>
+                </section>
+              ) : (
+                <section className="panel" style={{ marginBottom: 14 }}>
+                  <div className="panel-head">
+                    <div>
+                      <h2>Live demo</h2>
+                    </div>
+                  </div>
+                  <div className="panel-body">
+                    <p className="small muted" style={{ margin: 0 }}>
+                      The live branch demo is not running yet. It is created automatically
+                      when the proposed code has complete files and the preview environment
+                      finishes building. Use Design → Rebuild to retry.
+                    </p>
+                  </div>
+                </section>
+              )}
+              {latestDemo && (
+                <section className="panel" style={{ marginBottom: 14 }}>
+                  <div className="panel-head">
+                    <div>
+                      <h2>Snapshot reference · v{latestDemo.version}</h2>
+                      <p className="small muted" style={{ margin: 0 }}>
+                        Static screenshot preview from the baseline capture plus this
+                        request&apos;s intended changes. Evidence only — use the live demo
+                        above to click the real app.
+                      </p>
+                    </div>
+                    <a
+                      className="btn small secondary"
+                      href={`/api/feature-demos/${request.id}?v=${latestDemo.version}`}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Open snapshot ↗
+                    </a>
+                  </div>
+                  <div className="panel-body" style={{ paddingTop: 0 }}>
+                    <iframe
+                      key={latestDemo.version}
+                      title={`Snapshot reference v${latestDemo.version}: ${request.title}`}
+                      src={`/api/feature-demos/${request.id}?v=${latestDemo.version}&embed=1`}
+                      sandbox="allow-scripts"
+                      referrerPolicy="no-referrer"
+                      style={{
+                        width: "100%",
+                        height: 680,
+                        border: "1px solid #e6e6e6",
+                        borderRadius: 8,
+                        background: "#fff",
+                      }}
+                    />
+                  </div>
+                </section>
+              )}
+            </>
           )}
 
           {kind === "tests" && (
