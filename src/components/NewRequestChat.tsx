@@ -247,7 +247,7 @@ export function NewRequestChat({
         </div>
       )}
 
-      <form action="/api/requests" method="post" className="panel" style={{ margin: 0, padding: 14 }}>
+      <form action="/api/requests" method="post" style={{ margin: 0, padding: 0 }}>
         <input type="hidden" name="title" value={title} />
         {defaultRepo && <input type="hidden" name="repoFullName" value={defaultRepo} />}
         <div
