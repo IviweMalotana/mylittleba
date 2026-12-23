@@ -4,13 +4,11 @@ import { requireUser } from "@/lib/guards";
 import { db } from "@/lib/db";
 import { can } from "@/lib/auth";
 import { AutoRefresh } from "@/components/AutoRefresh";
-import { NewRequestChat } from "@/components/NewRequestChat";
+import { RequestOutputsDialog } from "@/components/RequestOutputsDialog";
 import { WorkspaceSidebar } from "@/components/WorkspaceSidebar";
 import { WorkspaceHeader } from "@/components/WorkspaceHeader";
-import { features } from "@/lib/env";
 import { enqueueGenerateKind } from "@/lib/queue";
-import { decideBrd, decideProposal, retryProposal } from "@/app/actions/requests";
-import { deleteFeatureEnvironment, retryFeatureEnvironment } from "@/app/actions/preview-environments";
+import { decideBrd, retryProposal } from "@/app/actions/requests";
 import { startProposal } from "@/lib/proposal";
 import { listWorkspaceOutputs, syncComplete } from "@/lib/sync";
 import {
@@ -64,9 +62,13 @@ const CHANGE_DESCRIPTIONS: Record<string, string> = {
 };
 
 export default async function RequestDetail(
-  props: { params: Promise<{ id: string }> }
+  props: {
+    params: Promise<{ id: string }>;
+    searchParams?: Promise<{ reviseError?: string }>;
+  }
 ) {
   const params = await props.params;
+  const searchParams = await props.searchParams;
   const user = await requireUser();
 
   const request = await db.request.findFirst({
@@ -261,283 +263,184 @@ export default async function RequestDetail(
     )
   );
 
+  const reviseError = searchParams?.reviseError ?? null;
+  const inProgress =
+    generating ||
+    activeKinds.size > 0 ||
+    (missing.length > 0 && !failed && !awaitingBrdApproval);
+
   return (
     <div className="ws-shell">
       <WorkspaceHeader activeId={request.id} />
       <div className="ws-chat">
-      {repoReady && syncReady && (generating || shouldKickoff || activeKinds.size > 0 || missing.length > 0 || latestFeatureEnvironment?.status === "provisioning") && (
-        <AutoRefresh />
-      )}
-      <WorkspaceSidebar activeId={request.id} />
-      <main className="ws-chat-main">
-        <div className="ws-chat-head">
-          <p className="eyebrow" style={{ margin: 0 }}>Feature</p>
-          <h1 className="ws-chat-title">{request.title}</h1>
-        </div>
-
-        {(featureEnvironment?.url || baselineEnvironment?.url || latestFeatureEnvironment) && repoReady && syncReady && (
-          <div className="notice" style={{ marginBottom: 14 }}>
-            <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-              <strong>Live environments</strong>
-              {baselineEnvironment?.url && (
-                <a href={baselineEnvironment.url} target="_blank" rel="noreferrer" className="btn secondary small">
-                  Open live baseline demo ↗
-                </a>
-              )}
-              {featureEnvironment?.url && (
-                <a href={featureEnvironment.url} target="_blank" rel="noreferrer" className="btn small">
-                  Open live feature demo ↗
-                </a>
-              )}
-              {latestFeatureEnvironment && latestFeatureEnvironment.status !== "ready" && (
-                <span className="small muted">
-                  Feature version: {latestFeatureEnvironment.status === "provisioning" ? "building…" : latestFeatureEnvironment.status}
-                  {latestFeatureEnvironment.error ? ` — ${latestFeatureEnvironment.error}` : ""}
-                </span>
-              )}
-              {latestFeatureEnvironment && latestFeatureEnvironment.status !== "provisioning" && (
-                <>
-                  <form action={retryFeatureEnvironment}>
-                    <input type="hidden" name="requestId" value={request.id} />
-                    <button className="btn secondary small" type="submit">
-                      {latestFeatureEnvironment.status === "ready" ? "Rebuild feature version" : "Retry feature version"}
-                    </button>
-                  </form>
-                  <form action={deleteFeatureEnvironment}>
-                    <input type="hidden" name="requestId" value={request.id} />
-                    <input type="hidden" name="next" value={`/requests/${request.id}`} />
-                    <button className="btn secondary small" type="submit">
-                      Delete feature version
-                    </button>
-                  </form>
-                </>
-              )}
-              <Link href="/design" className="small muted">
-                All versions in Design →
-              </Link>
-            </div>
-          </div>
+        {repoReady && syncReady && (inProgress || latestFeatureEnvironment?.status === "provisioning") && (
+          <AutoRefresh />
         )}
-
-        {(request.status === "READY_FOR_DEV" || request.status === "REJECTED") && (
-          <div className="notice" style={{ marginBottom: 14 }}>
-            {request.status === "READY_FOR_DEV"
-              ? "Approved by a BA — ready for development. MyLittleBA has not written code, pushed a branch or opened a pull request."
-              : "Rejected by a BA. The proposed changes are kept for reference and no work will proceed."}
+        <WorkspaceSidebar activeId={request.id} />
+        <main className="ws-chat-main">
+          <div className="ws-chat-head">
+            <p className="eyebrow" style={{ margin: 0 }}>Feature</p>
+            <h1 className="ws-chat-title">{request.title}</h1>
           </div>
-        )}
 
-        {fallbackMode && repoReady && syncReady && (
-          <div className="notice" role="status" style={{ marginBottom: 14 }}>
-            <strong>Draft — deterministic fallback.</strong> No AI provider is configured (or the model failed), so
-            these outputs are derived from the request text and baseline without model review. Treat them as a
-            starting point and verify every statement before sharing or approving.
-          </div>
-        )}
+          {(request.status === "READY_FOR_DEV" || request.status === "REJECTED") && (
+            <div className="notice" style={{ marginBottom: 14 }}>
+              {request.status === "READY_FOR_DEV"
+                ? "Approved by a BA — ready for development. MyLittleBA has not written code, pushed a branch or opened a pull request."
+                : "Rejected by a BA. The proposed changes are kept for reference and no work will proceed."}
+            </div>
+          )}
 
-        {awaitingBrdApproval && request.brd && (
-          <section className="panel" style={{ marginBottom: 14 }}>
-            <div className="panel-head">
-              <h2>Brief awaiting approval</h2>
+          {!repoReady ? (
+            <div className="notice ws-chat-lock">
+              <strong>Connect GitHub and select a repository in the Workspace first.</strong>
+              <div style={{ marginTop: 12 }}>
+                <Link href="/dashboard" className="btn small">
+                  Open Workspace
+                </Link>
+              </div>
             </div>
-            <div className="panel-body stack" style={{ gap: 10 }}>
-              <p className="small" style={{ margin: 0, whiteSpace: "pre-wrap" }}>
-                {request.brd.narrative}
-              </p>
-              {briefCriteria.length > 0 && (
-                <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>
-                  {briefCriteria.map((criterion, index) => (
-                    <li key={index}>{criterion}</li>
-                  ))}
-                </ul>
-              )}
-              {canRun && (
-                <form action={decideBrd} className="stack" style={{ gap: 8 }}>
-                  <input type="hidden" name="requestId" value={request.id} />
-                  <textarea
-                    name="note"
-                    rows={2}
-                    placeholder="Optional note for the approval record"
-                    className="form-input"
-                    aria-label="Approval note"
-                  />
-                  <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-                    <button className="btn small" type="submit" name="decision" value="ACCEPTED">
-                      Approve brief
-                    </button>
-                    <button className="btn secondary small" type="submit" name="decision" value="REJECTED">
-                      Reject brief
-                    </button>
-                  </div>
-                </form>
-              )}
+          ) : !syncReady ? (
+            <div className="notice ws-chat-lock">
+              <strong>Sync the workspace first.</strong>
+              <div style={{ marginTop: 12 }}>
+                <Link href="/dashboard" className="btn small">
+                  Open Workspace
+                </Link>
+              </div>
             </div>
-          </section>
-        )}
-
-        {canDecideProposal && (
-          <section className="panel" style={{ marginBottom: 14 }}>
-            <div className="panel-head">
-              <h2>BA sign-off</h2>
-            </div>
-            <div className="panel-body stack" style={{ gap: 8 }}>
-              <p className="small muted" style={{ margin: 0 }}>
-                Review every proposed change before deciding. Approving marks this request ready for development;
-                it does not write code or open a pull request.
-              </p>
-              <form action={decideProposal} className="stack" style={{ gap: 8 }}>
-                <input type="hidden" name="requestId" value={request.id} />
-                <textarea
-                  name="note"
-                  rows={2}
-                  placeholder="Optional sign-off note or reason for rejection"
-                  className="form-input"
-                  aria-label="Sign-off note"
-                />
-                <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-                  <button className="btn small" type="submit" name="decision" value="ACCEPTED">
-                    Approve — ready for dev
-                  </button>
-                  <button className="btn secondary small" type="submit" name="decision" value="REJECTED">
-                    Reject proposed changes
-                  </button>
-                </div>
-              </form>
-            </div>
-          </section>
-        )}
-
-        {!repoReady ? (
-          <div className="notice ws-chat-lock">
-            <strong>Connect GitHub and select a repository in the Workspace first.</strong>
-            <div style={{ marginTop: 12 }}>
-              <Link href="/dashboard" className="btn small">
-                Open Workspace
-              </Link>
-            </div>
-          </div>
-        ) : !syncReady ? (
-          <div className="notice ws-chat-lock">
-            <strong>Sync the workspace first.</strong>
-            <div style={{ marginTop: 12 }}>
-              <Link href="/dashboard" className="btn small">
-                Open Workspace
-              </Link>
-            </div>
-          </div>
-        ) : (
-        <>
-        {generating && (
-          <section className="panel ws-generating" aria-live="polite">
-            <div className="panel-body">
-              <div className="row" style={{ gap: 12, alignItems: "center" }}>
-                <span className="ws-spinner" aria-hidden />
-                <div style={{ minWidth: 0, flex: 1 }}>
-                  <strong style={{ fontWeight: 600 }}>Generating proposed changes…</strong>
-                  <p className="small muted" style={{ margin: "2px 0 0" }}>
-                    {stageCopy(request.status)}
-                    {latestEvent?.message ? ` · ${latestEvent.message}` : ""}
+          ) : failed && missing.length > 0 ? (
+            <section className="panel">
+              <div className="panel-body stack" style={{ gap: 10 }}>
+                <strong>Proposed changes could not be generated.</strong>
+                {errorEvent && (
+                  <p className="small error-text" style={{ margin: 0 }}>
+                    {errorEvent.message}
                   </p>
-                </div>
-                <span className="small muted">{progressPercent}%</span>
+                )}
+                {canRun && (
+                  <form action={retryProposal}>
+                    <input type="hidden" name="requestId" value={request.id} />
+                    <button className="btn small" type="submit">
+                      Retry generation
+                    </button>
+                  </form>
+                )}
               </div>
-              <div
-                role="progressbar"
-                aria-valuenow={progressPercent}
-                aria-valuemin={0}
-                aria-valuemax={100}
-                className="ws-progress-track"
-              >
-                <span style={{ width: `${progressPercent}%` }} />
-              </div>
-              <ol className="ws-stage-list">
-                {pipelineStages.map((stage) => (
-                  <li key={stage.key} className={`ws-stage-item ${stage.state}`}>
-                    <span className="ws-stage-dot" aria-hidden />
-                    <span className="ws-stage-copy">
-                      <strong>{stage.label}</strong>
-                      <small>{stage.detail}</small>
-                    </span>
-                    <span className="ws-stage-state">
-                      {stage.state === "done" ? "Done" : stage.state === "active" ? "In progress" : "Pending"}
-                    </span>
-                  </li>
-                ))}
-              </ol>
-            </div>
-          </section>
-        )}
-
-        {failed && missing.length > 0 && (
-          <section className="panel">
-            <div className="panel-body stack" style={{ gap: 10 }}>
-              <strong>Proposed changes could not be generated.</strong>
-              {errorEvent && (
-                <p className="small error-text" style={{ margin: 0 }}>
-                  {errorEvent.message}
-                </p>
-              )}
-              {canRun && (
-                <form action={retryProposal}>
-                  <input type="hidden" name="requestId" value={request.id} />
-                  <button className="btn small" type="submit">
-                    Retry generation
-                  </button>
-                </form>
-              )}
-            </div>
-          </section>
-        )}
-
-        <ul className="knowledge-list ws-change-list">
-          {displayKinds.map((kind) => {
-            const change = byKind.get(kind);
-            return (
-              <li key={kind}>
-                <div className="ws-change-row">
+            </section>
+          ) : inProgress ? (
+            <section className="panel ws-generating" aria-live="polite">
+              <div className="panel-body">
+                <div className="row" style={{ gap: 12, alignItems: "center" }}>
+                  <span className="ws-spinner" aria-hidden />
                   <div style={{ minWidth: 0, flex: 1 }}>
-                    <strong style={{ fontWeight: 550 }}>
-                      {featureChangeKindLabel(kind)}
-                    </strong>
+                    <strong style={{ fontWeight: 600 }}>Generating proposed changes…</strong>
                     <p className="small muted" style={{ margin: "2px 0 0" }}>
-                      {change?.summary || CHANGE_DESCRIPTIONS[kind]}
+                      {stageCopy(request.status)}
+                      {latestEvent?.message ? ` · ${latestEvent.message}` : ""}
                     </p>
                   </div>
-                  <div className="ws-change-actions">
-                    {change ? (
-                      <>
-                        <span className="small muted">v{change.version}</span>
-                        <Link
-                          href={`/requests/${request.id}/changes/${kind}`}
-                          className="btn small"
-                        >
-                          View change
-                        </Link>
-                      </>
-                    ) : failed || awaitingBrdApproval ? (
-                      <span className="small muted">Not generated</span>
-                    ) : generating ? (
-                      <span className="small muted">Generating…</span>
-                    ) : (
-                      <span className="small muted">Not generated</span>
-                    )}
-                  </div>
+                  <span className="small muted">{progressPercent}%</span>
                 </div>
-              </li>
-            );
-          })}
-        </ul>
-        </>
-        )}
-
-        <div style={{ marginTop: 16 }}>
-          <NewRequestChat
-            compact
-            defaultRepo={company?.githubDefaultRepo ?? null}
-            deepgramEnabled={features.deepgram}
-          />
-        </div>
-      </main>
+                <div
+                  role="progressbar"
+                  aria-valuenow={progressPercent}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  className="ws-progress-track"
+                >
+                  <span style={{ width: `${progressPercent}%` }} />
+                </div>
+                <ol className="ws-stage-list">
+                  {pipelineStages.map((stage) => (
+                    <li key={stage.key} className={`ws-stage-item ${stage.state}`}>
+                      <span className="ws-stage-dot" aria-hidden />
+                      <span className="ws-stage-copy">
+                        <strong>{stage.label}</strong>
+                        <small>{stage.detail}</small>
+                      </span>
+                      <span className="ws-stage-state">
+                        {stage.state === "done" ? "Done" : stage.state === "active" ? "In progress" : "Pending"}
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            </section>
+          ) : awaitingBrdApproval && request.brd ? (
+            <section className="panel" style={{ marginBottom: 14 }}>
+              <div className="panel-head">
+                <h2>Brief awaiting approval</h2>
+              </div>
+              <div className="panel-body stack" style={{ gap: 10 }}>
+                <p className="small" style={{ margin: 0, whiteSpace: "pre-wrap" }}>
+                  {request.brd.narrative}
+                </p>
+                {briefCriteria.length > 0 && (
+                  <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>
+                    {briefCriteria.map((criterion, index) => (
+                      <li key={index}>{criterion}</li>
+                    ))}
+                  </ul>
+                )}
+                {canRun && (
+                  <form action={decideBrd} className="stack" style={{ gap: 8 }}>
+                    <input type="hidden" name="requestId" value={request.id} />
+                    <textarea
+                      name="note"
+                      rows={2}
+                      placeholder="Optional note for the approval record"
+                      className="form-input"
+                      aria-label="Approval note"
+                    />
+                    <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                      <button className="btn small" type="submit" name="decision" value="ACCEPTED">
+                        Approve brief
+                      </button>
+                      <button className="btn secondary small" type="submit" name="decision" value="REJECTED">
+                        Reject brief
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
+            </section>
+          ) : missing.length === 0 ? (
+            <>
+              {fallbackMode && (
+                <div className="notice" role="status" style={{ marginBottom: 14 }}>
+                  <strong>Draft — deterministic fallback.</strong> No AI provider is configured (or the model failed), so
+                  these outputs are derived from the request text and baseline without model review. Treat them as a
+                  starting point and verify every statement before sharing or approving.
+                </div>
+              )}
+              {reviseError && (
+                <div className="notice" role="alert" style={{ marginBottom: 14 }}>
+                  {reviseError}
+                </div>
+              )}
+              <RequestOutputsDialog
+                requestId={request.id}
+                requestTitle={request.title}
+                outputs={displayKinds.map((kind) => {
+                  const change = byKind.get(kind);
+                  return {
+                    kind,
+                    label: featureChangeKindLabel(kind),
+                    summary: change?.summary || CHANGE_DESCRIPTIONS[kind] || "",
+                    version: change?.version ?? null,
+                    href: `/requests/${request.id}/changes/${kind}`,
+                  };
+                })}
+                featureUrl={featureEnvironment?.url ?? null}
+                featureStatus={latestFeatureEnvironment?.status ?? null}
+                canDecide={canDecideProposal}
+                canRevise={canRun}
+                initialError={reviseError}
+              />
+            </>
+          ) : null}
+        </main>
       </div>
     </div>
   );

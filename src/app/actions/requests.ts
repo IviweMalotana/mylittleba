@@ -139,6 +139,56 @@ export async function retryProposal(formData: FormData): Promise<void> {
   redirect(`/requests/${requestId}`);
 }
 
+/** Update the request with a follow-up change and regenerate every output. */
+export async function reviseRequestProposal(formData: FormData): Promise<void> {
+  const user = await requireUser();
+  if (!can.runPipeline(user.role)) redirect("/dashboard");
+  if (await deletionBlockMessage(user.companyId)) redirect("/settings");
+  const requestId = String(formData.get("requestId") ?? "");
+  const changeText = String(formData.get("change") ?? "").replace(/\s+/g, " ").trim();
+  const request = await db.request.findFirst({
+    where: { id: requestId, companyId: user.companyId },
+    select: { id: true, description: true },
+  });
+  if (!request) redirect("/dashboard");
+  const intake = classifyIntake(changeText);
+  if (intake.kind !== "change") {
+    redirect(`/requests/${requestId}?reviseError=${encodeURIComponent(intake.message)}`);
+  }
+  await db.request.update({
+    where: { id: requestId },
+    data: {
+      description: `${request.description.trim()}\n\nFollow-up change: ${changeText}`.slice(0, 16000),
+      status: "DISCOVERY",
+      discoveryState: "confirmed",
+      teamValidatedAt: null,
+    },
+  });
+  try {
+    const { cleanupRequestPreviewEnvironments } = await import("@/lib/preview-environments");
+    await cleanupRequestPreviewEnvironments(user.companyId, requestId);
+  } catch {
+    /* preview cleanup is best effort */
+  }
+  await db.$transaction([
+    db.plan.deleteMany({ where: { requestId } }),
+    db.story.deleteMany({ where: { requestId } }),
+    db.diagram.deleteMany({ where: { requestId } }),
+    db.featureChange.deleteMany({ where: { requestId } }),
+    db.featureDemo.deleteMany({ where: { requestId } }),
+    db.featureQaRun.deleteMany({ where: { requestId } }),
+    db.demoBuild.deleteMany({ where: { requestId } }),
+    db.deliveryTask.deleteMany({ where: { requestId } }),
+    db.productDecision.deleteMany({ where: { requestId } }),
+    db.approval.deleteMany({ where: { requestId } }),
+  ]);
+  await logEvent(requestId, "changes", `Follow-up change added: ${changeText}`);
+  await startProposal(requestId, { force: true });
+  revalidatePath(`/requests/${requestId}`);
+  revalidatePath("/dashboard");
+  redirect(`/requests/${requestId}`);
+}
+
 /** Human decision on the drafted BRD. */
 export async function decideBrd(formData: FormData): Promise<void> {
   const user = await requireUser();
