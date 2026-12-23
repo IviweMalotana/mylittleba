@@ -9,7 +9,15 @@ export interface UmlDiagramView {
   notes: string;
 }
 
-function MermaidDiagram({ source, label }: { source: string; label: string }) {
+function MermaidDiagram({
+  source,
+  label,
+  onRendered,
+}: {
+  source: string;
+  label: string;
+  onRendered?: () => void;
+}) {
   const uid = useId().replace(/[^A-Za-z0-9]/g, "");
   const [svg, setSvg] = useState<string>("");
   const [failed, setFailed] = useState(false);
@@ -28,7 +36,10 @@ function MermaidDiagram({ source, label }: { source: string; label: string }) {
           fontFamily: "ui-sans-serif, system-ui, sans-serif",
         });
         const result = await mermaid.render(`mermaid-${uid}-${Date.now()}`, source);
-        if (!cancelled) setSvg(result.svg);
+        if (!cancelled) {
+          setSvg(result.svg);
+          onRendered?.();
+        }
       } catch {
         if (!cancelled) setFailed(true);
       }
@@ -87,18 +98,65 @@ export function UmlViewer({ diagrams }: { diagrams: UmlDiagramView[] }) {
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [dragging, setDragging] = useState(false);
+  const [svgReady, setSvgReady] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const dragRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
+  const movedRef = useRef(false);
+  const rootRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setZoom(1);
     setPan({ x: 0, y: 0 });
-  }, [active, expanded]);
+    setSvgReady(false);
+  }, [active, expanded, isFullscreen]);
+
+  useEffect(() => {
+    const onChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener("fullscreenchange", onChange);
+    return () => document.removeEventListener("fullscreenchange", onChange);
+  }, []);
 
   useEffect(() => {
     return () => {
       dragRef.current = null;
     };
   }, []);
+
+  async function toggleFullscreen() {
+    const node = rootRef.current;
+    if (!node) return;
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else {
+        await node.requestFullscreen();
+      }
+    } catch {
+      /* fall back to the expanded panel when fullscreen is unavailable */
+    }
+  }
+
+  function downloadSvg() {
+    const svg = rootRef.current?.querySelector(".uml-svg svg") as SVGSVGElement | null;
+    if (!svg) return;
+    const clone = svg.cloneNode(true) as SVGSVGElement;
+    clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+    const raw = new XMLSerializer().serializeToString(clone);
+    const blob = new Blob([raw], { type: "image/svg+xml;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const name = `uml-${(diagrams[active]?.label ?? "diagram")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 70) || "diagram"}.svg`;
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = name;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
 
   function changeZoom(delta: number) {
     setZoom((value) => Math.min(3, Math.max(0.4, Math.round((value + delta) * 100) / 100)));
@@ -111,6 +169,7 @@ export function UmlViewer({ diagrams }: { diagrams: UmlDiagramView[] }) {
 
   function onPointerDown(event: React.PointerEvent<HTMLDivElement>) {
     if (event.button !== 0) return;
+    movedRef.current = false;
     dragRef.current = {
       x: event.clientX,
       y: event.clientY,
@@ -124,6 +183,12 @@ export function UmlViewer({ diagrams }: { diagrams: UmlDiagramView[] }) {
   function onPointerMove(event: React.PointerEvent<HTMLDivElement>) {
     const drag = dragRef.current;
     if (!drag) return;
+    if (
+      Math.abs(event.clientX - drag.x) > 4 ||
+      Math.abs(event.clientY - drag.y) > 4
+    ) {
+      movedRef.current = true;
+    }
     setPan({
       x: drag.panX + (event.clientX - drag.x),
       y: drag.panY + (event.clientY - drag.y),
@@ -153,6 +218,7 @@ export function UmlViewer({ diagrams }: { diagrams: UmlDiagramView[] }) {
   const help = KIND_HELP[current.kind] ?? current.notes;
   const content = (
     <div
+      ref={rootRef}
       className="panel"
       style={
         expanded
@@ -166,8 +232,9 @@ export function UmlViewer({ diagrams }: { diagrams: UmlDiagramView[] }) {
               display: "flex",
               flexDirection: "column",
               overflow: "hidden",
+              background: "#fff",
             }
-          : { margin: 0 }
+          : { margin: 0, background: "#fff" }
       }
     >
       <div className="panel-head">
@@ -177,13 +244,32 @@ export function UmlViewer({ diagrams }: { diagrams: UmlDiagramView[] }) {
             {help} {current.notes && current.notes !== help ? current.notes : ""}
           </p>
         </div>
-        <button
-          type="button"
-          className="btn secondary small"
-          onClick={() => setExpanded((value) => !value)}
-        >
-          {expanded ? "Minimise" : "Expand"}
-        </button>
+        <div className="design-preview-actions">
+          <button
+            type="button"
+            className="btn secondary small"
+            onClick={downloadSvg}
+            disabled={!svgReady}
+            data-tip="Download diagram as SVG"
+          >
+            Download SVG
+          </button>
+          <button
+            type="button"
+            className="btn secondary small"
+            onClick={() => void toggleFullscreen()}
+            data-tip={isFullscreen ? "Exit full screen" : "Go full screen"}
+          >
+            {isFullscreen ? "Exit full screen" : "Full screen"}
+          </button>
+          <button
+            type="button"
+            className="btn secondary small"
+            onClick={() => setExpanded((value) => !value)}
+          >
+            {expanded ? "Minimise" : "Expand"}
+          </button>
+        </div>
       </div>
       <div
         className="panel-body"
@@ -204,15 +290,19 @@ export function UmlViewer({ diagrams }: { diagrams: UmlDiagramView[] }) {
           <button type="button" className="btn secondary small" onClick={resetView}>
             Reset
           </button>
-          <span className="small muted uml-zoom-hint">Drag to pan · Ctrl + wheel to zoom</span>
+          <span className="small muted uml-zoom-hint">Click to full screen · Drag to pan · Ctrl + wheel to zoom</span>
         </div>
         <div
           className={`uml-zoom-viewport${expanded ? " expanded" : ""}${dragging ? " dragging" : ""}`}
+          title="Click to go full screen"
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={endDrag}
           onPointerCancel={endDrag}
           onPointerLeave={endDrag}
+          onClick={() => {
+            if (!movedRef.current) void toggleFullscreen();
+          }}
           onWheel={(event) => {
             if (event.ctrlKey || event.metaKey) {
               event.preventDefault();
@@ -228,7 +318,12 @@ export function UmlViewer({ diagrams }: { diagrams: UmlDiagramView[] }) {
               width: expanded ? 900 : "100%",
             }}
           >
-            <MermaidDiagram key={`${current.kind}-${expanded ? "full" : "inline"}`} source={current.source} label={current.label} />
+            <MermaidDiagram
+              key={`${current.kind}-${expanded ? "full" : "inline"}-${isFullscreen ? "fs" : "normal"}`}
+              source={current.source}
+              label={current.label}
+              onRendered={() => setSvgReady(true)}
+            />
           </div>
         </div>
         <details style={{ marginTop: 16 }}>
@@ -253,7 +348,7 @@ export function UmlViewer({ diagrams }: { diagrams: UmlDiagramView[] }) {
         >
           {diagrams.map((diagram, index) => (
             <button
-              key={diagram.kind}
+              key={`${diagram.kind}-${index}`}
               type="button"
               role="tab"
               aria-selected={index === active}

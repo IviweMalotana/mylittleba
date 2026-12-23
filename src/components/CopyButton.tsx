@@ -35,7 +35,15 @@ export function CopyButton({
   }
 
   return (
-    <button type="button" className={className} onClick={() => void copy()}>
+    <button
+      type="button"
+      className={className}
+      onClick={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        void copy();
+      }}
+    >
       {copied ? "Copied" : label}
     </button>
   );

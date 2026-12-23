@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 export interface DesignStateView {
   id: string;
@@ -24,9 +24,46 @@ const KIND_LABEL: Record<string, string> = {
   scroll: "Scroll",
 };
 
+function downloadName(state: DesignStateView): string {
+  const base = `${state.name}-${state.state}-${state.route}`
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 80);
+  return `${base || "screenshot"}.jpg`;
+}
+
 export function DesignOutput({ states }: { states: DesignStateView[] }) {
   const [zoomed, setZoomed] = useState<number | null>(null);
   const [filter, setFilter] = useState<string>("all");
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const onChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener("fullscreenchange", onChange);
+    return () => document.removeEventListener("fullscreenchange", onChange);
+  }, []);
+
+  useEffect(() => {
+    if (zoomed === null && document.fullscreenElement) {
+      void document.exitFullscreen().catch(() => null);
+    }
+  }, [zoomed]);
+
+  async function toggleFullscreen() {
+    const node = dialogRef.current;
+    if (!node) return;
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else {
+        await node.requestFullscreen();
+      }
+    } catch {
+      /* fall back to the large modal when fullscreen is unavailable */
+    }
+  }
 
   const filters = useMemo(() => {
     const counts = new Map<string, number>();
@@ -47,8 +84,8 @@ export function DesignOutput({ states }: { states: DesignStateView[] }) {
             <h2 style={{ margin: 0, fontSize: 16 }}>Screens &amp; states</h2>
             <p className="muted small" style={{ margin: "4px 0 0" }}>
               Real captured states of the running app — pages, auth screens,
-              dialogs, menus, hover popovers and role landings. Click one to view
-              it larger.
+              dialogs, menus, hover popovers and role landings. Click a screenshot
+              to open it full screen or download it.
             </p>
           </div>
           <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
@@ -80,51 +117,39 @@ export function DesignOutput({ states }: { states: DesignStateView[] }) {
               {visible.map((state) => {
                 const index = states.indexOf(state);
                 return (
-                  <button
-                    key={state.id}
-                    type="button"
-                    onClick={() => setZoomed(index)}
-                    aria-label={`Preview ${state.name}`}
-                    style={{
-                      background: "none",
-                      border: 0,
-                      padding: 0,
-                      textAlign: "left",
-                      cursor: "pointer",
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: 6,
-                    }}
-                  >
-                    <div
-                      style={{
-                        borderRadius: 7,
-                        border: "1px solid #dfdcd3",
-                        background: "#fff",
-                        overflow: "hidden",
-                        width: "100%",
-                        boxShadow: "0 1px 2px rgba(0,0,0,.04)",
-                      }}
+                  <div key={state.id} style={{ position: "relative", minWidth: 0 }}>
+                    <button
+                      type="button"
+                      className="design-state-open"
+                      onClick={() => setZoomed(index)}
+                      aria-label={`Open ${state.name} full screen`}
+                      data-tip="Open full screen"
                     >
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={state.screenshot}
-                        alt={`${state.name} — ${state.state}`}
-                        style={{
-                          width: "100%",
-                          height: "auto",
-                          display: "block",
-                        }}
-                      />
-                    </div>
-                    <span style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "baseline" }}>
-                      <strong style={{ fontWeight: 500, fontSize: 13 }}>{state.name}</strong>
-                      <span className="badge">{KIND_LABEL[state.kind] ?? state.kind}</span>
-                    </span>
-                    <span className="small muted">
-                      {state.state} · <span className="mono">{state.route}</span>
-                    </span>
-                  </button>
+                      <div className="design-state-thumb">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={state.screenshot}
+                          alt={`${state.name} — ${state.state}`}
+                        />
+                      </div>
+                      <span className="design-state-title-row">
+                        <strong>{state.name}</strong>
+                        <span className="badge">{KIND_LABEL[state.kind] ?? state.kind}</span>
+                      </span>
+                      <span className="small muted design-state-meta">
+                        {state.state} · <span className="mono">{state.route}</span>
+                      </span>
+                    </button>
+                    <a
+                      className="design-state-download"
+                      href={state.screenshot}
+                      download={downloadName(state)}
+                      aria-label={`Download ${state.name} screenshot`}
+                      data-tip="Download screenshot"
+                    >
+                      ↓
+                    </a>
+                  </div>
                 );
               })}
             </div>
@@ -142,49 +167,79 @@ export function DesignOutput({ states }: { states: DesignStateView[] }) {
             position: "fixed",
             inset: 0,
             zIndex: 100,
-            background: "rgba(15,15,14,.55)",
+            background: "rgba(15,15,14,.62)",
             display: "grid",
             placeItems: "center",
-            padding: 20,
+            padding: isFullscreen ? 0 : 20,
           }}
         >
           <div
+            ref={dialogRef}
             onClick={(event) => event.stopPropagation()}
             style={{
-              width: "min(1120px, 100%)",
-              maxHeight: "calc(100vh - 40px)",
-              overflowY: "auto",
+              width: isFullscreen ? "100%" : "min(1180px, 100%)",
+              height: isFullscreen ? "100vh" : undefined,
+              maxHeight: isFullscreen ? "none" : "calc(100vh - 40px)",
+              overflowY: isFullscreen ? "hidden" : "auto",
               background: "#fff",
-              borderRadius: 12,
+              borderRadius: isFullscreen ? 0 : 12,
               padding: 18,
               display: "flex",
               flexDirection: "column",
               gap: 12,
-              boxShadow: "0 24px 60px rgba(0,0,0,.25)",
+              boxShadow: isFullscreen ? "none" : "0 24px 60px rgba(0,0,0,.25)",
             }}
           >
-            <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 12 }}>
-              <div>
+            <div className="design-preview-head">
+              <div style={{ minWidth: 0 }}>
                 <h2 style={{ margin: 0, fontSize: 18, fontWeight: 550 }}>{states[zoomed].name}</h2>
                 <p className="small muted" style={{ margin: "3px 0 0" }}>
                   {states[zoomed].state} · <span className="mono">{states[zoomed].route}</span>
                   {states[zoomed].role ? ` · ${states[zoomed].role}` : ""}
                 </p>
               </div>
-              <button className="btn secondary small" type="button" onClick={() => setZoomed(null)}>
-                Close
-              </button>
+              <div className="design-preview-actions">
+                <a
+                  className="btn secondary small"
+                  href={states[zoomed].screenshot}
+                  download={downloadName(states[zoomed])}
+                  data-tip="Download screenshot"
+                >
+                  Download
+                </a>
+                <button
+                  className="btn secondary small"
+                  type="button"
+                  onClick={() => void toggleFullscreen()}
+                  data-tip={isFullscreen ? "Exit full screen" : "Go full screen"}
+                >
+                  {isFullscreen ? "Exit full screen" : "Full screen"}
+                </button>
+                <button
+                  className="btn secondary small"
+                  type="button"
+                  onClick={() => setZoomed(null)}
+                >
+                  Close
+                </button>
+              </div>
             </div>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={states[zoomed].screenshot}
               alt={`${states[zoomed].name} full screenshot`}
+              onClick={() => void toggleFullscreen()}
+              title={isFullscreen ? "Click to exit full screen" : "Click to go full screen"}
               style={{
                 width: "100%",
-                height: "auto",
+                height: isFullscreen ? "auto" : "auto",
+                maxHeight: isFullscreen ? "calc(100vh - 92px)" : undefined,
+                objectFit: isFullscreen ? "contain" : undefined,
                 border: "1px solid #e3e1da",
-                borderRadius: 8,
+                borderRadius: isFullscreen ? 0 : 8,
                 display: "block",
+                cursor: "zoom-in",
+                background: "#fff",
               }}
             />
           </div>

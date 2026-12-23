@@ -219,6 +219,7 @@ export default async function RequestChangePage(props: {
         path?: string;
         action?: string;
         change?: string;
+        fullContents?: string;
         hunks?: Array<{
           start?: number;
           blockRemoved?: boolean;
@@ -227,6 +228,21 @@ export default async function RequestChangePage(props: {
         }>;
       }>)
     : [];
+  const proposedFileText = (file: (typeof codeFiles)[number]) => {
+    if (typeof file.fullContents === "string" && file.fullContents.trim()) {
+      return file.fullContents;
+    }
+    const hunks = Array.isArray(file.hunks) ? file.hunks : [];
+    if (hunks.length > 0) {
+      return hunks
+        .flatMap((hunk) => (hunk.after ?? []).map((line) => line.text ?? ""))
+        .join("\n");
+    }
+    return file.change || "";
+  };
+  const allProposedCode = codeFiles
+    .map((file) => `// ${file.path ?? "(unknown)"}\n${proposedFileText(file)}`)
+    .join("\n\n");
   const codeSteps = Array.isArray(data.steps) ? (data.steps as unknown[]).map(String) : [];
   const acceptanceCriteria = parseJson<string[]>(request.brd?.acceptanceCriteria, []);
   const company = await db.company.findUnique({
@@ -672,6 +688,13 @@ export default async function RequestChangePage(props: {
             <section className="panel">
               <div className="panel-head">
                 <h2>Before vs proposed</h2>
+                {allProposedCode.trim() && (
+                  <CopyButton
+                    text={allProposedCode}
+                    label="Copy all code"
+                    className="btn secondary small"
+                  />
+                )}
               </div>
               <div className="panel-body stack">
                 {codeFiles.length === 0 ? (
@@ -683,80 +706,111 @@ export default async function RequestChangePage(props: {
                     {codeFiles.map((file, index) => {
                       const isNew = file.action === "new";
                       const hunks = Array.isArray(file.hunks) ? file.hunks : [];
+                      const proposedCode = proposedFileText(file);
+                      const changedLines = hunks.reduce(
+                        (total, hunk) =>
+                          total +
+                          (hunk.after ?? []).filter((line) => line.added).length +
+                          (hunk.before ?? []).filter((line) => line.removed).length,
+                        0
+                      );
                       return (
-                        <div key={`${file.path ?? index}`} className="ws-code-file">
-                          <div className="row" style={{ gap: 10, alignItems: "baseline", flexWrap: "wrap" }}>
-                            <span className="mono small" style={{ fontWeight: 600, overflowWrap: "anywhere" }}>
-                              {file.path}
+                        <details
+                          key={`${file.path ?? index}`}
+                          className="ws-code-file ws-code-file-collapsible"
+                        >
+                          <summary className="ws-code-summary">
+                            <span className="ws-code-chevron" aria-hidden>▸</span>
+                            <span className="ws-code-summary-main">
+                              <span className="ws-code-summary-row">
+                                <span className="mono small ws-code-summary-path">
+                                  {file.path}
+                                </span>
+                                <span className={`badge${isNew ? " ok" : ""}`}>
+                                  {isNew ? "new file" : "update"}
+                                </span>
+                                {changedLines > 0 && (
+                                  <span className="small muted">
+                                    {changedLines} line{changedLines === 1 ? "" : "s"} changed
+                                  </span>
+                                )}
+                              </span>
+                              <span className="ws-code-summary-note">
+                                {file.change || "Update this file for the requested change."}
+                              </span>
                             </span>
-                            <span className="small muted">
-                              {isNew ? "new file" : "update"}
-                            </span>
-                          </div>
-                          <p className="small muted" style={{ margin: "4px 0 10px" }}>
-                            {file.change || "Update this file for the requested change."}
-                          </p>
-                          {hunks.length > 0 ? (
-                            hunks.map((hunk, hunkIndex) => (
-                              <div key={hunkIndex} className="ws-code-hunk">
-                                <div className="ws-code-pane">
-                                  <span className="ws-ba-label">Before · existing baseline code</span>
-                                  <pre className="ws-code-block">
-                                    {(hunk.before ?? []).map((line, i) => (
-                                      <span
-                                        key={i}
-                                        className={line.removed ? "ws-code-line removed" : "ws-code-line"}
-                                      >
-                                        <span className="ws-code-num">{line.line ?? i + 1}</span>
-                                        <span className="ws-code-text">{line.text}</span>
-                                      </span>
-                                    ))}
-                                  </pre>
-                                </div>
-                                <div className="ws-code-pane">
-                                  <span className="ws-ba-label">After · proposed code</span>
-                                  <pre className="ws-code-block ws-code-after">
-                                    {(hunk.after ?? []).length > 0 ? (
-                                      (hunk.after ?? []).map((line, i) => (
+                            <CopyButton
+                              text={proposedCode}
+                              label="Copy code"
+                              className="btn secondary small ws-code-copy"
+                            />
+                          </summary>
+                          <div className="ws-code-body">
+                            <p className="small muted" style={{ margin: "10px 0" }}>
+                              {file.change || "Update this file for the requested change."}
+                            </p>
+                            {hunks.length > 0 ? (
+                              hunks.map((hunk, hunkIndex) => (
+                                <div key={hunkIndex} className="ws-code-hunk">
+                                  <div className="ws-code-pane">
+                                    <span className="ws-ba-label">Before · existing baseline code</span>
+                                    <pre className="ws-code-block">
+                                      {(hunk.before ?? []).map((line, i) => (
                                         <span
                                           key={i}
-                                          className={line.added ? "ws-code-line added" : "ws-code-line"}
+                                          className={line.removed ? "ws-code-line removed" : "ws-code-line"}
                                         >
                                           <span className="ws-code-num">{line.line ?? i + 1}</span>
                                           <span className="ws-code-text">{line.text}</span>
                                         </span>
-                                      ))
-                                    ) : (
-                                      <span className="ws-code-line">
-                                        <span className="ws-code-text muted">
-                                          (block removed)
+                                      ))}
+                                    </pre>
+                                  </div>
+                                  <div className="ws-code-pane">
+                                    <span className="ws-ba-label">After · proposed code</span>
+                                    <pre className="ws-code-block ws-code-after">
+                                      {(hunk.after ?? []).length > 0 ? (
+                                        (hunk.after ?? []).map((line, i) => (
+                                          <span
+                                            key={i}
+                                            className={line.added ? "ws-code-line added" : "ws-code-line"}
+                                          >
+                                            <span className="ws-code-num">{line.line ?? i + 1}</span>
+                                            <span className="ws-code-text">{line.text}</span>
+                                          </span>
+                                        ))
+                                      ) : (
+                                        <span className="ws-code-line">
+                                          <span className="ws-code-text muted">
+                                            (block removed)
+                                          </span>
                                         </span>
-                                      </span>
-                                    )}
-                                  </pre>
+                                      )}
+                                    </pre>
+                                  </div>
+                                </div>
+                              ))
+                            ) : (
+                              <div className="ws-beforeafter-row">
+                                <div className="ws-ba-side">
+                                  <span className="ws-ba-label">Before</span>
+                                  <p className="small muted" style={{ margin: 0 }}>
+                                    {isNew
+                                      ? "File does not exist in the baseline snapshot."
+                                      : `Existing file in the baseline snapshot${sourceSha ? ` (${sourceSha.slice(0, 7)})` : ""}.`}
+                                  </p>
+                                </div>
+                                <div className="ws-ba-arrow" aria-hidden>→</div>
+                                <div className="ws-ba-side ws-ba-after">
+                                  <span className="ws-ba-label">After · {isNew ? "new file" : "update"}</span>
+                                  <p className="small" style={{ margin: 0 }}>
+                                    {file.change || "Update this file for the requested change."}
+                                  </p>
                                 </div>
                               </div>
-                            ))
-                          ) : (
-                            <div className="ws-beforeafter-row">
-                              <div className="ws-ba-side">
-                                <span className="ws-ba-label">Before</span>
-                                <p className="small muted" style={{ margin: 0 }}>
-                                  {isNew
-                                    ? "File does not exist in the baseline snapshot."
-                                    : `Existing file in the baseline snapshot${sourceSha ? ` (${sourceSha.slice(0, 7)})` : ""}.`}
-                                </p>
-                              </div>
-                              <div className="ws-ba-arrow" aria-hidden>→</div>
-                              <div className="ws-ba-side ws-ba-after">
-                                <span className="ws-ba-label">After · {isNew ? "new file" : "update"}</span>
-                                <p className="small" style={{ margin: 0 }}>
-                                  {file.change || "Update this file for the requested change."}
-                                </p>
-                              </div>
-                            </div>
-                          )}
-                        </div>
+                            )}
+                          </div>
+                        </details>
                       );
                     })}
                   </div>
