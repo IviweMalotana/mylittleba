@@ -68,7 +68,10 @@ export async function WorkspaceSidebar({ activeId }: { activeId?: string }) {
       </div>
 
       <div className="ws-side-scroll">
-        <p className="ws-side-label">Features</p>
+        <p className="ws-side-label ws-side-label-split">
+          <span>Features</span>
+          {!synced && <span className="ws-side-label-note">Last Repo Synced</span>}
+        </p>
         {requests.length === 0 ? (
           <p className="small muted ws-side-empty">No features yet.</p>
         ) : (

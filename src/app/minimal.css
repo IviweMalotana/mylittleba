@@ -1146,6 +1146,20 @@ pre {
   letter-spacing: 0.16em;
   text-transform: uppercase;
 }
+.ws-side-label-split {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 8px;
+}
+.ws-side-label-note {
+  color: #888888;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
 .ws-side-empty { margin: 0; }
 .ws-side-list { display: flex; flex-direction: column; gap: 2px; }
 .ws-side-item {
