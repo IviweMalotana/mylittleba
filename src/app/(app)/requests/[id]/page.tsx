@@ -76,6 +76,7 @@ export default async function RequestDetail(
     select: {
       id: true,
       title: true,
+      description: true,
       status: true,
       brd: {
         select: {
@@ -264,6 +265,8 @@ export default async function RequestDetail(
   );
 
   const reviseError = searchParams?.reviseError ?? null;
+  const requestQuery =
+    request.description.replace(/\s+/g, " ").trim() || request.title;
   const inProgress =
     generating ||
     activeKinds.size > 0 ||
@@ -280,7 +283,7 @@ export default async function RequestDetail(
         <main className="ws-chat-main">
           <div className="ws-chat-head">
             <p className="eyebrow" style={{ margin: 0 }}>Feature</p>
-            <h1 className="ws-chat-title">{request.title}</h1>
+            <h1 className="ws-chat-title">{requestQuery}</h1>
           </div>
 
           {(request.status === "READY_FOR_DEV" || request.status === "REJECTED") && (
@@ -421,7 +424,7 @@ export default async function RequestDetail(
               )}
               <RequestOutputsDialog
                 requestId={request.id}
-                requestTitle={request.title}
+                requestTitle={requestQuery}
                 outputs={displayKinds.map((kind) => {
                   const change = byKind.get(kind);
                   return {

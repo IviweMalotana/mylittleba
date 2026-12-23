@@ -212,7 +212,7 @@ export function NewRequestChat({
         if (next) return `Copy update: ${next.slice(0, 70)}`;
       }
     }
-    return clean.split("\n")[0].slice(0, 80) || "New feature request";
+    return clean.slice(0, 500) || "New feature request";
   };
   const title = deriveTitle(trimmed);
 

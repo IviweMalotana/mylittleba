@@ -67,7 +67,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
   const request = await db.request.create({
     data: {
-      title: title.slice(0, 140),
+      title: title.slice(0, 500),
       description: description.slice(0, 8000),
       priority: "normal",
       repoFullName,

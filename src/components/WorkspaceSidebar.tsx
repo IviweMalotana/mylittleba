@@ -29,7 +29,7 @@ export async function WorkspaceSidebar({ activeId }: { activeId?: string }) {
     db.request.findMany({
       where: { companyId: user.companyId },
       orderBy: { updatedAt: "desc" },
-      select: { id: true, title: true, status: true },
+      select: { id: true, title: true, description: true, status: true },
     }),
     listWorkspaceOutputs(user.companyId).catch(() => []),
   ]);
@@ -60,16 +60,19 @@ export async function WorkspaceSidebar({ activeId }: { activeId?: string }) {
           <nav className="ws-side-list">
             {requests.map((request) => {
               const active = request.id === activeId;
+              const displayText =
+                (request.description || request.title).replace(/\s+/g, " ").trim() ||
+                request.title;
               return (
                 <div key={request.id} className={`ws-side-row${active ? " active" : ""}`}>
                   <Link
                     href={`/requests/${request.id}`}
                     className={`ws-side-item${active ? " active" : ""}`}
                     aria-current={active ? "page" : undefined}
-                    title={request.title}
+                    title={displayText}
                   >
                     <span className={`ws-side-dot ${statusDot(request.status)}`} aria-hidden />
-                    <span className="ws-side-title">{request.title}</span>
+                    <span className="ws-side-title">{displayText}</span>
                   </Link>
                   {canDelete && (
                     <DeleteRequestButton
