@@ -1390,20 +1390,21 @@ pre {
 .ws-side-list { display: flex; flex-direction: column; gap: 2px; }
 .ws-side-item {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 6px;
   padding: 6px 8px;
-  color: #3f3d38;
+  color: #77736a;
   text-decoration: none;
-  font-size: 10px;
-  line-height: 1.25;
+  font-size: 9.5px;
+  font-weight: 400;
+  line-height: 1.35;
   border-radius: 7px;
   min-width: 0;
 }
 .ws-side-item:hover { background: #f5f4f0; color: #0a0a0a; text-decoration: none; }
-.ws-side-item.active { background: #f0efeb; color: #0a0a0a; font-weight: 550; }
+.ws-side-item.active { background: #f0efeb; color: #0a0a0a; font-weight: 400; }
 .ws-side-dot {
-  width: 6px; height: 6px; border-radius: 50%; flex: 0 0 auto; background: #b9b5aa;
+  width: 5px; height: 5px; margin-top: 4px; border-radius: 50%; flex: 0 0 auto; background: #b9b5aa;
 }
 .ws-side-dot.done { background: #2f6b4f; }
 .ws-side-dot.error { background: #a33a2f; }
@@ -1411,9 +1412,11 @@ pre {
 .ws-side-dot.running { background: #6f6b62; }
 .ws-side-title {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-weight: 400;
 }
 .ws-side-foot {
   display: flex;
@@ -1444,11 +1447,14 @@ pre {
 .ws-chat-main .ws-chat-title {
   margin: 0;
   min-width: 0;
+  max-width: 760px;
   overflow-wrap: anywhere;
-  font-size: 14px;
-  font-weight: 550;
-  letter-spacing: -0.01em;
-  line-height: 1.4;
+  white-space: normal;
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: 1.45;
+  color: #77736a;
 }
 .ws-chat-main .card { padding: 24px 0; }
 .ws-chat-main .page-head { margin-bottom: 24px; }
@@ -1519,7 +1525,7 @@ pre {
 }
 
 /* Delete request controls in the feature sidebar */
-.ws-side-row { display: flex; align-items: center; gap: 2px; border-radius: 7px; }
+.ws-side-row { display: flex; align-items: flex-start; gap: 2px; border-radius: 7px; }
 .ws-side-row:hover { background: #f5f4f0; }
 .ws-side-row.active { background: #f0efeb; }
 .ws-side-row .ws-side-item { flex: 1; min-width: 0; background: transparent !important; }
@@ -1884,7 +1890,7 @@ pre {
   box-shadow: 0 26px 70px rgba(0, 0, 0, .24);
 }
 .ws-outputs-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
-.ws-outputs-head h2 { margin: 3px 0 0; font-size: 14px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.35; }
+.ws-outputs-head h2 { margin: 3px 0 0; max-width: 660px; font-size: 12px; font-weight: 400; letter-spacing: 0; line-height: 1.45; color: #6f6b62; overflow-wrap: anywhere; white-space: normal; }
 .ws-outputs-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .ws-outputs-change-form {
   display: flex;
