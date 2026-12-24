@@ -89,7 +89,10 @@ async function main() {
     const page = await context.newPage();
     page.on("pageerror", (err) => pageErrors.push(err.message));
     page.on("console", (msg) => {
-      if (msg.type() === "error") consoleErrors.push(msg.text());
+      if (msg.type() === "error") {
+        const where = msg.location();
+        consoleErrors.push(`${msg.text()}${where.url ? ` @ ${where.url}` : ""}`);
+      }
     });
 
     await page.goto(`${BASE}/login`, { waitUntil: "domcontentloaded" });
