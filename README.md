@@ -68,8 +68,12 @@ defaults with project overrides — and refreshed when the code changes.
 
 ## What it deliberately does not do
 
-MyLittleBA is preparation-only. It does **not** write code, push branches or
-open pull requests. Jira stays the source of truth for delivery, GitHub stays the
+MyLittleBA keeps preparation and implementation explicit. The Code proposal
+has an **Implement** button that pushes its complete proposed files to a new
+branch and opens a PR for review — it never pushes to the default branch and
+never merges. The Testing page stays locked until that Implement step has
+pushed the current proposal version, then runs Playwright UX checks against the
+feature preview with pass/fail results. Jira stays the source of truth for delivery, GitHub stays the
 source of code, and Playwright stays the test runner. The output is a
 development-ready specification and handover pack.
 

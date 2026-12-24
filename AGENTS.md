@@ -42,8 +42,12 @@ runs the agent pipeline.
 - Pipeline: `src/lib/agents/orchestrator.ts`. `runToApproval` does UX check ->
   BRD -> impact -> `AWAITING_APPROVAL`. `runAfterApproval` does plan -> Jira
   tickets -> team sprint -> `AWAITING_TEAM_VALIDATION` -> `READY_FOR_DEV`.
-  MyLittleBA is preparation-only: it does not write code, push branches or open pull
-  requests. The legacy builder/CI/PR block below that return is unreachable.
+  Implementation is a separate explicit step: the Code proposal page has an
+  **Implement** button (`startDemoBuild` -> `runDemoBuild`) that pushes the
+  proposal's complete files to a new branch and opens a PR (never default branch,
+  never merge). The Testing page's UX tests stay locked until the current code
+  proposal version is pushed; implementation QA (`src/lib/implementation-qa.ts`)
+  runs Playwright against the feature preview and records passes/fails.
   Stages persist artifacts + `PipelineEvent`; they catch errors and set
   `FAILED` rather than throwing.
 - New requests start in `DISCOVERY`; discovery must be confirmed
@@ -60,11 +64,11 @@ runs the agent pipeline.
 - `src/instrumentation.ts` starts the in-process worker on boot unless
   `EXTERNAL_WORKER=true`; `scripts/worker.ts` is the long-lived external worker.
   Prefer one worker mode per deployment; leases make an accidental overlap safe.
-- Legacy (disabled): code writing went through the GitHub REST API
-  (`src/lib/github.ts` + `src/lib/agents/builder.ts`) on `mylittleba/<id>` branches.
-  The builder, CI wait, browser verification and PR stages are no longer
-  reachable; GitHub is read-only for codebase indexing. Do not re-enable them
-  without an explicit product decision.
+- Code implementation uses the GitHub REST API through `src/lib/github.ts`
+  (`commitFiles` + `createPr`) from `runDemoBuild`. Only complete proposed files
+  are pushed, on `mylittleba/implement-<id>` branches; MyLittleBA never merges.
+  The legacy AI builder/CI-wait/browser-verification pipeline stages remain
+  unreachable; do not re-enable them without an explicit product decision.
 - Methodology selection lives in `Company.methodologyConfig` and resolves through
   `src/lib/methodology/catalog.ts` into artefacts, gates, stage notes and a
   prompt block. It is injected into discovery, BRD and planner prompts; settings
@@ -131,9 +135,10 @@ runs the agent pipeline.
 - Missing integrations have deterministic fallbacks for most stages. With no AI
   provider, stories/diagrams/prototypes are deterministic fallbacks and labelled
   as such; nothing is presented as validated. Check `PipelineEvent`.
-- Legacy (disabled): browser verification is auth-aware
-  (`src/lib/agents/browser.ts` / `browserAgent.ts`) and only ever ran against a
-  per-branch preview. It is not part of the preparation-only pipeline.
+- Testing: demo QA (`src/lib/feature-qa.ts`) renders the speculative demo HTML;
+  implementation QA (`src/lib/implementation-qa.ts`) is auth-aware and runs
+  against the implemented feature preview only after Implement has pushed the
+  current code proposal. Legacy browser verification agents remain unreachable.
 - Company-scoped jobs (`seed_requirements`, `extract_design`) run against
   `Company.githubDefaultRepo` and stamp matching `Project.baselineAt`. They are
   triggered from `/projects` and `/requirements`.

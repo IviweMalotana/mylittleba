@@ -45,6 +45,10 @@ export async function runFeatureQa(runId: string): Promise<string> {
     },
   });
   if (!run) return "missing";
+  if (run.target === "implementation") {
+    const { runImplementationQa } = await import("./implementation-qa");
+    return runImplementationQa(runId);
+  }
   if (run.status !== "queued") return "skipped";
 
   await db.featureQaRun.update({

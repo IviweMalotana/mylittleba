@@ -603,6 +603,11 @@ model FeatureQaRun {
   requestId    String
   request      Request   @relation(fields: [requestId], references: [id], onDelete: Cascade)
   status       String    @default("queued") // queued | running | passed | failed | error
+  // demo = Playwright checks on the speculative HTML demo; implementation =
+  // UX checks against the real feature preview after the code proposal was
+  // pushed to a PR.
+  target       String    @default("demo")
+  implementationBuildId String?
   demoVersion  Int       @default(0)
   summary      String    @default("")
   resultsJson  String    @default("[]")
@@ -626,6 +631,10 @@ model DemoBuild {
   requestId   String
   request     Request   @relation(fields: [requestId], references: [id], onDelete: Cascade)
   status      String    @default("queued") // queued | running | pushed | error
+  // Exact code-proposal version this run implemented. A newer proposal version
+  // invalidates the push for testing until Implement is pressed again.
+  codeVersion Int       @default(0)
+  commitSha   String    @default("")
   branch      String    @default("")
   prUrl       String    @default("")
   prNumber    Int?

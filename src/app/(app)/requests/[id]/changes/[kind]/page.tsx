@@ -10,6 +10,12 @@ import { CopyButton } from "@/components/CopyButton";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { startFeatureQa } from "@/app/actions/feature-qa";
 import { startDemoBuild } from "@/app/actions/demo-build";
+import { getCompanyGithubToken } from "@/lib/github-token";
+import { getPrReviewState } from "@/lib/implementation";
+import {
+  isImplementationReady,
+  isImplementationStale,
+} from "@/lib/implementation-policy";
 import {
   FEATURE_CHANGE_KINDS,
   featureChangeKindLabel,
@@ -55,7 +61,13 @@ interface ProposedScreen {
 
 export default async function RequestChangePage(props: {
   params: Promise<{ id: string; kind: string }>;
-  searchParams?: Promise<{ demoVersion?: string }>;
+  searchParams?: Promise<{
+    demoVersion?: string;
+    testsError?: string;
+    implementError?: string;
+    implement?: string;
+    tests?: string;
+  }>;
 }) {
   const params = await props.params;
   const searchParams = await props.searchParams;
@@ -69,6 +81,7 @@ export default async function RequestChangePage(props: {
       id: true,
       title: true,
       description: true,
+      repoFullName: true,
       brd: { select: { acceptanceCriteria: true, model: true } },
       featureChanges: {
         select: { kind: true, summary: true, version: true },
@@ -96,7 +109,7 @@ export default async function RequestChangePage(props: {
   const selectedDemo =
     demoVersions.find((demo) => demo.version === requestedDemoVersion) ?? demoVersions[0] ?? null;
   const demoBuild =
-    kind === "design"
+    kind === "design" || kind === "code" || kind === "tests"
       ? await db.demoBuild.findFirst({
           where: { requestId: request.id, companyId: user.companyId },
           orderBy: { createdAt: "desc" },
@@ -109,6 +122,16 @@ export default async function RequestChangePage(props: {
   const change = await db.featureChange.findUnique({
     where: { requestId_kind: { requestId: request.id, kind } },
   });
+  const codeChange =
+    kind === "code"
+      ? change
+      : await db.featureChange.findUnique({
+          where: { requestId_kind: { requestId: request.id, kind: "code" } },
+          select: { dataJson: true, version: true, updatedAt: true },
+        });
+  const codeVersion = codeChange?.version ?? 0;
+  const implementationReady = isImplementationReady(demoBuild, codeVersion);
+  const implementationStale = isImplementationStale(demoBuild, codeVersion);
   const latestDemo =
     kind === "demo"
       ? await db.featureDemo.findFirst({
@@ -247,8 +270,32 @@ export default async function RequestChangePage(props: {
   const acceptanceCriteria = parseJson<string[]>(request.brd?.acceptanceCriteria, []);
   const company = await db.company.findUnique({
     where: { id: user.companyId },
-    select: { appBaseUrl: true, appLoginPath: true },
+    select: { appBaseUrl: true, appLoginPath: true, githubDefaultRepo: true },
   });
+  const codeData =
+    kind === "code"
+      ? data
+      : parseJson<Record<string, unknown>>(codeChange?.dataJson ?? "", {});
+  const codeRepo =
+    (typeof codeData.repo === "string" && codeData.repo) ||
+    request.repoFullName ||
+    company?.githubDefaultRepo ||
+    "";
+  const codeCompleteFiles = codeFiles.filter(
+    (file) => typeof file.fullContents === "string" && file.fullContents.trim().length > 0
+  );
+  const codeCanImplement =
+    kind === "code" &&
+    Boolean(change) &&
+    codeFiles.length > 0 &&
+    codeCompleteFiles.length === codeFiles.length;
+  const prReview =
+    demoBuild?.status === "pushed" && demoBuild.prNumber && codeRepo
+      ? await (async () => {
+          const token = await getCompanyGithubToken(user.companyId).catch(() => null);
+          return getPrReviewState(token, codeRepo, demoBuild.prNumber);
+        })()
+      : null;
   const liveAppUrl = (company?.appBaseUrl ?? "").trim().replace(/\/$/, "") || "the live/preview app URL";
   const demoAppUrl = `${env.APP_URL.replace(/\/$/, "")}/api/feature-demos/${request.id}`;
   const testScenarios = Array.isArray(data.scenarios)
@@ -461,16 +508,21 @@ export default async function RequestChangePage(props: {
       )
     : [];
   const qaRun =
-    kind === "tests"
+    kind === "tests" || kind === "code"
       ? await db.featureQaRun.findFirst({
           where: { requestId: request.id, companyId: user.companyId },
           orderBy: { createdAt: "desc" },
         })
       : null;
-  const qaResults = qaRun
-    ? parseJson<Array<{ name?: string; status?: string; detail?: string }>>(qaRun.resultsJson, [])
-    : [];
+  const qaResultsRaw = qaRun ? parseJson<unknown>(qaRun.resultsJson, []) : [];
+  const qaResults = Array.isArray(qaResultsRaw)
+    ? (qaResultsRaw as Array<{ name?: string; status?: string; detail?: string }>)
+    : Array.isArray((qaResultsRaw as { checks?: unknown }).checks)
+      ? ((qaResultsRaw as { checks: Array<{ name?: string; status?: string; detail?: string }> }).checks)
+      : [];
   const qaBusy = Boolean(qaRun && (qaRun.status === "queued" || qaRun.status === "running"));
+  const testsError = String(searchParams?.testsError ?? "");
+  const implementError = String(searchParams?.implementError ?? "");
 
   // Jira-style handoff sizing for code changes: estimate development and
   // testing effort, list dependencies and what else is affected.
@@ -617,6 +669,122 @@ export default async function RequestChangePage(props: {
                   );
                 })}
               </div>
+            )}
+          </div>
+        </section>
+      )}
+
+      {kind === "code" && (
+        <section className="panel" id="implementation" style={{ marginBottom: 14 }}>
+          <div className="panel-head">
+            <div>
+              <h2>Implement this code proposal</h2>
+              <p className="small muted" style={{ margin: "4px 0 0" }}>
+                Pushes the exact proposed files to a new branch and opens a PR. It never pushes to the default branch and never merges — the PR waits for review and testing.
+              </p>
+            </div>
+          </div>
+          <div className="panel-body stack" style={{ gap: 10 }}>
+            {implementError && (
+              <div className="notice" role="status">
+                {implementError}
+              </div>
+            )}
+            {!codeCanImplement && change && (
+              <p className="small error-text" style={{ margin: 0 }}>
+                This code proposal does not have complete replacement files for every changed path yet. Regenerate the proposal before implementing it.
+              </p>
+            )}
+            {demoBuildBusy ? (
+              <p className="small" style={{ margin: 0 }}>
+                Pushing code proposal v{codeVersion} to GitHub and opening a PR… This page refreshes automatically.
+              </p>
+            ) : implementationStale ? (
+              <>
+                <p className="small" style={{ margin: 0 }}>
+                  <strong>Implementation out of date.</strong> The code proposal is now v{codeVersion}, but PR #{demoBuild?.prNumber} implemented v{demoBuild?.codeVersion ?? 0}. Implement the updated proposal to unlock testing again.
+                </p>
+                <form action={startDemoBuild}>
+                  <input type="hidden" name="requestId" value={request.id} />
+                  <button className="btn small" type="submit" disabled={!codeCanImplement}>
+                    Implement
+                  </button>
+                </form>
+              </>
+            ) : implementationReady && demoBuild ? (
+              <>
+                <div className="row" style={{ gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+                  <span className="badge ok">Implemented</span>
+                  <strong className="small">PR #{demoBuild.prNumber}</strong>
+                  <span className="small muted">{prReview?.label ?? "Waiting for PR review"}</span>
+                  {demoBuild.codeVersion > 0 && (
+                    <span className="small muted">Code proposal v{demoBuild.codeVersion}</span>
+                  )}
+                </div>
+                <p className="small" style={{ margin: 0, display: "flex", gap: 12, flexWrap: "wrap" }}>
+                  {demoBuild.prUrl && (
+                    <a href={demoBuild.prUrl} target="_blank" rel="noreferrer">
+                      Open PR #{demoBuild.prNumber} ↗
+                    </a>
+                  )}
+                  {demoBuild.previewUrl && (
+                    <a href={demoBuild.previewUrl} target="_blank" rel="noreferrer">
+                      Open feature preview ↗
+                    </a>
+                  )}
+                </p>
+                <p className="small muted" style={{ margin: 0 }}>
+                  Branch <code>{demoBuild.branch}</code>
+                  {demoBuild.commitSha ? (
+                    <>
+                      {" "}· commit <code>{demoBuild.commitSha.slice(0, 7)}</code>
+                    </>
+                  ) : null}
+                  {" "}· waiting for PR review and UX testing.
+                </p>
+                {demoBuild.error && (
+                  <p className="small error-text" style={{ margin: 0 }}>
+                    {demoBuild.error}
+                  </p>
+                )}
+                <div className="row" style={{ gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+                  <Link href={`/requests/${request.id}/changes/tests#qa-run`} className="btn small">
+                    Go to testing
+                  </Link>
+                  <span className="small muted">
+                    {qaRun?.target === "implementation"
+                      ? qaRun.status === "passed"
+                        ? "UX tests passed"
+                        : qaRun.status === "failed"
+                          ? "UX tests failed — review the results"
+                          : qaRun.status === "error"
+                            ? `UX tests error: ${qaRun.error || qaRun.summary}`
+                            : "UX tests running…"
+                      : "UX tests not run yet"}
+                  </span>
+                </div>
+              </>
+            ) : (
+              <>
+                <p className="small muted" style={{ margin: 0 }}>
+                  Not implemented yet. Press <strong>Implement</strong> to push code proposal v{codeVersion} to a branch and open a PR. Testing stays locked until this completes.
+                </p>
+                {demoBuild?.status === "error" && (
+                  <p className="small error-text" style={{ margin: 0 }}>
+                    {demoBuild.error || demoBuild.summary || "Implementation failed."}
+                  </p>
+                )}
+                <form action={startDemoBuild}>
+                  <input type="hidden" name="requestId" value={request.id} />
+                  <button
+                    className="btn small"
+                    type="submit"
+                    disabled={!codeCanImplement || (demoBuildBusy ?? false)}
+                  >
+                    Implement
+                  </button>
+                </form>
+              </>
             )}
           </div>
         </section>
@@ -1125,53 +1293,116 @@ export default async function RequestChangePage(props: {
             <section className="panel" id="qa-run">
               <div className="panel-head">
                 <div>
-                  <h2>QA on demo</h2>
+                  <h2>Implementation UX tests</h2>
                   <p className="small muted" style={{ margin: "4px 0 0" }}>
-                    Run Playwright against the feature demo; results feed the live QA handoff.
+                    Run Playwright against the implemented feature preview; every UX check is recorded as passed or failed.
                   </p>
                 </div>
                 <form action={startFeatureQa}>
                   <input type="hidden" name="requestId" value={request.id} />
-                  <button className="btn small" type="submit" disabled={qaBusy}>
+                  <button
+                    className="btn small"
+                    type="submit"
+                    disabled={!implementationReady || qaBusy}
+                    title={!implementationReady ? "Press Implement on the Code proposal first" : undefined}
+                  >
                     {qaBusy
-                      ? "QA running..."
-                      : qaRun
-                        ? "Run QA again"
-                        : "Start QA on demo"}
+                      ? "Tests running..."
+                      : qaRun?.target === "implementation"
+                        ? "Run tests again"
+                        : "Run tests"}
                   </button>
                 </form>
               </div>
               <div className="panel-body stack">
-                {qaBusy && (
-                  <p className="small muted" style={{ margin: 0 }}>
-                    Playwright is opening the feature demo in Chromium and running QA checks…
+                {testsError && (
+                  <div className="notice" role="status">
+                    {testsError}
+                  </div>
+                )}
+                {!implementationReady ? (
+                  <div className="stack" style={{ gap: 6 }}>
+                    <p className="small" style={{ margin: 0 }}>
+                      <strong>Testing is locked.</strong>{" "}
+                      {demoBuildBusy
+                        ? "The implementation is running ? tests unlock as soon as the code is pushed to a PR."
+                        : implementationStale
+                          ? "The code proposal changed since the last implementation ? press Implement on the Code proposal again."
+                          : demoBuild?.status === "error"
+                            ? "The last implementation failed ? fix it from the Code proposal."
+                            : "Press Implement on the Code proposal first. This button unlocks only after the code has been pushed to a branch and PR."}
+                    </p>
+                    {demoBuild?.error && !demoBuildBusy && (
+                      <p className="small error-text" style={{ margin: 0 }}>
+                        {demoBuild.error}
+                      </p>
+                    )}
+                    <div>
+                      <Link href={`/requests/${request.id}/changes/code#implementation`} className="btn secondary small">
+                        Go to code proposal
+                      </Link>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="row" style={{ gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+                    <span className="badge ok">Implementation ready</span>
+                    <span className="small">PR #{demoBuild?.prNumber}</span>
+                    <span className="small muted">{prReview?.label ?? "Waiting for PR review"}</span>
+                    {demoBuild?.prUrl && (
+                      <a className="small" href={demoBuild.prUrl} target="_blank" rel="noreferrer">
+                        Open PR ?
+                      </a>
+                    )}
+                    {demoBuild?.previewUrl && (
+                      <a className="small" href={demoBuild.previewUrl} target="_blank" rel="noreferrer">
+                        Open feature preview ?
+                      </a>
+                    )}
+                  </div>
+                )}
+                {implementationStale && demoBuild?.prUrl && (
+                  <p className="small" style={{ margin: 0 }}>
+                    <a href={demoBuild.prUrl} target="_blank" rel="noreferrer">
+                      Previous PR #{demoBuild.prNumber} ?
+                    </a>
                   </p>
                 )}
-                {qaRun?.status === "error" && (
+                {qaBusy && (
+                  <p className="small muted" style={{ margin: 0 }}>
+                    Playwright is opening the implemented feature preview in Chromium and running UX checks?
+                  </p>
+                )}
+                {qaRun?.target === "implementation" && qaRun.status === "error" && (
                   <p className="small error-text" style={{ margin: 0 }}>
                     {qaRun.error || qaRun.summary}
                   </p>
                 )}
-                {qaRun && (qaRun.status === "passed" || qaRun.status === "failed") && (
+                {qaRun?.target === "implementation" && (qaRun.status === "passed" || qaRun.status === "failed") && (
                   <>
                     <p className="small" style={{ margin: 0, fontWeight: 550 }}>
                       {qaRun.summary}
                     </p>
                     {qaResults.length > 0 && (
                       <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>
-                        {qaResults.map((check, index) => (
-                          <li key={index}>
-                            [{String(check.status || "").toUpperCase()}] {check.name}
-                            {check.detail ? ` — ${check.detail}` : ""}
-                          </li>
-                        ))}
+                        {qaResults.map((check, index) => {
+                          const passed = String(check.status || "").toLowerCase() === "passed";
+                          return (
+                            <li key={index}>
+                              <strong style={{ color: passed ? "#027A48" : "#B42318" }}>
+                                {passed ? "PASS" : "FAIL"}
+                              </strong>{" "}
+                              {check.name}
+                              {check.detail ? ` ? ${check.detail}` : ""}
+                            </li>
+                          );
+                        })}
                       </ul>
                     )}
                     {qaRun.screenshot && (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
                         src={qaRun.screenshot}
-                        alt="Demo QA capture"
+                        alt="Implementation UX test capture"
                         className="ws-release-image"
                         style={{ maxWidth: 520 }}
                       />
@@ -1179,11 +1410,11 @@ export default async function RequestChangePage(props: {
                     {qaRun.liveQaPrompt && (
                       <div>
                         <div className="row" style={{ gap: 10, alignItems: "center", marginBottom: 8 }}>
-                          <strong>Live QA handoff</strong>
+                          <strong>UX test report</strong>
                           <div className="spacer" />
                           <CopyButton
                             text={qaRun.liveQaPrompt}
-                            label="Copy live QA prompt"
+                            label="Copy test report"
                             className="btn secondary small"
                           />
                         </div>
