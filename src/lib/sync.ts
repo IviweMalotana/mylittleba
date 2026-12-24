@@ -4,6 +4,7 @@ import { getCompanyGithubToken } from "./github-token";
 import { features } from "./env";
 import { aiReady, pickModel, runAgentText } from "./ai/providers";
 import { notifyCompany } from "./notifications";
+import { validateSystemDiagram } from "./system-diagram-definitions";
 import {
   buildBaselineReleaseMarkdown,
   buildBaselineStories,
@@ -2447,7 +2448,15 @@ async function buildGranularSystemDiagrams(
     notes: "Runtime topology inferred from dependencies and schema.",
   });
 
-  return diagrams;
+  return diagrams.filter((diagram) => {
+    const check = validateSystemDiagram(diagram);
+    if (!check.ok) {
+      console.warn(
+        `[sync] baseline diagram ${diagram.kind} (${diagram.label}) skipped: ${check.reason}`
+      );
+    }
+    return check.ok;
+  });
 }
 
 function diagramPushOnce(diagrams: SystemDiagram[], diagram: SystemDiagram): void {
