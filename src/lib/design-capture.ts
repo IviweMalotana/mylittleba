@@ -81,6 +81,44 @@ async function screenshotData(page: Page, fullPage = false): Promise<string> {
   return `data:image/jpeg;base64,${buffer.toString("base64")}`;
 }
 
+/**
+ * Browser script that scrolls to the block matching the request's target copy
+ * or keywords. Quoted target phrases carry extra weight, then the element with
+ * the most keyword hits, with ties going to the tightest block.
+ */
+function focusScrollScript(terms: string[]): string {
+  return `(() => {
+    const terms = ${JSON.stringify(terms)};
+    const phraseTerms = terms.filter((term) => term.includes(" ") || term.length >= 12);
+    const wordTerms = terms.filter((term) => !phraseTerms.includes(term));
+    const norm = (el) => ((el.innerText || el.textContent || "").replace(/\\s+/g, " ").trim().toLowerCase());
+    const all = Array.from(document.querySelectorAll("h1, h2, h3, h4, p, a, button, label, li, strong, em, span, div, section, article, main"));
+    const scored = [];
+    for (const el of all) {
+      const rect = el.getBoundingClientRect();
+      if (rect.width < 20 || rect.height < 8) continue;
+      const text = norm(el);
+      if (!text || text.length > 700) continue;
+      const phraseHits = phraseTerms.filter((term) => text.includes(term)).length;
+      const wordHits = wordTerms.filter((term) => text.includes(term)).length;
+      if (phraseHits === 0 && wordHits === 0) continue;
+      scored.push({ el, score: phraseHits * 20 + wordHits, len: text.length });
+    }
+    scored.sort((a, b) => b.score - a.score || a.len - b.len);
+    let target = scored.length ? scored[0].el : null;
+    if (target && ["STRONG", "EM", "SPAN", "B"].includes(target.tagName)) {
+      const block = target.closest("div, p, li, article");
+      if (block && block !== document.body && norm(block).length <= 360) target = block;
+    }
+    if (target) {
+      target.scrollIntoView({ block: "center" });
+      return 1;
+    }
+    window.scrollTo(0, 0);
+    return 0;
+  })()`;
+}
+
 async function pageHeading(page: Page): Promise<string> {
   const heading = await page
     .locator("h1, h2")
@@ -943,6 +981,9 @@ export async function captureProposedDesignScreens(args: {
       try {
         await page.goto(`${baseUrl}${route}`, { waitUntil: "networkidle", timeout: 25000 });
         await page.waitForTimeout(500);
+        // Start from the affected section named by the request, not page top.
+        await page.evaluate(focusScrollScript(terms)).catch(() => 0);
+        await page.waitForTimeout(180);
         let removed = 0;
         let editBefore: Buffer | null = null;
         const genericSteps = args.genericEdit
@@ -1580,6 +1621,8 @@ export async function captureProposedDesignScreens(args: {
         }
         if (removed > 0) {
           await page.waitForTimeout(250);
+          await page.evaluate(focusScrollScript(terms)).catch(() => 0);
+          await page.waitForTimeout(120);
           const buffer = await page.screenshot({ type: "jpeg", quality: 55 });
           if (editBefore && Buffer.compare(buffer, editBefore) === 0) {
             console.warn("[design-capture] no visual difference after edit; rejecting shot");
@@ -1658,38 +1701,7 @@ export async function captureBranchPreviewScreens(args: {
         /* capture proceeds with whatever session we have */
       }
     };
-    const scrollScript = `(() => {
-      const terms = ${JSON.stringify(terms)};
-      const phraseTerms = terms.filter((term) => term.includes(" ") || term.length >= 12);
-      const wordTerms = terms.filter((term) => !phraseTerms.includes(term));
-      const norm = (el) => ((el.innerText || el.textContent || "").replace(/\\s+/g, " ").trim().toLowerCase());
-      const all = Array.from(document.querySelectorAll("h1, h2, h3, h4, p, a, button, label, li, strong, em, span, div, section, article, main"));
-      const scored = [];
-      for (const el of all) {
-        const rect = el.getBoundingClientRect();
-        if (rect.width < 20 || rect.height < 8) continue;
-        const text = norm(el);
-        if (!text || text.length > 700) continue;
-        const phraseHits = phraseTerms.filter((term) => text.includes(term)).length;
-        const wordHits = wordTerms.filter((term) => text.includes(term)).length;
-        if (phraseHits === 0 && wordHits === 0) continue;
-        scored.push({ el, score: phraseHits * 20 + wordHits, len: text.length });
-      }
-      // Prefer quoted target-copy matches, then the most keyword hits; ties go
-      // to the tightest block so the screenshot frames the affected section.
-      scored.sort((a, b) => b.score - a.score || a.len - b.len);
-      let target = scored.length ? scored[0].el : null;
-      if (target && ["STRONG", "EM", "SPAN", "B"].includes(target.tagName)) {
-        const block = target.closest("div, p, li, article");
-        if (block && block !== document.body && norm(block).length <= 360) target = block;
-      }
-      if (target) {
-        target.scrollIntoView({ block: "center" });
-        return 1;
-      }
-      window.scrollTo(0, 0);
-      return 0;
-    })()`;
+    const scrollScript = focusScrollScript(terms);
     const resolveLiveRoute = async (baseUrl: string, route: string, name?: string) => {
       const base = baseUrl.replace(/\/$/, "");
       const segments = route.split("/").filter(Boolean);
