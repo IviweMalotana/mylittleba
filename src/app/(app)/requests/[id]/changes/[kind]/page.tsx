@@ -1325,12 +1325,12 @@ export default async function RequestChangePage(props: {
                     )}
                     {demoBuild?.prUrl && (
                       <a className="small" href={demoBuild.prUrl} target="_blank" rel="noreferrer">
-                        Open PR ?
+                        Open PR {"\u2197"}
                       </a>
                     )}
                     {demoBuild?.previewUrl && (
                       <a className="small" href={demoBuild.previewUrl} target="_blank" rel="noreferrer">
-                        Open feature preview ?
+                        Open feature preview {"\u2197"}
                       </a>
                     )}
                   </div>
@@ -1367,7 +1367,7 @@ export default async function RequestChangePage(props: {
                                 {passed ? "PASS" : "FAIL"}
                               </strong>{" "}
                               {check.name}
-                              {check.detail ? ` ? ${check.detail}` : ""}
+                              {check.detail ? ` - ${check.detail}` : ""}
                             </li>
                           );
                         })}
@@ -1386,7 +1386,7 @@ export default async function RequestChangePage(props: {
                                 <strong style={{ color }}>{label}</strong>{" "}
                                 {scenario.key ? `[${scenario.key}] ` : ""}
                                 {scenario.name}
-                                {scenario.detail ? ` ? ${scenario.detail}` : ""}
+                                {scenario.detail ? ` - ${scenario.detail}` : ""}
                               </li>
                             );
                           })}
@@ -1507,7 +1507,7 @@ export default async function RequestChangePage(props: {
                         className="ws-code-file ws-code-file-collapsible ws-story-section"
                       >
                         <summary className="ws-code-summary">
-                          <span className="ws-code-chevron" aria-hidden>?</span>
+                          <span className="ws-code-chevron" aria-hidden>{"\u25B8"}</span>
                           <span className="ws-code-summary-main">
                             <span className="ws-code-summary-row">
                               <span className="mono small ws-code-summary-path">{story.key}</span>
