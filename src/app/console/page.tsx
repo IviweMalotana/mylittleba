@@ -10,6 +10,7 @@ import {
 } from "@/lib/console/collect";
 import { consoleProducts, type ConsoleProduct } from "@/lib/console/products";
 import { sumTotals, type ProductMetrics } from "@/lib/console/types";
+import { getOpsStatus, parseOpsDetail, type OpsKindStatus } from "@/lib/ops";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: { absolute: "Platform console" } };
@@ -44,9 +45,16 @@ const PIPELINE_LABELS: Record<string, string> = {
 const HEALTH_LABELS: Record<string, string> = {
   database: "Database",
   aiProvider: "AI provider",
+  uptimeMonitor: "Uptime monitor",
+  offsiteBackups: "Offsite backups",
   billing: "Billing",
   transcribe: "Transcription",
 };
+
+const BATON_UPTIME_WORKFLOW =
+  "https://github.com/IviweMalotana/mylittleba/actions/workflows/ops-uptime.yml";
+const BATON_BACKUP_WORKFLOW =
+  "https://github.com/IviweMalotana/mylittleba-backups/actions/workflows/ops-backup.yml";
 
 function zar(value: number): string {
   return new Intl.NumberFormat("en-ZA", {
@@ -223,6 +231,77 @@ function healthItems(metrics: ProductMetrics): Array<[string, string]> {
   ]);
 }
 
+function OpsCard({
+  title,
+  description,
+  status,
+  workflowUrl,
+  adminUrl,
+}: {
+  title: string;
+  description: string;
+  status: OpsKindStatus;
+  workflowUrl: string;
+  adminUrl: string;
+}) {
+  const tone =
+    status.state === "ok"
+      ? "#2f6b3a"
+      : status.state === "missing"
+        ? "#6b7280"
+        : "#8a3b2e";
+  const detail = parseOpsDetail(status.check?.detail ?? null);
+  const items: Array<[string, string]> = [
+    [
+      "Last check",
+      status.check
+        ? `${new Date(status.check.checkedAt).toLocaleString("en-ZA")}${
+            status.ageMinutes !== null ? ` (${status.ageMinutes}m ago)` : ""
+          }`
+        : "Never",
+    ],
+    [
+      "Last success",
+      status.lastOkAt ? new Date(status.lastOkAt).toLocaleString("en-ZA") : "Never",
+    ],
+    ["Summary", status.check?.summary || "No check reported yet"],
+  ];
+  if (typeof detail.rows === "number") {
+    items.push(["Rows backed up", number(detail.rows)]);
+  }
+  if (typeof detail.fileSha256 === "string") {
+    items.push(["File SHA-256", `${detail.fileSha256.slice(0, 16)}…`]);
+  }
+  return (
+    <div>
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          gap: 12,
+          alignItems: "baseline",
+          marginBottom: 4,
+        }}
+      >
+        <strong>{title}</strong>
+        <span className="small" style={{ color: tone }}>
+          {status.label}
+        </span>
+      </div>
+      <p className="small muted" style={{ margin: "0 0 10px" }}>
+        {description}
+      </p>
+      <Rows items={items} />
+      <div className="small" style={{ marginTop: 10, display: "flex", gap: 14 }}>
+        <a href={workflowUrl} target="_blank" rel="noreferrer">
+          Workflow runs ↗
+        </a>
+        <a href={adminUrl}>MyLittleBA admin</a>
+      </div>
+    </div>
+  );
+}
+
 function ProductPanel({
   product,
   row,
@@ -326,6 +405,7 @@ export default async function ConsolePage() {
   const totals = sumTotals(metrics, usdZar);
   const capturedAt = lastCapturedAt(latest);
   const products = consoleProducts();
+  const ops = await getOpsStatus();
 
   return (
     <div className="appv2">
@@ -348,6 +428,7 @@ export default async function ConsolePage() {
           </div>
           <nav className="small muted" aria-label="On this page" style={{ display: "flex", gap: 16 }}>
             <a href="#comparison">Comparison</a>
+            <a href="#operations">Operations</a>
             {products.map((product) => (
               <a key={product.id} href={`#${product.id}`}>
                 {product.name}
@@ -537,6 +618,59 @@ export default async function ConsolePage() {
                 })}
               </tbody>
             </table>
+          </div>
+        </section>
+
+        <section id="operations" style={{ marginTop: 40 }}>
+          <div className="panel-head" style={{ alignItems: "flex-start" }}>
+            <div>
+              <h2>Baton operations</h2>
+              <p className="small muted" style={{ margin: 0 }}>
+                External uptime checks and daily offsite backups for MyLittleBA.
+                Results are reported by GitHub Actions into the same deployment
+                and shown in MyLittleBA&apos;s admin System panel.
+              </p>
+            </div>
+            <a className="small" href={ssoLink("MyLittleBA", "/admin#system")}>
+              Open admin System
+            </a>
+          </div>
+          <div className="panel" style={{ marginTop: 14 }}>
+            <div className="panel-body">
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))",
+                  gap: 28,
+                }}
+              >
+                <OpsCard
+                  title="External uptime monitor"
+                  description="GitHub Actions checks /api/health every 15 minutes; a failed check fails the workflow and alerts the repo admin."
+                  status={ops.uptime}
+                  workflowUrl={BATON_UPTIME_WORKFLOW}
+                  adminUrl={ssoLink("MyLittleBA", "/admin#system")}
+                />
+                <OpsCard
+                  title="Daily offsite backup"
+                  description="A private GitHub Actions workflow downloads the logical backup daily, verifies its SHA-256 and stores it as a private artifact for 90 days."
+                  status={ops.backup}
+                  workflowUrl={BATON_BACKUP_WORKFLOW}
+                  adminUrl={ssoLink("MyLittleBA", "/admin#system")}
+                />
+              </div>
+              <p className="small muted" style={{ marginTop: 16, marginBottom: 0 }}>
+                Backup source: <code>IviweMalotana/mylittleba-backups</code>{" "}
+                (private). Uptime workflow:{" "}
+                <code>IviweMalotana/mylittleba/.github/workflows/ops-uptime.yml</code>.
+                {ops.restoreDrill.lastOkAt && (
+                  <>
+                    {" "}Last restore drill reported{" "}
+                    {new Date(ops.restoreDrill.lastOkAt).toLocaleString("en-ZA")}.
+                  </>
+                )}
+              </p>
+            </div>
           </div>
         </section>
 

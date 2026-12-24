@@ -1,0 +1,53 @@
+name: Operations uptime check
+
+on:
+  schedule:
+    # Every 15 minutes; GitHub may delay scheduled runs under load.
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ops-uptime
+  cancel-in-progress: false
+
+jobs:
+  uptime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      BASE_URL: https://mylittleba.bedifferentpackaging.com
+      OPS_INGEST_SECRET: ${{ secrets.OPS_INGEST_SECRET }}
+    steps:
+      - name: Check /api/health
+        id: check
+        run: |
+          set -euo pipefail
+          code=$(curl -sS -o health.json -w "%{http_code}" --max-time 25 "$BASE_URL/api/health" || true)
+          echo "http_status=$code" >> "$GITHUB_OUTPUT"
+          cat health.json || true
+          if [ "$code" = "200" ] && jq -e '.ok == true and .database == "ok"' health.json >/dev/null; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+
+      - name: Report result to Baton console
+        if: always()
+        env:
+          CHECK_OK: ${{ steps.check.outputs.ok }}
+          HTTP_STATUS: ${{ steps.check.outputs.http_status }}
+        run: |
+          set -euo pipefail
+          status="ok"
+          [ "${CHECK_OK:-false}" = "true" ] || status="fail"
+          summary="External health check ${status} (HTTP ${HTTP_STATUS:-none})"
+          detail=$(jq -n --arg httpStatus "${HTTP_STATUS:-none}" '{httpStatus:$httpStatus}')
+          body=$(jq -n --arg kind uptime --arg status "$status" --arg summary "$summary" --arg source github-actions --argjson detail "$detail" '{kind:$kind,status:$status,summary:$summary,source:$source,detail:$detail}')
+          curl -sS -X POST "$BASE_URL/api/ops/report" \
+            -H "Authorization: Bearer $OPS_INGEST_SECRET" \
+            -H "Content-Type: application/json" \
+            -d "$body" --max-time 25 || true

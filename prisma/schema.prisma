@@ -1366,6 +1366,23 @@ model ProductSnapshot {
   @@index([day])
 }
 
+// External operations telemetry shown in the platform console and /admin:
+// uptime checks from GitHub Actions, logical backup generations and offsite
+// upload confirmations. Aggregate/status-only; never stores backup contents.
+model OpsCheck {
+  id        String   @id @default(cuid())
+  kind      String // uptime | backup | restore_drill
+  status    String // ok | fail
+  source    String   @default("manual")
+  summary   String   @default("")
+  detail    String? // optional small JSON blob (status code, sha256, row counts)
+  checkedAt DateTime @default(now())
+  createdAt DateTime @default(now())
+
+  @@index([kind, checkedAt])
+  @@index([checkedAt])
+}
+
 // One run of the repository/project baseline. Steps are stored as JSON so the
 // onboarding screen can show "reading repo", "learning design", "learning Jira"
 // and so on while the job runs. A run is company-scoped and writes against the

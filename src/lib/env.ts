@@ -62,6 +62,9 @@ export const env = {
   // Secrets are server-only and never prefixed with NEXT_PUBLIC_.
   CONSOLE_METRICS_SECRET: process.env.CONSOLE_METRICS_SECRET ?? "",
   CONSOLE_CRON_SECRET: process.env.CONSOLE_CRON_SECRET ?? "",
+  // Shared bearer secret for the external ops monitors: the GitHub Actions
+  // uptime check reports here and the daily backup job downloads /api/ops/backup.
+  OPS_INGEST_SECRET: process.env.OPS_INGEST_SECRET ?? "",
   // Shared secret for the console's single sign-on handoff. Every product
   // verifies the same short-lived ticket, so the owner signs in once at the
   // console and each product opens with its own session.

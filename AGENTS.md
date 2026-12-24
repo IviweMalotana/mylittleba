@@ -24,6 +24,12 @@ runs the agent pipeline.
   `E2E_EMAIL`, `E2E_PASSWORD`), `npm run test:load` (`LOAD_BASE_URL`),
   `npm run db:backup -- --file=...` / `npm run db:restore -- --file=...`,
   `npm run cleanup:test-workspaces` (dry run by default; `--confirm` deletes).
+- External ops are reported into `OpsCheck` via bearer-authenticated
+  `POST /api/ops/report` and `GET /api/ops/backup` (`OPS_INGEST_SECRET`), then
+  shown in `/console#operations` and `/admin#system`. The uptime workflow lives
+  in `.github/workflows/ops-uptime.yml`; the daily backup workflow lives in the
+  private repo `IviweMalotana/mylittleba-backups` and stores private gzip
+  artifacts there for 90 days.
 - Use npm: CI runs `npm ci` against `package-lock.json`; a `bun.lock` also
   exists but is not the CI path.
 - `npm run lint` is not usable out of the box — no ESLint config or dependency

@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/guards";
 import { db } from "@/lib/db";
 import { env, features } from "@/lib/env";
+import { getOpsStatus, type OpsState } from "@/lib/ops";
 
 export const dynamic = "force-dynamic";
 
@@ -42,6 +43,7 @@ export default async function AdminPage() {
   if (!user.isPlatformAdmin) notFound();
 
   const since = monthStart();
+  const ops = await getOpsStatus();
 
   const [
     users,
@@ -166,11 +168,40 @@ export default async function AdminPage() {
     { label: "AI cost · MTD", value: formatUsd(monthCost) },
   ];
 
-  const checks = [
+  function opsStateText(state: OpsState): string {
+    if (state === "ok") return "ok";
+    if (state === "fail") return "failed";
+    if (state === "stale") return "stale";
+    return "not reported yet";
+  }
+  function opsNote(status: typeof ops.uptime): string {
+    if (!status.check) return "waiting for first external check";
+    const when = `${status.ageMinutes ?? 0}m ago`;
+    return `${when} · ${status.check.summary}`.slice(0, 180);
+  }
+
+  const checks: Array<{
+    label: string;
+    ok: boolean;
+    note?: string;
+    state?: string;
+  }> = [
     { label: "AI provider", ok: features.ai },
     { label: "GitHub OAuth", ok: features.github },
     { label: "Deepgram", ok: features.deepgram },
     { label: "Job queue", ok: failedJobs === 0, note: `${failedJobs} failed` },
+    {
+      label: "Uptime monitor",
+      ok: ops.uptime.state === "ok",
+      state: opsStateText(ops.uptime.state),
+      note: opsNote(ops.uptime),
+    },
+    {
+      label: "Offsite backups",
+      ok: ops.backup.state === "ok",
+      state: opsStateText(ops.backup.state),
+      note: opsNote(ops.backup),
+    },
   ];
 
   const customers = [...workspaces].sort((a, b) => {
@@ -330,21 +361,44 @@ export default async function AdminPage() {
         </ul>
       </section>
 
-      <section style={{ marginTop: 40 }}>
+      <section id="system" style={{ marginTop: 40 }}>
         <div className="panel-head">
           <h2>System</h2>
+          <span className="small" style={{ display: "flex", gap: 14 }}>
+            <a
+              href="https://github.com/IviweMalotana/mylittleba/actions/workflows/ops-uptime.yml"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Uptime workflow
+            </a>
+            <a
+              href="https://github.com/IviweMalotana/mylittleba-backups/actions/workflows/ops-backup.yml"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Backup workflow
+            </a>
+            <Link href="/console#operations">Platform console</Link>
+          </span>
         </div>
         <ul className="agent-log">
           {checks.map((check) => (
             <li key={check.label}>
               <span className={`dot ${check.ok ? "on" : "off"}`} aria-hidden />
               <div className="small">
-                {check.label} · {check.ok ? "ok" : "not configured"}
-                {check.note && check.note !== (check.ok ? "ok" : "not configured") ? ` (${check.note})` : ""}
+                {check.label} ? {check.ok ? "ok" : check.state ?? "not configured"}
+                {check.note && check.note !== "ok" ? ` (${check.note})` : ""}
               </div>
             </li>
           ))}
         </ul>
+        <p className="small muted" style={{ marginTop: 10 }}>
+          External uptime checks run from GitHub Actions every 15 minutes.
+          Daily logical backups are stored as private artifacts in{" "}
+          <code>IviweMalotana/mylittleba-backups</code> for 90 days. The same
+          status is linked from the Be Different Packaging platform console.
+        </p>
       </section>
 
       <section style={{ marginTop: 40 }}>

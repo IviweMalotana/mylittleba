@@ -1,5 +1,6 @@
 import { db } from "../db";
 import { env, features } from "../env";
+import { getOpsStatus } from "../ops";
 import type { ProductMetrics } from "./types";
 
 /**
@@ -31,6 +32,7 @@ export async function gatherMyLittleBAMetrics(now = new Date()): Promise<Product
     failedJobs,
     monthUsage,
     lifetimeUsage,
+    ops,
   ] = await Promise.all([
     db.company.findMany({ select: { id: true } }),
     db.membership.count(),
@@ -50,7 +52,11 @@ export async function gatherMyLittleBAMetrics(now = new Date()): Promise<Product
     db.aiUsage.aggregate({
       _sum: { costMicros: true },
     }),
+    getOpsStatus(now),
   ]);
+
+  const uptimeOk = ops.uptime.state === "ok";
+  const backupOk = ops.backup.state === "ok";
 
   const statusCounts = new Map(
     statusRows.map((row) => [row.status, row._count._all])
@@ -90,10 +96,12 @@ export async function gatherMyLittleBAMetrics(now = new Date()): Promise<Product
       failedJobs,
     },
     health: {
-      ok: features.ai,
+      ok: features.ai && uptimeOk && backupOk,
       checks: {
         database: true,
         aiProvider: features.ai,
+        uptimeMonitor: uptimeOk,
+        offsiteBackups: backupOk,
       },
     },
     links: {

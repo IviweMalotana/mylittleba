@@ -122,7 +122,15 @@ starts Next.js bound to `0.0.0.0:$PORT`.
   deliberately destructive push.
 - **Health / uptime:** `GET /api/health` returns 200 when the database answers
   and reports queue counters plus warnings for stale leases or terminal job
-  errors. `railway.json` uses it as the deploy healthcheck.
+  errors. `railway.json` uses it as the deploy healthcheck. The external GitHub
+  Actions workflow `.github/workflows/ops-uptime.yml` checks it every 15
+  minutes, fails (alerting the repo admin) when unhealthy, and reports each
+  result to `POST /api/ops/report`.
+- **Offsite backups:** the private repo `IviweMalotana/mylittleba-backups` runs
+  `ops-backup.yml` daily: it downloads `GET /api/ops/backup` with
+  `OPS_INGEST_SECRET`, verifies the SHA-256 header, gzips it and keeps a private
+  artifact for 90 days. Both workflows report into `OpsCheck`; the linked
+  status appears in `/console#operations` and `/admin#system`.
 - **Multiple workers:** jobs are claimed with an atomic lease and heartbeated
   while running; a crashed worker's job is reclaimed only after the lease
   expires (or becomes terminal after `MAX_ATTEMPTS`). Running the in-process
