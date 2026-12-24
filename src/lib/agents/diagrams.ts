@@ -462,25 +462,102 @@ export function normalizeDiagramDrafts(
   });
 }
 
-const DIAGRAM_SYSTEM = `You are a senior business analyst drawing the diagrams that belong in an approved brief.
-Return Mermaid source only (no images, no HTML). Rules:
-- process: "flowchart TD" from trigger to outcome, include the rework loop.
-- journey: "journey" with stages and a score per step, from the user's point of view.
-- bpmn: "flowchart LR" with subgraphs as swimlanes (customer, BA, delivery, operations).
-- state: "stateDiagram-v2" with the real states and named transitions.
-- sequence: "sequenceDiagram" with the actors, systems and ordered calls, including responses.
-- erd: "erDiagram" with entities, keys and cardinality for the records involved.
-- class: "classDiagram" with the objects, attributes and relationships.
-- architecture: "flowchart LR" showing interface, API, data store, reused components and integrations.
-- org: "flowchart TD" showing the reporting lines and the teams that own or receive the change.
-- capability: "flowchart TD" grouping what the business does into capability domains, and how the change touches them.
-- mindmap: "mindmap" rooted at the scope, with requirements, stories and risks as branches.
-- cross-org: "flowchart TD" showing departments affected by the release and the training, SOP or comms change each needs.
-Keep each diagram under 40 nodes, use clear human labels, and do not invent components that are not in the context.
+const DIAGRAM_SYSTEM = `You are a senior software architect and business analyst drawing UML/diagrams of the ACTUAL application code and how it works at runtime.
+Return Mermaid source only (no images, no HTML).
+Core rule: every diagram must describe the repository under change — its real pages, components, API routes, server actions, services/lib modules, database models and runtime call flow — NOT the software-delivery process or project-management tools.
+- NEVER include GitHub, GitLab, Bitbucket, Jira, CI/CD pipelines, pull requests, code review, sprint/backlog, BA/developer/delivery-team roles or project tracking as nodes or participants unless the user's request explicitly asks to change those tools or integrations. Do not diagram the tools used to build the app.
+- Use real names grounded in the code context, changed files and request (e.g. real page/component/module/model names) instead of generic filler. Do not invent modules, tables or integrations that are not in the context.
+Kind rules:
+- process: "flowchart TD" showing the actual user/system workflow this feature runs through, from trigger to outcome, including the error/rework branch.
+- journey: "journey" with the user's real interaction stages and a score per step inside the product.
+- bpmn: "flowchart LR" with swimlanes for the real user roles and application layers (UI, route/action, service, data store) that participate in this flow.
+- state: "stateDiagram-v2" with the real application/domain states for this feature and named transitions (not a ticket/project lifecycle).
+- sequence: "sequenceDiagram" with the real runtime call order: Actor -> UI page/component -> route/server action/API -> service/lib -> data model/database, including responses and side effects.
+- erd: "erDiagram" with the real records/tables, keys and cardinality this change touches or reuses.
+- class: "classDiagram" with the real classes/modules/components/services, their key fields/methods and relationships.
+- architecture: "flowchart LR" showing the real runtime architecture: UI components -> routes/actions/APIs -> services/lib -> data store, plus only integrations that actually exist in this codebase. No delivery tooling.
+- org: "flowchart TD" showing the product's real user roles/actors and how they use the affected area of the app.
+- capability: "flowchart TD" grouping the product capabilities/screens/modules and how this change touches them.
+- mindmap: "mindmap" rooted at the change, branching into the real affected files/modules, behaviours, states and risks.
+- cross-org: "flowchart TD" showing the business functions/customer touchpoints affected by this app change and the operational changes each needs.
+Keep each diagram under 40 nodes, use clear human labels, and prefer concrete code/module/model names from the codebase context.
 
 Reply with one JSON object only:
 { "diagrams": [ { "kind": "process" | "journey" | "bpmn" | "state" | "sequence" | "erd" | "class" | "architecture" | "org" | "capability" | "mindmap" | "cross-org", "title": string, "source": string, "notes": string } ] }
 Include each requested kind exactly once.`;
+
+/** Project/delivery tooling that should not leak into application UMLs. */
+export function mentionsProjectTooling(text: string): boolean {
+  return /\b(github|gitlab|bitbucket|jira|jenkins|sprint|backlog|pull request|pull requests|delivery team|ci\/cd|ci pipeline)\b/i.test(
+    text
+  ) || /\bCI\b/.test(text);
+}
+
+/** Load the synced repository code model so diagrams describe real code, not generic BA process. */
+async function loadCodeContext(companyId: string, requestTitle: string, requestDescription: string): Promise<{
+  repo: string;
+  files: string[];
+  baseline: Array<{ label: string; source: string }>;
+}> {
+  try {
+    const outputs = await db.workspaceOutput.findMany({
+      where: { companyId, kind: { in: ["code", "uml"] } },
+      select: { kind: true, dataJson: true, sourceSha: true },
+    });
+    const codeRow = outputs.find((row) => row.kind === "code");
+    const umlRow = outputs.find((row) => row.kind === "uml");
+    let repo = "";
+    let files: string[] = [];
+    if (codeRow?.dataJson) {
+      const data = JSON.parse(codeRow.dataJson) as { repo?: unknown; paths?: unknown };
+      if (typeof data.repo === "string") repo = data.repo;
+      if (Array.isArray(data.paths)) {
+        const requestWords = `${requestTitle} ${requestDescription}`
+          .toLowerCase()
+          .split(/[^a-z0-9]+/)
+          .filter((word) => word.length >= 4);
+        const paths = data.paths.filter((p): p is string => typeof p === "string");
+        const scored = paths
+          .map((path) => {
+            const lower = path.toLowerCase();
+            if (/^(node_modules|\.next|docs\/|public\/|package-lock\.json|bun\.lock)/.test(lower)) return { path, score: -1 };
+            if (/\.(png|jpe?g|webp|gif|svg|ico|mp4|lock)$/i.test(lower)) return { path, score: -1 };
+            let score = /^(src|app|pages|components|lib|server|prisma|api)\//.test(lower) ? 2 : 0;
+            if (/schema\.prisma$|package\.json$/.test(lower)) score += 4;
+            // Prefer files whose names match the request vocabulary.
+            for (const word of requestWords) {
+              if (lower.includes(word)) score += 3;
+            }
+            return { path, score };
+          })
+          .filter((item) => item.score >= 0)
+          .sort((a, b) => b.score - a.score);
+        files = scored.slice(0, 70).map((item) => item.path);
+      }
+    }
+    let baseline: Array<{ label: string; source: string }> = [];
+    if (umlRow?.dataJson) {
+      const data = JSON.parse(umlRow.dataJson) as {
+        diagrams?: Array<{ label?: unknown; source?: unknown }>;
+      };
+      baseline = (Array.isArray(data.diagrams) ? data.diagrams : [])
+        .filter(
+          (diagram) =>
+            typeof diagram?.label === "string" &&
+            typeof diagram?.source === "string" &&
+            /system context|components|data model|class model|api routes/i.test(diagram.label)
+        )
+        .slice(0, 3)
+        .map((diagram) => ({
+          label: String(diagram.label),
+          source: String(diagram.source).slice(0, 1100),
+        }));
+    }
+    return { repo, files, baseline };
+  } catch {
+    return { repo: "", files: [], baseline: [] };
+  }
+}
 
 export async function loadDesignContext(companyId: string): Promise<{
   components: string[];
@@ -533,10 +610,14 @@ export async function runDiagramSuite(
   if (options.onlyMissing && existing.length >= specs.length) return existing;
   const keep = new Set(existing.map((diagram) => diagram.kind));
   const design = await loadDesignContext(ctx.request.companyId);
-  const integrations = [
-    ctx.repo ? `GitHub repo ${ctx.repo}` : "",
-    "Jira",
-  ].filter(Boolean);
+  const codeContext = await loadCodeContext(
+    ctx.request.companyId,
+    ctx.request.title,
+    ctx.request.description
+  );
+  // Never inject GitHub/Jira/delivery tooling into application UMLs. Real
+  // integrations should be evidenced by the repository code context instead.
+  const integrations: string[] = [];
 
   const input: DiagramInput = {
     title: ctx.request.title,
@@ -599,7 +680,24 @@ export async function runDiagramSuite(
               "Screens:",
               input.screens.length ? input.screens.map((s) => `- ${s}`).join("\n") : "(none recorded)",
               "",
-              `Integrations: ${integrations.join(", ")}`,
+              "Repository code context (ground every diagram in this real code):",
+              codeContext.repo ? `Repository: ${codeContext.repo}` : "Repository: (synced code snapshot)",
+              "Real source files (prioritised for this request):",
+              codeContext.files.length
+                ? codeContext.files.map((file) => `- ${file}`).join("\n")
+                : "(no source file list available)",
+              "",
+              ...(codeContext.baseline.length
+                ? [
+                    "Existing code-grounded baseline diagrams (keep the same real system vocabulary):",
+                    ...codeContext.baseline.flatMap((diagram) => [
+                      `### ${diagram.label}`,
+                      diagram.source,
+                    ]),
+                    "",
+                  ]
+                : []),
+              "Important: describe the application's code and runtime workings. Do NOT include GitHub, Jira, CI/CD, pull requests, sprints, backlogs, BA/developer/delivery-team roles or project tracking unless the user request explicitly changes those tools.",
               "",
               `Draw these kinds: ${batch.map((spec) => spec.kind).join(", ")}.`,
             ].join("\n"),
@@ -621,6 +719,20 @@ export async function runDiagramSuite(
       );
     }
     drafts = normalizeDiagramDrafts({ diagrams: collected }, input);
+    // Guard against project-tooling leaking into application UMLs.
+    if (!mentionsProjectTooling(`${input.title} ${input.description}`)) {
+      const fallbacks = fallbackDiagrams(input);
+      drafts = drafts.map((draft) => {
+        if (!mentionsProjectTooling(`${draft.title} ${draft.source} ${draft.notes}`)) return draft;
+        const fallback = fallbacks.find((item) => item.kind === draft.kind);
+        return fallback
+          ? {
+              ...fallback,
+              notes: `${fallback.notes} (Model draft referenced delivery tooling, so the code-grounded fallback was used.)`,
+            }
+          : draft;
+      });
+    }
   } catch (err) {
     runError = (err as Error).message;
     drafts = fallbackDiagrams(input);

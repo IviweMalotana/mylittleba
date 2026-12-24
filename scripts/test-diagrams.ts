@@ -11,6 +11,7 @@ import {
   diagramLabel,
   diagramNotes,
   fallbackDiagrams,
+  mentionsProjectTooling,
   normalizeDiagramDrafts,
   sanitizeDiagramSource,
   type DiagramInput,
@@ -32,7 +33,7 @@ const input: DiagramInput = {
   steps: ["Add export route", "Add button", "Test permissions"],
   components: ["Button", "OrdersTable"],
   screens: ["Orders list"],
-  integrations: ["GitHub", "Jira"],
+  integrations: ["Payments provider"],
 };
 
 console.log("\ndiagrams\n");
@@ -84,7 +85,7 @@ check("sequence fallback has actors and responses", byKind("sequence").source.in
 check("ERD fallback declares entities and cardinality", byKind("erd").source.includes("||--o{"));
 check("class fallback declares classes", byKind("class").source.includes("class Request"));
 check("architecture fallback uses real components", byKind("architecture").source.includes("OrdersTable"));
-check("architecture fallback uses integrations", byKind("architecture").source.includes("GitHub"));
+check("architecture fallback uses integrations", byKind("architecture").source.includes("Payments provider"));
 check("org fallback names the sponsor and teams", /sponsor/i.test(byKind("org").source) && /Engineering/.test(byKind("org").source));
 check("capability fallback groups domains", (byKind("capability").source.match(/subgraph/g) ?? []).length >= 3);
 check("mind map fallback has a root and branches", byKind("mindmap").source.startsWith("mindmap") && /root\(\(/.test(byKind("mindmap").source));
@@ -128,6 +129,11 @@ check("accepts ER diagrams", Boolean(sanitizeDiagramSource("erDiagram\nA ||--o{ 
 check("accepts journey diagrams", Boolean(sanitizeDiagramSource("journey\n  section A\n    Step: 3: User")));
 check("accepts mind maps", Boolean(sanitizeDiagramSource("mindmap\n  root((Scope))\n    Branch")));
 check("caps very long sources", (sanitizeDiagramSource("flowchart TD\n" + "A-->B\n".repeat(3000)) ?? "").length <= 8000);
+
+console.log("\nproject tooling guard");
+check("GitHub/Jira are detected as project tooling", mentionsProjectTooling("participant Jira") && mentionsProjectTooling("GitHub Repo CI"));
+check("ordinary application wording is not flagged", !mentionsProjectTooling("participant Checkout and Delivery Formatter"));
+check("participant is not mistaken for CI", !/\bCI\b/.test("participant"));
 
 console.log("\nnormalizeDiagramDrafts");
 const filled = normalizeDiagramDrafts({ diagrams: [{ kind: "process", title: "Custom", source: "flowchart TD\nX-->Y", notes: "custom" }] }, input);
