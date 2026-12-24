@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { safeNext } from "@/lib/safe-next";
 import { cookies } from "next/headers";
 import { env, features } from "@/lib/env";
 import { getCurrentUser, can } from "@/lib/auth";
@@ -26,7 +27,7 @@ export async function GET(req: NextRequest) {
   const nextCookie = jar.get("jira_oauth_next")?.value ?? "";
   jar.delete("jira_oauth_state");
   jar.delete("jira_oauth_next");
-  const nextPath = /^\/(?!\/)/.test(nextCookie) ? nextCookie : "/integrations/jira";
+  const nextPath = safeNext(nextCookie, "/integrations/jira");
   const back = (stateValue: string) =>
     `${nextPath}${nextPath.includes("?") ? "&" : "?"}jira=${stateValue}`;
 

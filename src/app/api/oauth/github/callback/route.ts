@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { safeNext } from "@/lib/safe-next";
 import { cookies } from "next/headers";
 import { env, features } from "@/lib/env";
 import { getCurrentUser, can } from "@/lib/auth";
@@ -81,7 +82,7 @@ export async function GET(req: NextRequest) {
       .catch(() => null);
     const nextCookie = (await cookies()).get("gh_oauth_next")?.value ?? "";
     (await cookies()).delete("gh_oauth_next");
-    const nextPath = /^\/(?!\/)/.test(nextCookie) ? nextCookie : "/settings";
+    const nextPath = safeNext(nextCookie, "/settings");
     const destination = `${nextPath}${nextPath.includes("?") ? "&" : "?"}connected=1`;
     return NextResponse.redirect(new URL(destination, env.APP_URL));
   } catch {

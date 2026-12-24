@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { safeNext } from "@/lib/safe-next";
 import { cookies } from "next/headers";
 import { env, features } from "@/lib/env";
 import { getCurrentUser, can } from "@/lib/auth";
@@ -20,7 +21,7 @@ export async function GET(req: NextRequest) {
   const nextCookie = jar.get("figma_oauth_next")?.value ?? "";
   jar.delete("figma_oauth_state");
   jar.delete("figma_oauth_next");
-  const nextPath = /^\/(?!\/)/.test(nextCookie) ? nextCookie : "/settings";
+  const nextPath = safeNext(nextCookie, "/settings");
   const back = (stateValue: string) =>
     `${nextPath}${nextPath.includes("?") ? "&" : "?"}figma=${stateValue}`;
 

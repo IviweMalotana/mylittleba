@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { safeNext } from "@/lib/safe-next";
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { requireUser } from "@/lib/guards";
@@ -29,7 +30,7 @@ export async function connectFigma(formData: FormData): Promise<void> {
   const prototypeUrl = String(formData.get("prototype") ?? "").trim() || null;
   const tokenInput = String(formData.get("token") ?? "").trim();
   const nextRaw = String(formData.get("next") ?? "");
-  const base = /^\/(?!\/)/.test(nextRaw) ? nextRaw : "/settings";
+  const base = safeNext(nextRaw, "/settings");
   const back = (state: string) =>
     `${base}${base.includes("?") ? "&" : "?"}figma=${state}`;
 

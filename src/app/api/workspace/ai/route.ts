@@ -4,15 +4,23 @@ import { getCurrentUser, can } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
 import { getWorkspaceAiSettings } from "@/lib/ai/workspace-ai";
+import { isPublicHttpUrl } from "@/lib/net/safe-url";
 
 export const dynamic = "force-dynamic";
 
-function validBaseUrl(value: string): boolean {
+async function validBaseUrl(value: string): Promise<boolean> {
   if (!value) return true;
   try {
     const url = new URL(value);
-    if (url.protocol === "https:") return true;
-    return url.protocol === "http:" && /^(localhost|127\.0\.0\.1)$/i.test(url.hostname);
+    if (url.protocol === "https:") return await isPublicHttpUrl(url.toString());
+    if (url.protocol === "http:") {
+      // Localhost HTTP is only tolerated outside production. In production the
+      // server-side AI call must target a public https endpoint (no SSRF to
+      // cloud metadata, loopback or Railway private networking).
+      if (process.env.NODE_ENV === "production") return false;
+      return /^(localhost|127\.0\.0\.1)$/i.test(url.hostname);
+    }
+    return false;
   } catch {
     return false;
   }
@@ -51,9 +59,9 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         { status: 400 }
       );
     }
-    if (!validBaseUrl(rawBaseUrl)) {
+    if (!(await validBaseUrl(rawBaseUrl))) {
       return NextResponse.json(
-        { ok: false, error: "Enter a valid https:// base URL (or localhost in development)." },
+        { ok: false, error: "Enter a public https:// base URL (localhost is only allowed in development)." },
         { status: 400 }
       );
     }

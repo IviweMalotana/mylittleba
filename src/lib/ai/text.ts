@@ -2,6 +2,7 @@ import https from "https";
 import { env, features } from "../env";
 import { currentAiUsage, recordAiUsage } from "./usage";
 import { defaultWorkspaceAiConfig, resolveWorkspaceAiConfig } from "./workspace-ai";
+import { assertPublicHttpUrl } from "../net/safe-url";
 
 /**
  * The single text-generation choke point for MyLittleBA.
@@ -142,6 +143,15 @@ async function deepSeekText(args: {
     throw new Error(
       "No AI provider configured. Add your own API key in workspace info or set DEEPSEEK_API_KEY on the server."
     );
+  }
+  // Re-check at call time too: a workspace could have stored a private endpoint
+  // before validation was added, or DNS could later point somewhere internal.
+  if (process.env.NODE_ENV === "production") {
+    try {
+      await assertPublicHttpUrl(config.baseUrl);
+    } catch {
+      throw new Error("AI base URL must be a public https:// endpoint.");
+    }
   }
 
   let lastFinish = "unknown";

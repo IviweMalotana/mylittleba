@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { safeNext } from "@/lib/safe-next";
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { requireUser } from "@/lib/guards";
@@ -20,7 +21,7 @@ export async function connectJira(formData: FormData): Promise<void> {
   if (!can.manageCompany(user.role)) return;
 
   const nextRaw = String(formData.get("next") ?? "");
-  const next = /^\/(?!\/)/.test(nextRaw) ? nextRaw : "/integrations";
+  const next = safeNext(nextRaw, "/integrations");
   const back = (state: string) =>
     `${next}${next.includes("?") ? "&" : "?"}jira=${state}`;
 

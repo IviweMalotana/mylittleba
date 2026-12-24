@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { safeNext } from "@/lib/safe-next";
 import { revalidatePath } from "next/cache";
 import { env } from "@/lib/env";
 import { getCurrentUser, can } from "@/lib/auth";
@@ -23,6 +24,6 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   revalidatePath("/dashboard");
   revalidatePath("/", "layout");
   const nextRaw = String(form.get("next") ?? "/dashboard");
-  const next = /^\/(?!\/)/.test(nextRaw) ? nextRaw : "/dashboard";
+  const next = safeNext(nextRaw, "/dashboard");
   return NextResponse.redirect(new URL(next, env.APP_URL), 303);
 }

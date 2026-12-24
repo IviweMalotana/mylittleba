@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { safeNext } from "@/lib/safe-next";
 import { cookies } from "next/headers";
 import crypto from "crypto";
 import { env, features } from "@/lib/env";
@@ -20,7 +21,7 @@ export async function GET(req: NextRequest) {
   }
 
   const nextParam = req.nextUrl.searchParams.get("next") ?? "";
-  const next = /^\/(?!\/)/.test(nextParam) ? nextParam : "";
+  const next = safeNext(nextParam, "");
   if (next) {
     (await cookies()).set("gh_oauth_next", next, {
       httpOnly: true,

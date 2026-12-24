@@ -21,6 +21,9 @@ check("a query string is kept", safeNext("/console?x=1") === "/console?x=1");
 check("an absolute URL falls back", safeNext("https://evil.example") === "/dashboard");
 check("a protocol-relative URL falls back", safeNext("//evil.example") === "/dashboard");
 check("a backslash path falls back", safeNext("/a\\b") === "/dashboard");
+check("the leading-backslash open-redirect trick falls back", safeNext("/\\evil.example") === "/dashboard");
+check("an encoded backslash falls back", safeNext("/%5cevil.example") === "/dashboard");
+check("control characters fall back", safeNext("/ok" + String.fromCharCode(13) + String.fromCharCode(10) + "Location: https://evil.example") === "/dashboard");
 check("an empty value falls back", safeNext(null) === "/dashboard");
 check("a bare word falls back", safeNext("console") === "/dashboard");
 

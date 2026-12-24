@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { safeNext } from "@/lib/safe-next";
 import { revalidatePath } from "next/cache";
 import { env } from "@/lib/env";
 import { chooseWorkspaceRepo } from "@/app/actions/workspace";
@@ -12,7 +13,7 @@ export const dynamic = "force-dynamic";
 export async function POST(req: NextRequest): Promise<NextResponse> {
   const form = await req.formData();
   const nextRaw = String(form.get("next") ?? "/settings");
-  const next = /^\/(?!\/)/.test(nextRaw) ? nextRaw : "/settings";
+  const next = safeNext(nextRaw, "/settings");
   await chooseWorkspaceRepo(form);
   revalidatePath("/settings");
   revalidatePath("/onboarding");

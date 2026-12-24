@@ -83,15 +83,19 @@ export async function createSession(payload: SessionPayload): Promise<void> {
     path: "/",
     maxAge: SESSION_MAX_SECONDS,
   });
-  // Also write the pre-rename cookie name while sessions migrate; some
-  // request paths (server actions) have shown a preference for it.
-  (await cookies()).set("baton_session", token, {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: SECURE_COOKIES,
-    path: "/",
-    maxAge: SESSION_MAX_SECONDS,
-  });
+  // Outside production keep writing the pre-rename cookie for local scripts.
+  // Production writes only the origin-locked `__Host-` session cookie; old
+  // legacy cookies remain readable until they expire, but new sessions cannot
+  // be shadowed by a non-__Host cookie.
+  if (!PRODUCTION) {
+    (await cookies()).set("baton_session", token, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: SECURE_COOKIES,
+      path: "/",
+      maxAge: SESSION_MAX_SECONDS,
+    });
+  }
   (await cookies()).set(ACTIVE_COOKIE, String(Date.now()), {
     httpOnly: true,
     sameSite: "lax",

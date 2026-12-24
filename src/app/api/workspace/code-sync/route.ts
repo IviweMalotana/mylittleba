@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { safeNext } from "@/lib/safe-next";
 import { revalidatePath } from "next/cache";
 import { env } from "@/lib/env";
 import { getCurrentUser, can } from "@/lib/auth";
@@ -15,7 +16,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   }
   const form = await req.formData();
   const nextRaw = String(form.get("next") ?? "/settings");
-  const next = /^\/(?!\/)/.test(nextRaw) ? nextRaw : "/settings";
+  const next = safeNext(nextRaw, "/settings");
   try {
     await runCodeSync(user.companyId);
     revalidatePath("/settings");

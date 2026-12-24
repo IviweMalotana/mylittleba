@@ -1,6 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { safeNext } from "@/lib/safe-next";
 import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/guards";
 import { can } from "@/lib/auth";
@@ -109,7 +110,7 @@ export async function deleteFeatureEnvironment(formData: FormData): Promise<void
   revalidatePath(`/requests/${requestId}`);
   revalidatePath("/design");
   const nextRaw = String(formData.get("next") ?? `/requests/${requestId}`);
-  const next = /^\/(?!\/)/.test(nextRaw) ? nextRaw : `/requests/${requestId}`;
+  const next = safeNext(nextRaw, `/requests/${requestId}`);
   redirect(next);
 }
 
@@ -159,6 +160,6 @@ export async function retryBaselineEnvironment(formData: FormData): Promise<void
   revalidatePath("/design");
   revalidatePath("/settings");
   const nextRaw = String(formData.get("next") ?? "/design");
-  const next = /^\/(?!\/)/.test(nextRaw) ? nextRaw : "/design";
+  const next = safeNext(nextRaw, "/design");
   redirect(next);
 }

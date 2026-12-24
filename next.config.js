@@ -2,6 +2,8 @@
 const nextConfig = {
   // The dev server indicator would appear in recorded demo footage.
   devIndicators: false,
+  // Do not advertise the framework in every response.
+  poweredByHeader: false,
   reactStrictMode: true,
   async headers() {
     return [

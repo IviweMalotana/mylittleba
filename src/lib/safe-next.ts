@@ -7,7 +7,13 @@ export function safeNext(
   fallback = "/dashboard"
 ): string {
   const value = String(raw ?? "");
-  if (!value.startsWith("/") || value.startsWith("//") || value.includes("\\")) {
+  if (
+    !value.startsWith("/") ||
+    value.startsWith("//") ||
+    value.includes("\\") ||
+    /%5c/i.test(value) ||
+    /[\u0000-\u001f\u007f]/.test(value)
+  ) {
     return fallback;
   }
   return value;

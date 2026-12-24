@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { safeNext } from "@/lib/safe-next";
 import { requireUser } from "@/lib/guards";
 import { db } from "@/lib/db";
 import { features } from "@/lib/env";
@@ -18,7 +19,7 @@ export default async function JiraConnectPage(props: {
   searchParams?: Promise<{ next?: string; jira?: string }>;
 }) {
   const searchParams = await props.searchParams;
-  const next = /^\/(?!\/)/.test(searchParams?.next ?? "") ? searchParams?.next : "";
+  const next = typeof searchParams?.next === "string" ? safeNext(searchParams.next, "") : "";
   const message = searchParams?.jira ? JIRA_ERRORS[searchParams.jira] ?? null : null;
   const user = await requireUser();
   const existing = await db.jiraConnection.findUnique({

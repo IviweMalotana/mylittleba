@@ -1,6 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { safeNext as resolveSafeNext } from "@/lib/safe-next";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/lib/db";
@@ -373,6 +374,6 @@ export async function deleteRequest(formData: FormData): Promise<void> {
   revalidatePath("/requests");
   revalidatePath("/", "layout");
   const nextRaw = String(formData.get("next") ?? "/dashboard");
-  const safeNext = /^\/(?!\/)/.test(nextRaw) ? nextRaw : "/dashboard";
-  redirect(safeNext.startsWith(`/requests/${requestId}`) ? "/dashboard" : safeNext);
+  const target = resolveSafeNext(nextRaw, "/dashboard");
+  redirect(target.startsWith(`/requests/${requestId}`) ? "/dashboard" : target);
 }

@@ -1,5 +1,6 @@
 "use server";
 
+import crypto from "crypto";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/lib/db";
@@ -44,8 +45,10 @@ export async function addMember(
   let tempPassword: string | null = null;
 
   if (!user) {
-    // Deterministic-ish placeholder password the admin shares out-of-band.
-    tempPassword = `mylittleba-${Buffer.from(email).toString("hex").slice(0, 8)}`;
+    // Random one-time password, shared out-of-band by the admin. Never derive
+    // this from the email: that would let anyone precompute the password before
+    // the invite is used.
+    tempPassword = `mylittleba-${crypto.randomBytes(9).toString("base64url")}`;
     user = await db.user.create({
       data: { email, name: name ?? null, passwordHash: await hashPassword(tempPassword) },
     });
