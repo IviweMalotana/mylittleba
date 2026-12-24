@@ -111,7 +111,6 @@ export default async function RequestDetail(
     select: { githubConnected: true, githubDefaultRepo: true, appBaseUrl: true },
   });
   const repoReady = Boolean(company?.githubConnected && company.githubDefaultRepo);
-  const baselineUrl = baselineEnvironment?.url || company?.appBaseUrl?.trim() || null;
   const syncReady = repoReady ? syncComplete(await listWorkspaceOutputs(user.companyId)) : false;
   const [featureEnvironment, latestFeatureEnvironment, baselineEnvironment] = await Promise.all([
     db.previewEnvironment.findFirst({
@@ -127,6 +126,7 @@ export default async function RequestDetail(
       orderBy: { createdAt: "desc" },
     }),
   ]);
+  const baselineUrl = baselineEnvironment?.url || company?.appBaseUrl?.trim() || null;
 
   const displayKinds = FEATURE_CHANGE_KINDS.filter((kind) => kind !== "demo");
   const byKind = new Map(request.featureChanges.map((change) => [change.kind, change]));
