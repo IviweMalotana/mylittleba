@@ -10,7 +10,7 @@ import {
 import { features } from "./env";
 import { aiReady, completeJson } from "./ai/text";
 import { buildUxRule } from "./agents/stories";
-import { mentionsProjectTooling } from "./agents/diagrams";
+import { diagramMeetsDefinition, mentionsProjectTooling } from "./agents/diagrams";
 import {
   buildFeatureDemoHtml,
   type DemoBaselineScreen,
@@ -1182,12 +1182,13 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
     // Application UMLs must model the product's real code/runtime. Filter out
     // project-tooling diagrams (GitHub/Jira/CI/sprints) unless the request
     // itself is explicitly about those tools.
-    const candidateDiagrams = mentionsProjectTooling(rawRequestText)
-      ? ctx.diagrams
-      : ctx.diagrams.filter(
-          (diagram) =>
-            !mentionsProjectTooling(`${diagram.title} ${diagram.source} ${diagram.notes}`)
-        );
+    const allowTooling = mentionsProjectTooling(rawRequestText);
+    const candidateDiagrams = ctx.diagrams.filter((diagram) => {
+      if (!diagramMeetsDefinition(diagram.kind, diagram.source, diagram.title, { allowTooling })) {
+        return false;
+      }
+      return allowTooling || !mentionsProjectTooling(`${diagram.notes}`);
+    });
     const rawPairs = affected.map((baseline) => {
       const key = `${baseline.label} ${baseline.source}`.toLowerCase();
       const kindScore = (diagram: { kind: string; title: string }) => {

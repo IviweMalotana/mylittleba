@@ -37,21 +37,107 @@ export interface DiagramSpec {
   step: string;
   /** Mermaid root keyword the source must start with. */
   root: string;
+  /** What this diagram must actually communicate; used in prompts and validation. */
+  definition: string;
 }
 
 export const DIAGRAM_SPECS: DiagramSpec[] = [
-  { kind: "process", label: "Process flow", step: "Drawing the end-to-end process flow", root: "flowchart" },
-  { kind: "journey", label: "User journey", step: "Drawing the user journey", root: "journey" },
-  { kind: "bpmn", label: "BPMN lanes", step: "Drawing the BPMN-style swimlanes", root: "flowchart" },
-  { kind: "state", label: "State machine", step: "Drawing the state machine", root: "stateDiagram-v2" },
-  { kind: "sequence", label: "Sequence", step: "Drawing the interaction sequence", root: "sequenceDiagram" },
-  { kind: "erd", label: "Data model", step: "Drawing the entity relationship model", root: "erDiagram" },
-  { kind: "class", label: "Class model", step: "Drawing the class model", root: "classDiagram" },
-  { kind: "architecture", label: "Architecture", step: "Drawing the architecture view", root: "flowchart" },
-  { kind: "org", label: "Org chart", step: "Drawing the organisation chart", root: "flowchart" },
-  { kind: "capability", label: "Capability map", step: "Mapping business capabilities", root: "flowchart" },
-  { kind: "mindmap", label: "Scope mind map", step: "Drawing the scope mind map", root: "mindmap" },
-  { kind: "cross-org", label: "Cross-org impact", step: "Mapping departments, training and process changes", root: "flowchart" },
+  {
+    kind: "process",
+    label: "Process flow",
+    step: "Drawing the end-to-end process flow",
+    root: "flowchart",
+    definition:
+      "The actual user/system workflow for this change through real screens, routes and services, with trigger, outcome and error/rework branch.",
+  },
+  {
+    kind: "journey",
+    label: "User journey",
+    step: "Drawing the user journey",
+    root: "journey",
+    definition:
+      "The affected user's stages and sentiment inside the product, with real screen touchpoints and scored steps.",
+  },
+  {
+    kind: "bpmn",
+    label: "BPMN lanes",
+    step: "Drawing the BPMN-style swimlanes",
+    root: "flowchart",
+    definition:
+      "Swimlanes across the real user roles and application layers (UI, route/action, service/lib, data) that execute the change.",
+  },
+  {
+    kind: "state",
+    label: "State machine",
+    step: "Drawing the state machine",
+    root: "stateDiagram-v2",
+    definition:
+      "Real application/domain states and named transitions for the affected feature, with an initial and terminal/error state — not a ticket lifecycle.",
+  },
+  {
+    kind: "sequence",
+    label: "Sequence",
+    step: "Drawing the interaction sequence",
+    root: "sequenceDiagram",
+    definition:
+      "Runtime call order Actor -> UI page/component -> route/server action/API -> service/lib -> data store or real external dependency, including responses and side effects.",
+  },
+  {
+    kind: "erd",
+    label: "Data model",
+    step: "Drawing the entity relationship model",
+    root: "erDiagram",
+    definition:
+      "Real records/tables (attributes, keys, cardinality) that this change reads, writes or reuses; never invented project-management entities.",
+  },
+  {
+    kind: "class",
+    label: "Class model",
+    step: "Drawing the class model",
+    root: "classDiagram",
+    definition:
+      "Real classes/modules/components/services with their key fields, functions/methods and relationships from the affected code.",
+  },
+  {
+    kind: "architecture",
+    label: "Architecture",
+    step: "Drawing the architecture view",
+    root: "flowchart",
+    definition:
+      "Runtime architecture from UI components -> routes/actions/APIs -> services/lib -> data store, including only integrations evidenced by this repository.",
+  },
+  {
+    kind: "org",
+    label: "Org chart",
+    step: "Drawing the organisation chart",
+    root: "flowchart",
+    definition:
+      "The product's real user roles/actors and where they interact with the affected screens or feature — not the software delivery team.",
+  },
+  {
+    kind: "capability",
+    label: "Capability map",
+    step: "Mapping business capabilities",
+    root: "flowchart",
+    definition:
+      "The product capabilities/screens/modules touched by this change, grouped into domains that exist in this repository.",
+  },
+  {
+    kind: "mindmap",
+    label: "Scope mind map",
+    step: "Drawing the scope mind map",
+    root: "mindmap",
+    definition:
+      "A scope tree rooted at the change, branching into the real affected files/modules, behaviours, states, data and risks.",
+  },
+  {
+    kind: "cross-org",
+    label: "Cross-org impact",
+    step: "Mapping departments, training and process changes",
+    root: "flowchart",
+    definition:
+      "Customer touchpoints and business functions affected by this application change, plus the operational/copy/process updates each needs.",
+  },
 ];
 
 export const DIAGRAM_KINDS: DiagramKind[] = DIAGRAM_SPECS.map((spec) => spec.kind);
@@ -429,13 +515,107 @@ export function sanitizeDiagramSource(raw: unknown): string | null {
   return source;
 }
 
+export interface DiagramValidationOptions {
+  /** Require at least one repo/request-specific term in the diagram. */
+  groundingTerms?: string[];
+  /** Set true only when the request itself is about delivery tooling. */
+  allowTooling?: boolean;
+}
+
+/**
+ * Check that a Mermaid source actually is the kind of diagram promised by the
+ * catalogue: correct Mermaid root, required structural markers, no project
+ * tooling (unless requested) and grounded in real repository terms.
+ */
+export function validateDiagramDraft(
+  kind: DiagramKind | string,
+  rawSource: unknown,
+  title = "",
+  options: DiagramValidationOptions = {}
+): { ok: boolean; reason?: string } {
+  const spec = DIAGRAM_SPECS.find((item) => item.kind === kind);
+  if (!spec) return { ok: false, reason: `unknown diagram kind: ${kind}` };
+  const source = sanitizeDiagramSource(rawSource);
+  if (!source) return { ok: false, reason: "invalid or unsafe Mermaid source" };
+  if (!new RegExp(`^${spec.root}\\b`).test(source)) {
+    return { ok: false, reason: `${kind} must start with ${spec.root}` };
+  }
+  const hasArrow = /-->|-.->|==>/.test(source);
+  switch (kind) {
+    case "sequence":
+      if (!/^\s*(?:participant|actor)\b/m.test(source)) {
+        return { ok: false, reason: "sequence needs participant/actor declarations" };
+      }
+      if (!/->>/.test(source) || !/-->>/.test(source)) {
+        return { ok: false, reason: "sequence needs calls and responses (->> and -->>)" };
+      }
+      break;
+    case "erd":
+      if (!/(\|\|--o\{|\|\|--o\||\}o--\|\||\|\|--\|\|)/.test(source)) {
+        return { ok: false, reason: "ERD needs a relationship with cardinality" };
+      }
+      break;
+    case "class":
+      if (!/^\s*class\s+\w+/m.test(source)) {
+        return { ok: false, reason: "class model needs at least one class" };
+      }
+      if (!/(-->|--\|>|\.\.>|--\*|o--)/.test(source)) {
+        return { ok: false, reason: "class model needs relationships between classes" };
+      }
+      break;
+    case "state":
+      if (!/\[\*\]/.test(source) || !/-->/.test(source)) {
+        return { ok: false, reason: "state machine needs [*] and transitions" };
+      }
+      break;
+    case "journey":
+      if (!/^\s*section\b/m.test(source) || !/:\s*\d+\s*:/.test(source)) {
+        return { ok: false, reason: "user journey needs sections and scored steps" };
+      }
+      break;
+    case "mindmap":
+      if (!/root\(\(/.test(source)) {
+        return { ok: false, reason: "mindmap needs a root((...)) node" };
+      }
+      break;
+    default:
+      if (!hasArrow) return { ok: false, reason: `${kind} needs connected nodes` };
+      if (source.split(/\r?\n/).filter((line) => line.trim()).length < 3) {
+        return { ok: false, reason: `${kind} is too thin to explain the workflow` };
+      }
+  }
+  if (!options.allowTooling && mentionsProjectTooling(`${title} ${source}`)) {
+    return { ok: false, reason: "application diagram must not mention delivery/project tooling" };
+  }
+  if (options.groundingTerms && options.groundingTerms.length > 0) {
+    const haystack = `${title} ${source}`.toLowerCase();
+    const grounded = options.groundingTerms.some(
+      (term) => term.length >= 3 && haystack.includes(term.toLowerCase())
+    );
+    if (!grounded) {
+      return { ok: false, reason: "diagram is not grounded in repository or request terms" };
+    }
+  }
+  return { ok: true };
+}
+
+export function diagramMeetsDefinition(
+  kind: string,
+  source: unknown,
+  title = "",
+  options: DiagramValidationOptions = {}
+): boolean {
+  return validateDiagramDraft(kind, source, title, options).ok;
+}
+
 /**
  * Merge model drafts with deterministic fallbacks: every kind is present
- * exactly once, in the canonical order, with a valid Mermaid root.
+ * exactly once, in the canonical order, with a valid Mermaid root and shape.
  */
 export function normalizeDiagramDrafts(
   json: unknown,
-  input: DiagramInput
+  input: DiagramInput,
+  options: DiagramValidationOptions = {}
 ): DiagramDraft[] {
   const fallbacks = fallbackDiagrams(input);
   const raw = (json as { diagrams?: unknown } | null)?.diagrams;
@@ -451,8 +631,9 @@ export function normalizeDiagramDrafts(
 
     const source = sanitizeDiagramSource(match.source);
     if (!source) return fallbacks[index];
-
     const title = sanitizeLabel(String(match.title ?? "").trim(), 90) || fallbacks[index].title;
+    const validation = validateDiagramDraft(spec.kind, source, title, options);
+    if (!validation.ok) return fallbacks[index];
     return {
       kind: spec.kind,
       title,
@@ -591,6 +772,45 @@ export async function loadDesignContext(companyId: string): Promise<{
   };
 }
 
+const GROUNDING_STOP = new Set([
+  "flowchart", "graph", "subgraph", "end", "class", "classdiagram", "sequencediagram",
+  "erdiagram", "statediagram", "participant", "actor", "autonumber", "string", "number",
+  "boolean", "datetime", "optional", "section", "title", "journey", "mindmap", "root",
+  "edge", "node", "nodes", "label", "labels", "style", "link", "click", "that", "this",
+  "with", "from", "into", "when", "then", "should", "must", "have", "been", "will", "your",
+  "their", "they", "them", "about", "after", "before", "under", "over", "also", "only",
+  "more", "most", "each", "such", "than", "true", "false", "null", "none", "user", "users",
+  "system", "systems", "page", "pages", "screen", "screens", "component", "components",
+  "service", "services", "module", "modules", "route", "routes", "data", "database", "store",
+  "app", "application", "interface", "request", "response", "client", "server", "state",
+  "states", "flow", "process", "feature", "change", "update", "updates", "add", "adds",
+  "added", "make", "makes", "using", "used", "work", "works", "working", "actual", "real",
+  "runtime", "existing", "current", "new", "src", "lib", "components", "prisma", "schema",
+  "index", "layout", "page", "route", "file", "files",
+]);
+
+function addGroundingTerms(target: Set<string>, text: string): void {
+  for (const match of text.toLowerCase().matchAll(/[a-z][a-z0-9]{3,}/g)) {
+    const term = match[0];
+    if (!GROUNDING_STOP.has(term)) target.add(term);
+  }
+}
+
+function buildGroundingTerms(
+  codeContext: { repo: string; files: string[]; baseline: Array<{ label: string; source: string }> },
+  design: { components: string[]; screens: string[] },
+  input: DiagramInput
+): string[] {
+  const terms = new Set<string>();
+  addGroundingTerms(terms, `${input.title} ${input.description}`);
+  addGroundingTerms(terms, `${input.components.join(" ")} ${input.screens.join(" ")}`);
+  addGroundingTerms(terms, `${codeContext.repo} ${codeContext.files.join(" ")}`);
+  for (const diagram of codeContext.baseline) {
+    addGroundingTerms(terms, `${diagram.label} ${diagram.source}`);
+  }
+  return [...terms].slice(0, 400);
+}
+
 /** Generate (or regenerate) the diagram suite for a request. */
 export async function runDiagramSuite(
   ctx: AgentContext,
@@ -718,9 +938,13 @@ export async function runDiagramSuite(
         { error: failure }
       );
     }
-    drafts = normalizeDiagramDrafts({ diagrams: collected }, input);
+    const allowTooling = mentionsProjectTooling(`${input.title} ${input.description}`);
+    drafts = normalizeDiagramDrafts({ diagrams: collected }, input, {
+      allowTooling,
+      groundingTerms: buildGroundingTerms(codeContext, design, input),
+    });
     // Guard against project-tooling leaking into application UMLs.
-    if (!mentionsProjectTooling(`${input.title} ${input.description}`)) {
+    if (!allowTooling) {
       const fallbacks = fallbackDiagrams(input);
       drafts = drafts.map((draft) => {
         if (!mentionsProjectTooling(`${draft.title} ${draft.source} ${draft.notes}`)) return draft;

@@ -14,6 +14,7 @@ import {
   mentionsProjectTooling,
   normalizeDiagramDrafts,
   sanitizeDiagramSource,
+  validateDiagramDraft,
   type DiagramInput,
 } from "../src/lib/agents/diagrams";
 
@@ -135,8 +136,24 @@ check("GitHub/Jira are detected as project tooling", mentionsProjectTooling("par
 check("ordinary application wording is not flagged", !mentionsProjectTooling("participant Checkout and Delivery Formatter"));
 check("participant is not mistaken for CI", !/\bCI\b/.test("participant"));
 
+console.log("\nper-kind definitions");
+check("sequence must be a sequenceDiagram", !validateDiagramDraft("sequence", "flowchart TD\nA-->B").ok);
+check("valid sequence passes", validateDiagramDraft("sequence", "sequenceDiagram\nactor User\nparticipant UI\nUser->>UI: go\nUI-->>User: done").ok);
+check("sequence without responses fails", !validateDiagramDraft("sequence", "sequenceDiagram\nparticipant A\nparticipant B\nA->>B: call").ok);
+check("ERD needs cardinality", !validateDiagramDraft("erd", "erDiagram\nA ||--o{ B : has").ok === false);
+check("ERD with cardinality passes", validateDiagramDraft("erd", "erDiagram\nA ||--o{ B : has").ok);
+check("class needs classes and relations", !validateDiagramDraft("class", "flowchart TD\nA-->B").ok);
+check("state needs initial marker and transitions", !validateDiagramDraft("state", "stateDiagram-v2\nA-->B").ok);
+check("journey needs sections and scores", !validateDiagramDraft("journey", "journey\n  title x").ok);
+check("mindmap needs root((...))", !validateDiagramDraft("mindmap", "mindmap\n  A").ok);
+check("tooling is rejected unless allowed", !validateDiagramDraft("architecture", "flowchart LR\n UI-->GH[GitHub CI]\n UI-->J[Jira]").ok);
+check("tooling allowed when explicitly requested", validateDiagramDraft("architecture", "flowchart LR\n UI-->GH[GitHub CI]\n UI-->J[Jira]", "", { allowTooling: true }).ok);
+check("ungrounded generic diagram is rejected", !validateDiagramDraft("process", "flowchart TD\nA[Start]-->B[Do thing]\nB-->C[Done]", "", { groundingTerms: ["checkout", "delivery"] }).ok);
+check("grounded diagram passes", validateDiagramDraft("process", "flowchart TD\nA[Checkout]-->B[Delivery]\nB-->C[Done]", "", { groundingTerms: ["checkout", "delivery"] }).ok);
+check("every catalogue kind has a definition", DIAGRAM_SPECS.every((s) => typeof s.definition === "string" && s.definition.length > 20));
+
 console.log("\nnormalizeDiagramDrafts");
-const filled = normalizeDiagramDrafts({ diagrams: [{ kind: "process", title: "Custom", source: "flowchart TD\nX-->Y", notes: "custom" }] }, input);
+const filled = normalizeDiagramDrafts({ diagrams: [{ kind: "process", title: "Custom", source: "flowchart TD\nX-->Y\nY-->Z", notes: "custom" }] }, input);
 check("always returns one diagram per kind", filled.length === DIAGRAM_SPECS.length);
 check("uses the model's valid diagram", filled[0].source.includes("X-->Y") && filled[0].title === "Custom");
 check("fills missing kinds from fallbacks", filled.slice(1).every((d) => d.source.length > 0));
