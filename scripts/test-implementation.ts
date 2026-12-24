@@ -98,6 +98,18 @@ check(
   evaluateScenario({ when: "I open /missing", then: 'I see "Order summary"' }, 0, evidence).status === "not_automated"
 );
 check(
+  "a scenario without an explicit route is not automated even if / was checked",
+  evaluateScenario({ when: "I open the product page", then: 'I see "Welcome"' }, 0, evidence).status === "not_automated"
+);
+check(
+  "an interaction scenario is not automated from a static page load",
+  evaluateScenario({ when: "I select United Kingdom on /checkout", then: 'I see "Order summary"' }, 0, evidence).status === "not_automated"
+);
+check(
+  "a template placeholder assertion is not automated",
+  evaluateScenario({ when: "I open /checkout", then: 'I see "Arrives in {range} days"' }, 0, evidence).status === "not_automated"
+);
+check(
   "a failed route fails its scenario",
   evaluateScenario(
     { when: "I open /broken", then: 'I see "Order summary"' },

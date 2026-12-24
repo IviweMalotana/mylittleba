@@ -229,26 +229,51 @@ export function evaluateScenario(
     then: scenario.then || "",
     route,
   };
-  const evidence = route
-    ? evidenceByRoute.get(route) ?? evidenceByRoute.get(route.replace(/\/+$/, "") || "/")
-    : evidenceByRoute.get("/");
+  if (!route) {
+    return {
+      ...base,
+      status: "not_automated",
+      detail: "No explicit route (a /path) was named in the scenario, so it needs human/PR review.",
+    };
+  }
+  const evidence = evidenceByRoute.get(route) ?? evidenceByRoute.get(route.replace(/\/+$/, "") || "/");
   if (!evidence) {
     return {
       ...base,
       status: "not_automated",
-      detail: route
-        ? `Route ${route} was not visited by the automated run, so this scenario needs human/PR review.`
-        : "No route could be mapped from this scenario, so it needs human/PR review.",
+      detail: `Route ${route} was not visited by the automated run, so this scenario needs human/PR review.`,
     };
   }
   if (!evidence.passed) {
     return {
       ...base,
       status: "failed",
-      detail: `Route ${route ?? evidence.route} did not render: ${evidence.error ?? `HTTP ${evidence.status}`}`,
+      detail: `Route ${evidence.route} did not render: ${evidence.error ?? `HTTP ${evidence.status}`}`,
+    };
+  }
+  // A static page load cannot faithfully execute interaction/state setup like
+  // selecting a country, adding to cart or opening an email. Leave those to a
+  // human/PR reviewer instead of reporting a misleading pass or fail.
+  const setupText = `${scenario.given ?? ""} ${scenario.when ?? ""}`.toLowerCase();
+  if (
+    /\b(select|selecting|enter(?:ed|ing)?|type|fill|click|press|submit|clear(?:ing)?|scroll|add(?:ed|ing)?|remove|upload|email|inbox|logged in|logged out|signed in|sign in|postcode|address|country field|quantity|search)\b/.test(
+      setupText
+    )
+  ) {
+    return {
+      ...base,
+      status: "not_automated",
+      detail: `Route ${evidence.route} rendered, but the scenario requires interaction/state setup and was not executed automatically; this needs human/PR review.`,
     };
   }
   const assertions = extractThenAssertions(scenario.then || "");
+  if (assertions.some((assertion) => /[{}]/.test(assertion.text))) {
+    return {
+      ...base,
+      status: "not_automated",
+      detail: `Route ${evidence.route} rendered, but the Then step contains a template placeholder (e.g. {range}) that cannot be asserted literally; this needs human/PR review.`,
+    };
+  }
   if (assertions.length === 0) {
     return {
       ...base,
