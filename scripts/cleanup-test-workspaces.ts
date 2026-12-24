@@ -72,7 +72,24 @@ async function main() {
       await db.company.delete({ where: { id: company.id } });
       console.log(`Deleted workspace ${company.id} (${company.name})`);
     }
-    console.log(`\nDeleted ${matches.length} disposable workspace(s).`);
+    // Also remove the QA login accounts left behind once they belong to no
+    // workspace and have not authored anything elsewhere.
+    const candidateEmails = new Set(
+      matches.flatMap((company) => company.members.map((m) => m.user.email))
+    );
+    let removedUsers = 0;
+    for (const email of candidateEmails) {
+      const deleted = await db.user.deleteMany({
+        where: {
+          email,
+          memberships: { none: {} },
+          createdRequests: { none: {} },
+          decisions: { none: {} },
+        },
+      });
+      removedUsers += deleted.count;
+    }
+    console.log(`\nDeleted ${matches.length} disposable workspace(s) and ${removedUsers} orphaned test user account(s).`);
   } finally {
     await db.$disconnect();
   }
