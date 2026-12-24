@@ -54,7 +54,7 @@ const HEALTH_LABELS: Record<string, string> = {
 const BATON_UPTIME_WORKFLOW =
   "https://github.com/IviweMalotana/mylittleba/actions/workflows/ops-uptime.yml";
 const BATON_BACKUP_WORKFLOW =
-  "https://github.com/IviweMalotana/mylittleba-backups/actions/workflows/ops-backup.yml";
+  "https://github.com/IviweMalotana/mylittleba/actions/workflows/ops-backup.yml";
 
 function zar(value: number): string {
   return new Intl.NumberFormat("en-ZA", {
@@ -653,7 +653,7 @@ export default async function ConsolePage() {
                 />
                 <OpsCard
                   title="Daily offsite backup"
-                  description="A private GitHub Actions workflow downloads the logical backup daily, verifies its SHA-256 and stores it as a private artifact for 90 days."
+                  description="The GitHub Actions backup workflow downloads the logical backup daily, verifies its SHA-256 and stores it as a private release asset for 90 days."
                   status={ops.backup}
                   workflowUrl={BATON_BACKUP_WORKFLOW}
                   adminUrl={ssoLink("MyLittleBA", "/admin#system")}
@@ -661,8 +661,8 @@ export default async function ConsolePage() {
               </div>
               <p className="small muted" style={{ marginTop: 16, marginBottom: 0 }}>
                 Backup source: <code>IviweMalotana/mylittleba-backups</code>{" "}
-                (private). Uptime workflow:{" "}
-                <code>IviweMalotana/mylittleba/.github/workflows/ops-uptime.yml</code>.
+                (private). Workflows:{" "}
+                <code>ops-uptime.yml</code> and <code>ops-backup.yml</code> in{" "}<code>IviweMalotana/mylittleba</code>.
                 {ops.restoreDrill.lastOkAt && (
                   <>
                     {" "}Last restore drill reported{" "}

@@ -1,0 +1,126 @@
+name: Daily offsite backup
+
+on:
+  schedule:
+    # Daily at 02:17 UTC; GitHub may delay scheduled runs under load.
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ops-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      BASE_URL: https://mylittleba.bedifferentpackaging.com
+      OPS_INGEST_SECRET: ${{ secrets.OPS_INGEST_SECRET }}
+      GH_BACKUP_TOKEN: ${{ secrets.GH_BACKUP_TOKEN }}
+      BACKUP_REPO: IviweMalotana/mylittleba-backups
+    steps:
+      - name: Download and verify logical backup
+        id: download
+        run: |
+          set -euo pipefail
+          stamp=$(date -u +%Y%m%d-%H%M%S)
+          echo "stamp=$stamp" >> "$GITHUB_OUTPUT"
+          code=$(curl -sS -L --max-time 600 -D headers.txt -o backup.json -w "%{http_code}" \
+            -H "Authorization: Bearer $OPS_INGEST_SECRET" \
+            "$BASE_URL/api/ops/backup")
+          echo "http_status=$code"
+          if [ "$code" != "200" ]; then
+            cat backup.json || true
+            exit 1
+          fi
+          expected=$(grep -i '^x-backup-sha256:' headers.txt | awk '{print $2}' | tr -d '\r' | tail -1)
+          actual=$(sha256sum backup.json | awk '{print $1}')
+          echo "sha256 expected=$expected actual=$actual"
+          test -n "$expected"
+          test "$expected" = "$actual"
+          rows=$(grep -i '^x-backup-rows:' headers.txt | awk '{print $2}' | tr -d '\r' | tail -1)
+          echo "rows=$rows"
+          gzip -9 -c backup.json > "mylittleba-backup-$stamp.json.gz"
+          ls -lh backup.json "mylittleba-backup-$stamp.json.gz"
+          rm backup.json
+
+      - name: Upload to private offsite backup repo (90-day retention)
+        id: offsite
+        env:
+          STAMP: ${{ steps.download.outputs.stamp }}
+        run: |
+          set -euo pipefail
+          test -n "$GH_BACKUP_TOKEN"
+          asset="mylittleba-backup-${STAMP}.json.gz"
+          api="https://api.github.com/repos/${BACKUP_REPO}"
+          headers=(-H "Authorization: Bearer ${GH_BACKUP_TOKEN}" -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28")
+          release=$(curl -fsS -X POST "${api}/releases" "${headers[@]}" \
+            -d "{\"tag_name\":\"backup-${STAMP}\",\"name\":\"MyLittleBA backup ${STAMP}\",\"body\":\"Daily logical backup of MyLittleBA production. Restore with scripts/db-backup.ts after verifying the checksum.\"}")
+          release_id=$(echo "$release" | jq -r '.id')
+          test -n "$release_id"
+          test "$release_id" != "null"
+          code=$(curl -sS -o upload-response.json -w "%{http_code}" -X POST \
+            "https://uploads.github.com/repos/${BACKUP_REPO}/releases/${release_id}/assets?name=${asset}" \
+            -H "Authorization: Bearer ${GH_BACKUP_TOKEN}" \
+            -H "Content-Type: application/gzip" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            --data-binary "@${asset}")
+          echo "asset_upload_http=$code"
+          if [ "$code" != "201" ]; then
+            cat upload-response.json || true
+            exit 1
+          fi
+          asset_id=$(jq -r '.id' upload-response.json)
+          asset_size=$(jq -r '.size' upload-response.json)
+          echo "uploaded release=${release_id} asset=${asset_id} bytes=${asset_size}"
+          echo "asset_id=$asset_id" >> "$GITHUB_OUTPUT"
+          echo "asset_size=$asset_size" >> "$GITHUB_OUTPUT"
+
+          # Keep the offsite repository to roughly the last 90 days.
+          cutoff=$(date -u -d '90 days ago' +%Y-%m-%dT%H:%M:%SZ)
+          curl -fsS "${api}/releases?per_page=100" "${headers[@]}" \
+            | jq -r --arg cutoff "$cutoff" '.[] | select(.created_at < $cutoff) | .id' \
+            | while read -r old_id; do
+                [ -n "$old_id" ] || continue
+                curl -fsS -X DELETE "${api}/releases/${old_id}" "${headers[@]}" >/dev/null
+                echo "pruned release ${old_id}"
+              done
+
+      - name: Report offsite upload to Baton console
+        env:
+          STAMP: ${{ steps.download.outputs.stamp }}
+          ASSET_ID: ${{ steps.offsite.outputs.asset_id }}
+          ASSET_SIZE: ${{ steps.offsite.outputs.asset_size }}
+        run: |
+          set -euo pipefail
+          summary="Offsite backup uploaded to private GitHub release (${STAMP})"
+          detail=$(jq -n \
+            --arg asset "mylittleba-backup-${STAMP}.json.gz" \
+            --arg repository "$BACKUP_REPO" \
+            --argjson bytes "${ASSET_SIZE:-0}" \
+            --argjson assetId "${ASSET_ID:-0}" \
+            '{artifact:$asset,repository:$repository,bytes:$bytes,assetId:$assetId,retentionDays:90}')
+          body=$(jq -n --arg kind backup --arg status ok --arg summary "$summary" \
+            --arg source github-actions-backup --argjson detail "$detail" \
+            '{kind:$kind,status:$status,summary:$summary,source:$source,detail:$detail}')
+          curl -sS -X POST "$BASE_URL/api/ops/report" \
+            -H "Authorization: Bearer $OPS_INGEST_SECRET" \
+            -H "Content-Type: application/json" \
+            -d "$body" --max-time 25
+
+      - name: Report backup failure to Baton console
+        if: failure()
+        run: |
+          body=$(jq -n --arg kind backup --arg status fail \
+            --arg summary "Scheduled offsite backup failed (see workflow run)" \
+            --arg source github-actions-backup \
+            '{kind:$kind,status:$status,summary:$summary,source:$source}')
+          curl -sS -X POST "$BASE_URL/api/ops/report" \
+            -H "Authorization: Bearer $OPS_INGEST_SECRET" \
+            -H "Content-Type: application/json" \
+            -d "$body" --max-time 25 || true

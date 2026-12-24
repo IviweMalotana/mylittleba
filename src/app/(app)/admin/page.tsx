@@ -373,7 +373,7 @@ export default async function AdminPage() {
               Uptime workflow
             </a>
             <a
-              href="https://github.com/IviweMalotana/mylittleba-backups/actions/workflows/ops-backup.yml"
+              href="https://github.com/IviweMalotana/mylittleba/actions/workflows/ops-backup.yml"
               target="_blank"
               rel="noreferrer"
             >
@@ -387,7 +387,7 @@ export default async function AdminPage() {
             <li key={check.label}>
               <span className={`dot ${check.ok ? "on" : "off"}`} aria-hidden />
               <div className="small">
-                {check.label} ? {check.ok ? "ok" : check.state ?? "not configured"}
+                {check.label} {"\u00b7"} {check.ok ? "ok" : check.state ?? "not configured"}
                 {check.note && check.note !== "ok" ? ` (${check.note})` : ""}
               </div>
             </li>
@@ -395,7 +395,7 @@ export default async function AdminPage() {
         </ul>
         <p className="small muted" style={{ marginTop: 10 }}>
           External uptime checks run from GitHub Actions every 15 minutes.
-          Daily logical backups are stored as private artifacts in{" "}
+          Daily logical backups are stored as private release assets in{" "}
           <code>IviweMalotana/mylittleba-backups</code> for 90 days. The same
           status is linked from the Be Different Packaging platform console.
         </p>
