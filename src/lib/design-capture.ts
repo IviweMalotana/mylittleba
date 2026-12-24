@@ -982,18 +982,20 @@ export async function captureProposedDesignScreens(args: {
             const findTarget = () => {
               if (selector) { try { const el = document.querySelector(selector); if (el) return el; } catch (e) {} }
               if (terms.length === 0) return null;
-              const all = Array.from(document.querySelectorAll("a, button, input, textarea, select, h1, h2, h3, h4, p, li, label, strong, span, div, section"));
+              const all = Array.from(document.querySelectorAll("a, button, input, textarea, select, h1, h2, h3, h4, p, li, label, strong, span, div, section, article"));
+              const phraseTerms = terms.filter((k) => k.includes(" ") || k.length >= 12);
+              const wordTerms = terms.filter((k) => !phraseTerms.includes(k));
               const scored = [];
               for (const el of all) {
                 const text = norm(el);
                 if (!text || text.length > 700) continue;
-                const hits = terms.filter((k) => text.includes(k)).length;
-                if (hits === 0) continue;
-                scored.push({ el, hits, len: text.length });
+                const phraseHits = phraseTerms.filter((k) => text.includes(k)).length;
+                const wordHits = wordTerms.filter((k) => text.includes(k)).length;
+                if (phraseHits === 0 && wordHits === 0) continue;
+                scored.push({ el, hits: phraseHits * 20 + wordHits, len: text.length });
               }
-              // Prefer the element matching the most target terms; ties go to the
-              // tightest block, so the screenshot focuses on the affected section
-              // instead of the top of the page.
+              // Prefer quoted target-copy matches then most keyword hits; ties go
+              // to the tightest block, so screenshots frame the affected section.
               scored.sort((a, b) => b.hits - a.hits || a.len - b.len);
               let found = scored.length ? scored[0].el : null;
               if (found && ["STRONG", "EM", "SPAN", "B", "SMALL", "LABEL"].includes(found.tagName)) {
@@ -1658,24 +1660,27 @@ export async function captureBranchPreviewScreens(args: {
     };
     const scrollScript = `(() => {
       const terms = ${JSON.stringify(terms)};
+      const phraseTerms = terms.filter((term) => term.includes(" ") || term.length >= 12);
+      const wordTerms = terms.filter((term) => !phraseTerms.includes(term));
       const norm = (el) => ((el.innerText || el.textContent || "").replace(/\\s+/g, " ").trim().toLowerCase());
-      const all = Array.from(document.querySelectorAll("h1, h2, h3, h4, p, a, button, label, li, strong, em, span, div, section, main"));
+      const all = Array.from(document.querySelectorAll("h1, h2, h3, h4, p, a, button, label, li, strong, em, span, div, section, article, main"));
       const scored = [];
       for (const el of all) {
         const rect = el.getBoundingClientRect();
         if (rect.width < 20 || rect.height < 8) continue;
         const text = norm(el);
         if (!text || text.length > 700) continue;
-        const hits = terms.filter((term) => text.includes(term)).length;
-        if (hits === 0) continue;
-        scored.push({ el, hits, len: text.length });
+        const phraseHits = phraseTerms.filter((term) => text.includes(term)).length;
+        const wordHits = wordTerms.filter((term) => text.includes(term)).length;
+        if (phraseHits === 0 && wordHits === 0) continue;
+        scored.push({ el, score: phraseHits * 20 + wordHits, len: text.length });
       }
-      // Pick the block matching the most focus terms; ties go to the tightest
-      // block. This scrolls to the affected section instead of page top.
-      scored.sort((a, b) => b.hits - a.hits || a.len - b.len);
+      // Prefer quoted target-copy matches, then the most keyword hits; ties go
+      // to the tightest block so the screenshot frames the affected section.
+      scored.sort((a, b) => b.score - a.score || a.len - b.len);
       let target = scored.length ? scored[0].el : null;
       if (target && ["STRONG", "EM", "SPAN", "B"].includes(target.tagName)) {
-        const block = target.closest("div, p, li");
+        const block = target.closest("div, p, li, article");
         if (block && block !== document.body && norm(block).length <= 360) target = block;
       }
       if (target) {
