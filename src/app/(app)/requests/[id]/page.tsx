@@ -436,6 +436,7 @@ export default async function RequestDetail(
                   };
                 })}
                 featureUrl={featureEnvironment?.url ?? null}
+                baselineUrl={baselineEnvironment?.url ?? null}
                 featureStatus={latestFeatureEnvironment?.status ?? null}
                 canDecide={canDecideProposal}
                 canRevise={canRun}

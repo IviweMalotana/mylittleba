@@ -982,22 +982,18 @@ export async function captureProposedDesignScreens(args: {
             const findTarget = () => {
               if (selector) { try { const el = document.querySelector(selector); if (el) return el; } catch (e) {} }
               if (terms.length === 0) return null;
-              const required = Math.max(1, Math.ceil(terms.length * 0.5));
               const all = Array.from(document.querySelectorAll("a, button, input, textarea, select, h1, h2, h3, h4, p, li, label, strong, span, div, section"));
               const scored = [];
               for (const el of all) {
                 const text = norm(el);
-                if (!text || text.length > 500) continue;
+                if (!text || text.length > 700) continue;
                 const hits = terms.filter((k) => text.includes(k)).length;
-                if (hits < required) continue;
-                const childMatches = Array.from(el.querySelectorAll("*")).some((child) => {
-                  const t = norm(child);
-                  if (!t || t.length > 500) return false;
-                  return terms.filter((k) => t.includes(k)).length >= required;
-                });
-                if (childMatches) continue;
+                if (hits === 0) continue;
                 scored.push({ el, hits, len: text.length });
               }
+              // Prefer the element matching the most target terms; ties go to the
+              // tightest block, so the screenshot focuses on the affected section
+              // instead of the top of the page.
               scored.sort((a, b) => b.hits - a.hits || a.len - b.len);
               let found = scored.length ? scored[0].el : null;
               if (found && ["STRONG", "EM", "SPAN", "B", "SMALL", "LABEL"].includes(found.tagName)) {
@@ -1663,25 +1659,24 @@ export async function captureBranchPreviewScreens(args: {
     const scrollScript = `(() => {
       const terms = ${JSON.stringify(terms)};
       const norm = (el) => ((el.innerText || el.textContent || "").replace(/\\s+/g, " ").trim().toLowerCase());
-      const required = terms.length >= 2 ? Math.max(1, Math.ceil(terms.length * 0.5)) : 1;
       const all = Array.from(document.querySelectorAll("h1, h2, h3, h4, p, a, button, label, li, strong, em, span, div, section, main"));
-      const matches = all.filter((el) => {
+      const scored = [];
+      for (const el of all) {
         const rect = el.getBoundingClientRect();
-        if (rect.width < 20 || rect.height < 8) return false;
+        if (rect.width < 20 || rect.height < 8) continue;
         const text = norm(el);
-        if (!text || text.length > 500) return false;
+        if (!text || text.length > 700) continue;
         const hits = terms.filter((term) => text.includes(term)).length;
-        if (hits < required) return false;
-        return !Array.from(el.querySelectorAll("*")).some((child) => {
-          const t = norm(child);
-          return t && t.length <= 500 && terms.filter((term) => t.includes(term)).length >= required;
-        });
-      });
-      matches.sort((a, b) => norm(a).length - norm(b).length);
-      let target = matches[0] || null;
+        if (hits === 0) continue;
+        scored.push({ el, hits, len: text.length });
+      }
+      // Pick the block matching the most focus terms; ties go to the tightest
+      // block. This scrolls to the affected section instead of page top.
+      scored.sort((a, b) => b.hits - a.hits || a.len - b.len);
+      let target = scored.length ? scored[0].el : null;
       if (target && ["STRONG", "EM", "SPAN", "B"].includes(target.tagName)) {
         const block = target.closest("div, p, li");
-        if (block && block !== document.body && norm(block).length <= 320) target = block;
+        if (block && block !== document.body && norm(block).length <= 360) target = block;
       }
       if (target) {
         target.scrollIntoView({ block: "center" });

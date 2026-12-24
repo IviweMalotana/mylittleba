@@ -38,6 +38,38 @@ function isKind(value: string): value is FeatureChangeKind {
   return (FEATURE_CHANGE_KINDS as readonly string[]).includes(value);
 }
 
+/** Remove the generated top-level `# Title - <long request title>` line. */
+function stripMarkdownTitle(content: string): string {
+  return content.replace(/^\s*#\s+[^\n]*\r?\n+/, "").trimStart();
+}
+
+interface StorySection {
+  key: string;
+  title: string;
+  body: string;
+}
+
+/** Split generated stories markdown into `## S1 - Title` accordion sections. */
+function parseStorySections(content: string): StorySection[] {
+  const lines = content.replace(/\r\n/g, "\n").split("\n");
+  const sections: StorySection[] = [];
+  let current: { heading: string; body: string[] } | null = null;
+  for (const line of lines) {
+    if (/^##\s+/.test(line)) {
+      if (current) sections.push({ key: "", title: current.heading, body: current.body.join("\n").trim() });
+      current = { heading: line.replace(/^##\s+/, "").trim(), body: [] };
+    } else if (current) {
+      current.body.push(line);
+    }
+  }
+  if (current) sections.push({ key: "", title: current.heading, body: current.body.join("\n").trim() });
+  return sections.map((section) => {
+    const match = section.title.match(/^([A-Za-z]+\d+[A-Za-z0-9_-]*)\s*(?:[-—–:]\s*)?(.*)$/);
+    if (match) return { key: match[1], title: match[2].trim() || match[1], body: section.body };
+    return section;
+  });
+}
+
 interface BaselineStateShot {
   id?: string;
   name?: string;
@@ -585,26 +617,19 @@ export default async function RequestChangePage(props: {
     changeSummary("release") ? `Release notes: ${changeSummary("release")}` : "",
   ].filter(Boolean);
 
+  const storySections = kind === "stories" && change?.content ? parseStorySections(change.content) : [];
+
   return (
     <div className="settings-page ws-change-detail">
       {(qaBusy || demoBuildBusy) && <AutoRefresh intervalMs={2500} />}
-      <div className="row" style={{ marginBottom: 10 }}>
+      <div className="row" style={{ marginBottom: 12 }}>
         <Link href={`/requests/${request.id}`} className="small muted">
-          ← {request.title}
-        </Link>
-        <div className="spacer" />
-        <Link href="/dashboard" className="small muted">
-          Workspace
+          {"←"} Back to workspace
         </Link>
       </div>
 
-      <header className="page-head" style={{ marginBottom: 24 }}>
-        <div className="row" style={{ gap: 12 }}>
-          <div>
-            <p className="eyebrow" style={{ margin: 0 }}>Proposed change</p>
-            <h1 style={{ margin: "4px 0 0" }}>{featureChangeKindLabel(kind)}</h1>
-          </div>
-        </div>
+      <header className="page-head" style={{ marginBottom: 20 }}>
+        <h1 style={{ margin: 0 }}>{featureChangeKindLabel(kind)}</h1>
       </header>
 
       {fallbackMode && change && (
@@ -613,86 +638,6 @@ export default async function RequestChangePage(props: {
           model failed). It is derived from the request and synced baseline without model review. Verify every
           statement before sharing, approving or implementing.
         </div>
-      )}
-
-      {(featureEnvUrl || baselineEnvUrl || latestFeatureEnvironment) && (
-        <section className="panel" style={{ marginBottom: 14 }}>
-          <div className="panel-head">
-            <div>
-              <h2 style={{ margin: 0, fontSize: 16 }}>Live environments</h2>
-              <p className="muted small" style={{ margin: "4px 0 0" }}>
-                Traverse the live baseline demo and the live feature demo built from the proposed code.
-              </p>
-            </div>
-          </div>
-          <div className="panel-body stack" style={{ gap: 8 }}>
-            <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-              {baselineEnvUrl && (
-                <a href={baselineEnvUrl} target="_blank" rel="noreferrer" className="btn secondary small">
-                  Open live baseline demo ↗
-                </a>
-              )}
-              {featureEnvUrl && (
-                <a href={featureEnvUrl} target="_blank" rel="noreferrer" className="btn small">
-                  Open live feature demo ↗
-                </a>
-              )}
-              {featureEnvironment && (
-                <span className="small muted mono">
-                  {featureEnvironment.branch} · {featureEnvironment.commitSha.slice(0, 7)}
-                </span>
-              )}
-            </div>
-            {!featureEnvUrl && latestFeatureEnvironment && (
-              <p className="small muted" style={{ margin: 0 }}>
-                {latestFeatureEnvironment.status === "error"
-                  ? `Feature version failed: ${latestFeatureEnvironment.error || latestFeatureEnvironment.summary}`
-                  : latestFeatureEnvironment.summary || "Feature version is being built…"}
-              </p>
-            )}
-            {kind === "design" && proposedScreens.length > 0 && (baselineEnvUrl || featureEnvUrl) && (
-              <div className="stack" style={{ gap: 8 }}>
-                {proposedScreens.slice(0, 6).map((screen, index) => {
-                  const route = (screen.route || "/").startsWith("/") ? (screen.route || "/") : "/";
-                  const beforeRoute =
-                    typeof screen.beforeRoute === "string" && screen.beforeRoute.startsWith("/")
-                      ? screen.beforeRoute
-                      : route;
-                  const afterRoute =
-                    typeof screen.afterRoute === "string" && screen.afterRoute.startsWith("/")
-                      ? screen.afterRoute
-                      : route;
-                  return (
-                    <div key={`${screen.name ?? index}`} className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                      <strong className="small">{screen.name ?? "Screen"}</strong>
-                      <span className="small muted mono">{route}</span>
-                      {baselineEnvUrl && (
-                        <a
-                          href={`${baselineEnvUrl.replace(/\/$/, "")}${beforeRoute}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="badge mono"
-                        >
-                          Before ↗
-                        </a>
-                      )}
-                      {featureEnvUrl && (
-                        <a
-                          href={`${featureEnvUrl.replace(/\/$/, "")}${afterRoute}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="badge mono"
-                        >
-                          After ↗
-                        </a>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </section>
       )}
 
       {kind === "code" && (
@@ -1158,30 +1103,6 @@ export default async function RequestChangePage(props: {
                 </div>
               </section>
 
-              {designSystem.affected && (
-                <section className="panel">
-                  <div className="panel-head">
-                    <h2>Design system impact</h2>
-                  </div>
-                  <div className="panel-body stack">
-                    <p className="small" style={{ margin: 0 }}>
-                      Design-system review is required for this change.
-                    </p>
-                    {Array.isArray(designSystem.components) && designSystem.components.length > 0 && (
-                      <p className="small" style={{ margin: 0 }}>
-                        <strong>Components:</strong> {designSystem.components.join(", ")}
-                      </p>
-                    )}
-                    {Array.isArray(designSystem.tokens) && designSystem.tokens.length > 0 && (
-                      <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>
-                        {designSystem.tokens.map((token, i) => (
-                          <li key={i}>{token}</li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                </section>
-              )}
             </>
           )}
 
@@ -1560,40 +1481,6 @@ export default async function RequestChangePage(props: {
                     )}
                   </div>
                 )}
-                {kind === "tests" && (
-                  <span
-                    style={{
-                      display: "inline-flex",
-                      alignSelf: "flex-start",
-                      padding: "4px 10px",
-                      borderRadius: 999,
-                      fontSize: 12,
-                      fontWeight: 600,
-                      background: "#EFF8FF",
-                      color: "#175CD3",
-                      border: "1px solid #B2DDFF",
-                    }}
-                  >
-                    UX Playwright · click, type and upload like a customer
-                  </span>
-                )}
-                {kind === "stories" && (
-                  <span
-                    style={{
-                      display: "inline-flex",
-                      alignSelf: "flex-start",
-                      padding: "4px 10px",
-                      borderRadius: 999,
-                      fontSize: 12,
-                      fontWeight: 600,
-                      background: "#F4F3FF",
-                      color: "#5925DC",
-                      border: "1px solid #D9D6FE",
-                    }}
-                  >
-                    UX-first stories · concrete customer clicks
-                  </span>
-                )}
                 {kind === "release" && releaseImages.length > 0 && (
                   <div className="ws-release-images">
                     {releaseImages.map((image, index) => (
@@ -1612,7 +1499,31 @@ export default async function RequestChangePage(props: {
                     ))}
                   </div>
                 )}
-                <MarkdownView content={change.content} />
+                {kind === "stories" && storySections.length > 0 ? (
+                  <div className="stack" style={{ gap: 10 }}>
+                    {storySections.map((story, index) => (
+                      <details
+                        key={`${story.key}-${index}`}
+                        className="ws-code-file ws-code-file-collapsible ws-story-section"
+                      >
+                        <summary className="ws-code-summary">
+                          <span className="ws-code-chevron" aria-hidden>?</span>
+                          <span className="ws-code-summary-main">
+                            <span className="ws-code-summary-row">
+                              <span className="mono small ws-code-summary-path">{story.key}</span>
+                              <strong style={{ fontSize: 13.5 }}>{story.title}</strong>
+                            </span>
+                          </span>
+                        </summary>
+                        <div className="ws-code-body" style={{ padding: "4px 16px 14px" }}>
+                          <MarkdownView content={story.body} />
+                        </div>
+                      </details>
+                    ))}
+                  </div>
+                ) : (
+                  <MarkdownView content={stripMarkdownTitle(change.content)} />
+                )}
               </div>
             </section>
           )}

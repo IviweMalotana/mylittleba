@@ -3686,10 +3686,26 @@ async function buildBundleContext(
       "email",
       "forgot",
     ]);
-    const focusTerms =
+    // Quoted target copy from the request ("03 It arrives ...") is a strong
+    // focus anchor for scrolling screenshots to the affected section.
+    const quotedFocusPhrases = Array.from(
+      new Set(
+        (`${request.title} ${request.description}`.match(/["“]([^"”]{6,220})["”]/g) ?? []).flatMap(
+          (raw) => {
+            const inner = raw.slice(1, -1).trim();
+            const parts = [inner, ...inner.split(/(?<=[.!?])\s+/).map((part) => part.trim())];
+            return parts.filter((part) => part.length >= 6 && part.length <= 200);
+          }
+        )
+      )
+    );
+    const baseFocusTerms =
       removalIntent && removalTargetTerms.length > 0
         ? removalTargetTerms
         : extractKeywords(scopeSource).filter((term) => !genericScreenTerms.has(term));
+    const focusTerms = Array.from(
+      new Set([...quotedFocusPhrases, ...baseFocusTerms])
+    ).filter((term) => !genericScreenTerms.has(term.toLowerCase()));
     const captureBaseUrl = baselinePreviewUrl || design.previewUrl;
 
     // Deploy the proposed full-file code change as a persistent feature

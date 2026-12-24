@@ -18,6 +18,7 @@ export function RequestOutputsDialog({
   requestTitle,
   outputs,
   featureUrl,
+  baselineUrl,
   featureStatus,
   canDecide,
   canRevise,
@@ -27,6 +28,7 @@ export function RequestOutputsDialog({
   requestTitle: string;
   outputs: RequestOutputItem[];
   featureUrl: string | null;
+  baselineUrl: string | null;
   featureStatus: string | null;
   canDecide: boolean;
   canRevise: boolean;
@@ -103,15 +105,26 @@ export function RequestOutputsDialog({
             </div>
 
             <div className="ws-outputs-top">
+              {baselineUrl && (
+                <a
+                  className="btn secondary small"
+                  href={baselineUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  data-tip="Open the live baseline demo"
+                >
+                  Open live baseline demo ↗
+                </a>
+              )}
               {featureUrl ? (
                 <a
                   className="btn small"
                   href={featureUrl}
                   target="_blank"
                   rel="noreferrer"
-                  data-tip="Open the live feature version"
+                  data-tip="Open the live feature demo"
                 >
-                  View feature version ↗
+                  Open live feature demo ↗
                 </a>
               ) : featureStatus === "provisioning" ? (
                 <span className="small muted">Feature version building…</span>
