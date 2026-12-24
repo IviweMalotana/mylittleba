@@ -19,6 +19,11 @@ runs the agent pipeline.
   Live GitHub/Jira checks: `npm run test:integrations` (skips without env vars).
 - External worker: `npm run worker` (requires `DATABASE_URL`). Standalone
   `tsx` scripts load `.env` through `scripts/load-env.ts`; host env vars win.
+- Operational checks: `GET /api/health` (Railway healthcheck; DB + queue
+  counts), `npm run test:e2e` (Playwright smoke; needs `E2E_BASE_URL`,
+  `E2E_EMAIL`, `E2E_PASSWORD`), `npm run test:load` (`LOAD_BASE_URL`),
+  `npm run db:backup -- --file=...` / `npm run db:restore -- --file=...`,
+  `npm run cleanup:test-workspaces` (dry run by default; `--confirm` deletes).
 - Use npm: CI runs `npm ci` against `package-lock.json`; a `bun.lock` also
   exists but is not the CI path.
 - `npm run lint` is not usable out of the box — no ESLint config or dependency
@@ -42,10 +47,13 @@ runs the agent pipeline.
   `JobKind` union and dispatch loop (`to_approval`, `after_approval`,
   `seed_requirements`, `extract_design`); update both when adding one. Failed
   jobs retry up to 3 times with exponential backoff (`nextAttemptAt`, pure policy
-  in `src/lib/queue-policy.ts`), then become terminal `error` rows.
+  in `src/lib/queue-policy.ts`), then become terminal `error` rows. Claims take a
+  worker lease (`lockedBy` + `leaseExpiresAt`); the owner heartbeats it and only
+  stale leases are reclaimed, so multiple workers can drain the same table
+  without duplicate runs.
 - `src/instrumentation.ts` starts the in-process worker on boot unless
   `EXTERNAL_WORKER=true`; `scripts/worker.ts` is the long-lived external worker.
-  Never run both — duplicate jobs mean duplicate LLM spend.
+  Prefer one worker mode per deployment; leases make an accidental overlap safe.
 - Legacy (disabled): code writing went through the GitHub REST API
   (`src/lib/github.ts` + `src/lib/agents/builder.ts`) on `mylittleba/<id>` branches.
   The builder, CI wait, browser verification and PR stages are no longer

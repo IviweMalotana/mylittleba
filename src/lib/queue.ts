@@ -10,7 +10,14 @@ import { scanRepoBaseline } from "./knowledge/scanner";
 import { runBaselineJob } from "./baseline/runner";
 import { generateDesignProposal } from "./design/proposal";
 import { getCompanyGithubToken } from "./github-token";
-import { MAX_ATTEMPTS, retryDecision } from "./queue-policy";
+import {
+  HEARTBEAT_INTERVAL_MS,
+  MAX_ATTEMPTS,
+  STALE_SWEEP_INTERVAL_MS,
+  leaseExpiry,
+  retryDecision,
+  staleJobOutcome,
+} from "./queue-policy";
 import { withAiUsage } from "./ai/usage";
 
 /**
@@ -18,12 +25,21 @@ import { withAiUsage } from "./ai/usage";
  *
  * Filing a request / approving a BRD enqueues a Job and returns immediately;
  * the worker drains the queue off the request path. Jobs are persisted, so a
- * restart resumes queued work (and re-queues anything that was mid-flight).
+ * restart resumes queued work.
  *
- * This suits a single long-running instance (e.g. Railway). For multiple
- * instances you'd move to a real broker; the enqueue() call site wouldn't
- * change.
+ * Multiple workers may drain the same table safely: each claim takes an atomic
+ * lease (`lockedBy` + `leaseExpiresAt`) and heartbeats it while running. A job
+ * whose worker crashed is only reclaimed once its lease expires, and a worker
+ * that loses its lease cannot overwrite the new owner's result.
  */
+
+/**
+ * Identity recorded on jobs this process claims. Avoids node:* imports so the
+ * edge/webpack bundle (which also sees this module) stays buildable.
+ */
+const WORKER_ID =
+  process.env.WORKER_ID?.trim() ||
+  `worker-${process.pid}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
 export type JobKind =
   | "proposal"
@@ -151,13 +167,11 @@ export function ensureWorker(): void {
 }
 
 async function bootstrapAndLoop(): Promise<void> {
-  // Recover jobs that were "running" when the process last stopped. Attempts
-  // are preserved, so a crash-loop still eventually exhausts the retry budget.
+  // Recover only jobs whose worker lease has expired (including legacy
+  // "running" rows with no lease from before leases existed). Live jobs owned
+  // by another worker are left untouched.
   try {
-    await db.job.updateMany({
-      where: { status: "running" },
-      data: { status: "queued", nextAttemptAt: null },
-    });
+    await reclaimStaleJobs();
   } catch {
     // DB may not be ready yet on cold boot; the loop will retry.
   }
@@ -172,8 +186,20 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function loop(): Promise<void> {
   let lastPurge = 0;
   let lastRetention = 0;
+  let lastReclaim = 0;
   // eslint-disable-next-line no-constant-condition
   while (true) {
+    // Recover jobs whose worker died without releasing its lease. This runs on
+    // every worker, so a crashed peer's job resumes even if this worker was
+    // already running before the crash.
+    if (Date.now() - lastReclaim > STALE_SWEEP_INTERVAL_MS) {
+      lastReclaim = Date.now();
+      await reclaimStaleJobs().catch((err) => {
+        console.error(`[queue] lease sweep failed: ${(err as Error).message}`);
+        return 0;
+      });
+    }
+
     // Erasure must happen even when nobody opens the app, so the worker sweeps
     // scheduled deletions about once a minute. Retention runs hourly.
     if (Date.now() - lastPurge > 60_000) {
@@ -195,6 +221,7 @@ async function loop(): Promise<void> {
       await sleep(1500);
       continue;
     }
+    const stopHeartbeat = startLeaseHeartbeat(job.id);
     try {
       let result: string | undefined;
       const companyId = await jobCompanyId(job);
@@ -269,15 +296,20 @@ async function loop(): Promise<void> {
           }
         )
       );
-      await db.job.update({
-        where: { id: job.id },
+      const finished = await db.job.updateMany({
+        where: { id: job.id, status: "running", lockedBy: WORKER_ID },
         data: {
           status: "done",
           result: result ?? null,
           error: null,
           nextAttemptAt: null, // success clears any backoff schedule
+          lockedBy: null,
+          leaseExpiresAt: null,
         },
       });
+      if (finished.count === 0) {
+        console.warn(`[queue] lease lost before ${job.id} (${job.kind}) finished; result not written`);
+      }
       // Alert the workspace when a background run completes (sync steps raise
       // their own notifications inside runSyncJob).
       if (companyId && !job.kind.startsWith("sync_")) {
@@ -316,32 +348,46 @@ async function loop(): Promise<void> {
 
       if (decision.retry) {
         const delay = decision.delayMs;
-        await db.job.update({
-          where: { id: job.id },
+        const updated = await db.job.updateMany({
+          where: { id: job.id, status: "running", lockedBy: WORKER_ID },
           data: {
             status: "queued",
             attempts: attempt,
             error: message,
             nextAttemptAt: new Date(Date.now() + delay),
+            lockedBy: null,
+            leaseExpiresAt: null,
           },
         });
-        console.warn(
-          `[queue] job ${job.id} (${job.kind}) failed attempt ${attempt}/${MAX_ATTEMPTS}; retrying in ${delay}ms: ${message}`
-        );
+        if (updated.count === 1) {
+          console.warn(
+            `[queue] job ${job.id} (${job.kind}) failed attempt ${attempt}/${MAX_ATTEMPTS}; retrying in ${delay}ms: ${message}`
+          );
+        } else {
+          console.warn(`[queue] lease lost before ${job.id} (${job.kind}) could be retried`);
+        }
       } else {
-        await db.job.update({
-          where: { id: job.id },
+        const updated = await db.job.updateMany({
+          where: { id: job.id, status: "running", lockedBy: WORKER_ID },
           data: {
             status: "error",
             attempts: attempt,
             error: message,
             nextAttemptAt: null,
+            lockedBy: null,
+            leaseExpiresAt: null,
           },
         });
-        console.error(
-          `[queue] job ${job.id} (${job.kind}) failed attempt ${attempt}/${MAX_ATTEMPTS}; giving up: ${message}`
-        );
+        if (updated.count === 1) {
+          console.error(
+            `[queue] job ${job.id} (${job.kind}) failed attempt ${attempt}/${MAX_ATTEMPTS}; giving up: ${message}`
+          );
+        } else {
+          console.warn(`[queue] lease lost before ${job.id} (${job.kind}) could be marked failed`);
+        }
       }
+    } finally {
+      stopHeartbeat();
     }
   }
 }
@@ -415,9 +461,10 @@ async function jobCompanyId(job: {
 }
 
 /**
- * Atomically claim the oldest queued job whose backoff window has elapsed
- * (best-effort for one instance). Jobs with a future `nextAttemptAt` are
- * skipped by the query, so a retry doesn't spin immediately.
+ * Atomically claim the oldest queued job whose backoff window has elapsed.
+ * Jobs with a future `nextAttemptAt` are skipped by the query, so a retry
+ * doesn't spin immediately. The updateMany condition on status is the compare-
+ * and-swap: if another worker claimed the same row first, count is 0.
  */
 async function claimNext() {
   const now = new Date();
@@ -436,7 +483,75 @@ async function claimNext() {
       status: "running",
       attempts: { increment: 1 },
       nextAttemptAt: null,
+      lockedBy: WORKER_ID,
+      leaseExpiresAt: leaseExpiry(),
     },
   });
-  return res.count === 1 ? job : null; // lost the race to another tick
+  return res.count === 1 ? { ...job, attempts: job.attempts + 1, lockedBy: WORKER_ID } : null;
+}
+
+/** Renew this worker's lease on a running job until the returned stop fn runs. */
+function startLeaseHeartbeat(jobId: string): () => void {
+  const timer = setInterval(() => {
+    void db.job
+      .updateMany({
+        where: { id: jobId, status: "running", lockedBy: WORKER_ID },
+        data: { leaseExpiresAt: leaseExpiry() },
+      })
+      .catch((err) => {
+        console.warn(`[queue] lease heartbeat failed for ${jobId}: ${(err as Error).message}`);
+      });
+  }, HEARTBEAT_INTERVAL_MS);
+  timer.unref?.();
+  return () => clearInterval(timer);
+}
+
+/**
+ * Requeue (or terminally fail) running jobs whose worker lease has expired.
+ * The conditional updateMany re-checks the lease so two sweepers cannot both
+ * recover the same row, and a slow heartbeat that just renewed it wins.
+ */
+async function reclaimStaleJobs(now = new Date()): Promise<number> {
+  const staleWhere = {
+    status: "running",
+    OR: [{ leaseExpiresAt: null }, { leaseExpiresAt: { lte: now } }],
+  };
+  const stale = await db.job.findMany({
+    where: staleWhere,
+    orderBy: { createdAt: "asc" },
+    take: 100,
+  });
+  let recovered = 0;
+  for (const job of stale) {
+    const outcome = staleJobOutcome(job.attempts);
+    const res = await db.job.updateMany({
+      where: { id: job.id, ...staleWhere },
+      data:
+        outcome === "requeue"
+          ? {
+              status: "queued",
+              nextAttemptAt: null,
+              lockedBy: null,
+              leaseExpiresAt: null,
+            }
+          : {
+              status: "error",
+              error: `Worker lease expired after ${job.attempts} attempt(s)`,
+              nextAttemptAt: null,
+              lockedBy: null,
+              leaseExpiresAt: null,
+            },
+    });
+    if (res.count === 1) {
+      recovered++;
+      if (outcome === "error") {
+        console.error(
+          `[queue] job ${job.id} (${job.kind}) lease expired with retries exhausted; marked error`
+        );
+      } else {
+        console.warn(`[queue] reclaimed stale job ${job.id} (${job.kind}) after lease expiry`);
+      }
+    }
+  }
+  return recovered;
 }

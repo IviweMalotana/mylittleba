@@ -1071,10 +1071,16 @@ model Job {
   // Retry scheduling: when a job fails but still has attempts left, it goes
   // back to "queued" with nextAttemptAt in the future (exponential backoff).
   nextAttemptAt DateTime?
+  // Worker lease: one worker owns a running job at a time. The lease is
+  // heartbeated while the job runs; if the worker dies, another worker can
+  // safely reclaim the job only after leaseExpiresAt passes.
+  lockedBy       String?
+  leaseExpiresAt DateTime?
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
   @@index([status, nextAttemptAt])
+  @@index([status, leaseExpiresAt])
   @@index([companyId, kind])
 }
 

@@ -22,7 +22,12 @@
     "test:integrations": "tsx scripts/test-integrations-live.ts",
     "demo:seed": "tsx scripts/seed-video-demo.ts",
     "demo:video": "tsx scripts/demo-video.ts",
-    "demo:voiceover": "tsx scripts/demo-voiceover.ts"
+    "demo:voiceover": "tsx scripts/demo-voiceover.ts",
+    "test:e2e": "tsx scripts/e2e-smoke.ts",
+    "test:load": "tsx scripts/load-check.ts",
+    "db:backup": "tsx scripts/db-backup.ts backup",
+    "db:restore": "tsx scripts/db-backup.ts restore",
+    "cleanup:test-workspaces": "tsx scripts/cleanup-test-workspaces.ts"
   },
   "dependencies": {
     "@prisma/client": "^5.22.0",

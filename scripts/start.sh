@@ -12,10 +12,14 @@ echo "[baton-start] .next present: $([ -d .next ] && echo yes || echo NO)"
 
 echo "[baton-start] applying database schema (prisma db push)..."
 # Schema changes are applied with `db push` (there is no migrations directory).
-# `--accept-data-loss` is required because push-based deploys on a populated
-# database warn about adding unique constraints. Audit the schema diff in the PR
-# before deploying: this flag does not make destructive diffs safe by itself.
-npx prisma db push --accept-data-loss
+# Additive changes apply automatically; a destructive change fails the deploy
+# loudly instead of silently dropping production data. Set
+# ACCEPT_SCHEMA_DATA_LOSS=true only for a deliberately approved destructive push.
+if [ "${ACCEPT_SCHEMA_DATA_LOSS:-false}" = "true" ]; then
+  npx prisma db push --accept-data-loss
+else
+  npx prisma db push
+fi
 
 # The public demo is seeded on boot unless explicitly disabled. It is
 # idempotent: the seed returns immediately when the demo owner already exists.

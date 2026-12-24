@@ -113,3 +113,28 @@ npm start
 
 For a single-host production run, `scripts/start.sh` does the schema push and
 starts Next.js bound to `0.0.0.0:$PORT`.
+
+## Production hardening runbook
+
+- **Schema safety:** `scripts/start.sh` runs plain `prisma db push`; additive
+  changes apply automatically, but a destructive diff fails the deploy instead
+  of dropping data. Set `ACCEPT_SCHEMA_DATA_LOSS=true` only for a reviewed,
+  deliberately destructive push.
+- **Health / uptime:** `GET /api/health` returns 200 when the database answers
+  and reports queue counters plus warnings for stale leases or terminal job
+  errors. `railway.json` uses it as the deploy healthcheck.
+- **Multiple workers:** jobs are claimed with an atomic lease and heartbeated
+  while running; a crashed worker's job is reclaimed only after the lease
+  expires (or becomes terminal after `MAX_ATTEMPTS`). Running the in-process
+  worker and external worker together no longer duplicates a job.
+- **Backup / restore drill:**
+  `npm run db:backup -- --file=backups/backup.json` writes every table with
+  counts and a SHA-256 manifest. `npm run db:restore -- --file=backups/backup.json`
+  restores into an empty database (or `--replace`), then verifies the checksum
+  and every table count. Run a restore against a disposable database periodically.
+- **Browser + load smoke:** `npm run test:e2e` (with `E2E_BASE_URL`,
+  `E2E_EMAIL`, `E2E_PASSWORD`) and `npm run test:load` (with `LOAD_BASE_URL`).
+- **Disposable workspaces:** `npm run cleanup:test-workspaces` lists
+  `@mylittleba.test` QA workspaces; add `--confirm` to delete only those.
+- **Preview provisioning token:** use a durable Railway workspace API token for
+  `MYLITTLEBA_RAILWAY_TOKEN` rather than the short-lived CLI session token.
