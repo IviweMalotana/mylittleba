@@ -108,9 +108,10 @@ export default async function RequestDetail(
 
   const company = await db.company.findUnique({
     where: { id: user.companyId },
-    select: { githubConnected: true, githubDefaultRepo: true },
+    select: { githubConnected: true, githubDefaultRepo: true, appBaseUrl: true },
   });
   const repoReady = Boolean(company?.githubConnected && company.githubDefaultRepo);
+  const baselineUrl = baselineEnvironment?.url || company?.appBaseUrl?.trim() || null;
   const syncReady = repoReady ? syncComplete(await listWorkspaceOutputs(user.companyId)) : false;
   const [featureEnvironment, latestFeatureEnvironment, baselineEnvironment] = await Promise.all([
     db.previewEnvironment.findFirst({
@@ -436,7 +437,7 @@ export default async function RequestDetail(
                   };
                 })}
                 featureUrl={featureEnvironment?.url ?? null}
-                baselineUrl={baselineEnvironment?.url ?? null}
+                baselineUrl={baselineUrl}
                 featureStatus={latestFeatureEnvironment?.status ?? null}
                 canDecide={canDecideProposal}
                 canRevise={canRun}
