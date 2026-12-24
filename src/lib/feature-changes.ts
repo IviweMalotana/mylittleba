@@ -261,6 +261,48 @@ export function extractCopyReplacement(
   return { from, to };
 }
 
+/**
+ * Fallback for wording requests without an explicit quoted replacement, e.g.
+ * "change '<quoted copy>' ... not reference South Africa only ... worldwide".
+ * Used only for the design screenshot's live DOM edit; the code proposal keeps
+ * its own real diff.
+ */
+export function deriveDesignCopyReplacement(
+  text: string
+): { from: string; to: string } | null {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (!/\b(worldwide|world[- ]wide|global|everywhere|anywhere)\b/i.test(clean)) return null;
+  if (!/\b(not reference|only|remove|replace|change|wording|mention)\b/i.test(clean)) return null;
+  const quoted = clean.match(/["\u201c]([^"\u201d]{8,320})["\u201d]/);
+  if (!quoted) return null;
+  const full = quoted[1].trim();
+  const regionMatch = clean.match(
+    /\b(?:not reference|not mention|remove|drop|without|no longer)\s+([A-Z][A-Za-z]+(?:\s+[A-Z][A-Za-z]+){0,2})\s+only\b/i
+  );
+  let region = regionMatch?.[1]?.trim() || "";
+  if (!region) {
+    const trail = full.match(
+      /\bto\s+([A-Z][A-Za-z]+(?:\s+[A-Z][A-Za-z]+){0,2})(?=[.,!?]|$)/
+    );
+    region = trail?.[1]?.trim() || "";
+  }
+  if (!region) return null;
+  const sentences = full.split(/(?<=[.!?])\s+/).map((part) => part.trim()).filter(Boolean);
+  const regionRe = new RegExp(`\\b${escapeRegExp(region)}\\b`, "i");
+  const from = sentences.find((sentence) => regionRe.test(sentence)) || full;
+  let to = from.replace(
+    new RegExp(`\\s+to\\s+${escapeRegExp(region)}\\b`, "ig"),
+    ""
+  );
+  to = to.replace(
+    new RegExp(`\\b${escapeRegExp(region)}\\s+only\\b`, "ig"),
+    "worldwide"
+  );
+  to = to.replace(new RegExp(`\\b${escapeRegExp(region)}\\b`, "ig"), "worldwide");
+  to = to.replace(/\s+([.,!?])/g, "$1").replace(/\s{2,}/g, " ").trim();
+  return to && to !== from ? { from, to } : null;
+}
+
 function phraseRegex(phrase: string): RegExp {
   const words = phrase.trim().split(/\s+/).filter(Boolean).map(escapeRegExp);
   return new RegExp(words.join("\\s+"), "i");
@@ -2070,6 +2112,10 @@ async function buildBundleContext(
   const copyReplacement = colorReplacement
     ? null
     : extractCopyReplacement(request.description) || extractCopyReplacement(request.title);
+  const designCopyFallback = copyReplacement
+    ? null
+    : deriveDesignCopyReplacement(`${request.title} ${request.description}`);
+  const captureCopyReplacement = copyReplacement ?? designCopyFallback;
   const addFieldMatch = `${request.title} ${request.description}`.match(
     /\badd\s+(?:a\s+)?(?:required\s+)?([a-z][a-z0-9 ]{1,30}?)\s+field\b/i
   );
@@ -3027,6 +3073,7 @@ async function buildBundleContext(
     !multiActionRequest &&
       (removalIntent ||
         copyReplacement ||
+        designCopyFallback ||
         colorReplacement ||
         addField ||
         styleFix ||
@@ -3592,6 +3639,7 @@ async function buildBundleContext(
     proposed.length > 0 &&
     (removalIntent ||
       copyReplacement ||
+      designCopyFallback ||
       colorReplacement ||
       addField ||
       styleFix ||
@@ -3784,8 +3832,8 @@ async function buildBundleContext(
         },
         focusTerms: focusTerms.length > 0 ? focusTerms : scopeBase,
         removalIntent,
-        replacement: copyReplacement
-          ? { from: copyReplacement.from, to: copyReplacement.to, type: "text" as const }
+        replacement: captureCopyReplacement
+          ? { from: captureCopyReplacement.from, to: captureCopyReplacement.to, type: "text" as const }
           : colorReplacement
             ? { from: colorReplacement.from, to: colorReplacement.to, type: "color" as const }
             : null,
@@ -3916,6 +3964,7 @@ async function buildBundleContext(
     }
     if (
       (copyReplacement ||
+        designCopyFallback ||
         colorReplacement ||
         addField ||
         styleFix ||
