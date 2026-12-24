@@ -3,12 +3,17 @@
  */
 
 import {
+  evaluateScenario,
+  extractThenAssertions,
+  findScenarioRoute,
   implementationRoutePaths,
   isImplementationReady,
   isImplementationStale,
+  isImplementationVerified,
   parseProposalFiles,
   safeProposalPath,
   scenarioRoutePaths,
+  type RouteEvidence,
 } from "../src/lib/implementation-policy";
 
 let failures = 0;
@@ -63,6 +68,58 @@ check(
   "scenario routes are extracted from text",
   scenarioRoutePaths([{ when: "I open /checkout and pay", then: "I see /order/123" }]).join(",") === "/checkout,/order/123"
 );
+
+const evidence = new Map<string, RouteEvidence>([
+  ["/", { route: "/", passed: true, status: 200, bodyText: "Welcome to the store" }],
+  ["/checkout", { route: "/checkout", passed: true, status: 200, bodyText: "Order summary and Pay now" }],
+]);
+
+check("the When route is preferred", findScenarioRoute({ given: "I am on /", when: "I open /checkout" }) === "/checkout");
+const assertions = extractThenAssertions('I see "Order summary" but not "Free shipping"');
+check("quoted assertions are extracted with negation", assertions.length === 2 && assertions[0].negated === false && assertions[1].negated === true);
+check(
+  "quoted text present on the route passes",
+  evaluateScenario({ when: "I open /checkout", then: 'I see "Order summary"' }, 0, evidence).status === "passed"
+);
+check(
+  "quoted text absent on the route fails",
+  evaluateScenario({ when: "I open /checkout", then: 'I see "Free shipping"' }, 0, evidence).status === "failed"
+);
+check(
+  "negated quoted text passes when absent",
+  evaluateScenario({ when: "I open /checkout", then: 'I do not see "Free shipping"' }, 0, evidence).status === "passed"
+);
+check(
+  "a scenario with no quoted assertion is marked not automated",
+  evaluateScenario({ when: "I open /checkout", then: "I can pay" }, 0, evidence).status === "not_automated"
+);
+check(
+  "a scenario on a route without evidence is not automated",
+  evaluateScenario({ when: "I open /missing", then: 'I see "Order summary"' }, 0, evidence).status === "not_automated"
+);
+check(
+  "a failed route fails its scenario",
+  evaluateScenario(
+    { when: "I open /broken", then: 'I see "Order summary"' },
+    0,
+    new Map([["/broken", { route: "/broken", passed: false, status: 500, bodyText: "", error: "HTTP 500" }]])
+  ).status === "failed"
+);
+
+const verification = {
+  implementationReady: true,
+  qaStatus: "passed",
+  qaTarget: "implementation",
+  prReviewState: "waiting",
+  prChecksState: "passing",
+};
+check("verified requires passing implementation tests and non-failing checks", isImplementationVerified(verification));
+check("verified allows pending checks", isImplementationVerified({ ...verification, prChecksState: "pending" }));
+check("verified rejects failing PR checks", !isImplementationVerified({ ...verification, prChecksState: "failing" }));
+check("verified rejects changes requested", !isImplementationVerified({ ...verification, prReviewState: "changes_requested" }));
+check("verified rejects closed PRs", !isImplementationVerified({ ...verification, prReviewState: "closed" }));
+check("verified rejects failed UX tests", !isImplementationVerified({ ...verification, qaStatus: "failed" }));
+check("verified rejects stale implementation", !isImplementationVerified({ ...verification, implementationReady: false }));
 
 console.log("");
 if (failures > 0) {

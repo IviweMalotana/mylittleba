@@ -131,8 +131,10 @@ export function implementationRoutePaths(dataJson: string | null | undefined): s
 export function scenarioRoutePaths(scenarios: Array<{ given?: string; when?: string; then?: string; name?: string }>): string[] {
   const routes: string[] = [];
   for (const scenario of scenarios) {
-    const text = `${scenario.name ?? ""} ${scenario.given ?? ""} ${scenario.when ?? ""} ${scenario.then ?? ""}`;
-    const matches = text.matchAll(/(?:^|\s)(\/[a-z0-9][a-z0-9_/-]*)/gi);
+    const fields = [scenario.when, scenario.given, scenario.name, scenario.then]
+      .filter((value): value is string => typeof value === "string" && value.length > 0)
+      .join(" ");
+    const matches = fields.matchAll(/(?:^|\s)(\/[a-z0-9][a-z0-9_/-]*)/gi);
     for (const match of matches) {
       const route = match[1].replace(/[.,;:)]+$/, "");
       if (!route || route.startsWith("//") || route.includes("..")) continue;
@@ -140,4 +142,167 @@ export function scenarioRoutePaths(scenarios: Array<{ given?: string; when?: str
     }
   }
   return routes.slice(0, 5);
+}
+
+export interface ScenarioInput {
+  storyKey?: string;
+  name?: string;
+  given?: string;
+  when?: string;
+  then?: string;
+}
+
+export interface RouteEvidence {
+  route: string;
+  passed: boolean;
+  status: number;
+  bodyText: string;
+  finalUrl?: string;
+  error?: string;
+}
+
+export type ScenarioOutcome = "passed" | "failed" | "not_automated";
+
+export interface ScenarioResult {
+  index: number;
+  key: string;
+  name: string;
+  given: string;
+  when: string;
+  then: string;
+  status: ScenarioOutcome;
+  detail: string;
+  route: string | null;
+}
+
+/** The route a scenario navigates to, preferring the When step. */
+export function findScenarioRoute(scenario: ScenarioInput): string | null {
+  for (const field of [scenario.when, scenario.given, scenario.name, scenario.then]) {
+    if (!field) continue;
+    const routes = scenarioRoutePaths([{ when: field }]);
+    if (routes.length > 0) return routes[0];
+  }
+  return null;
+}
+
+interface QuotedAssertion {
+  text: string;
+  negated: boolean;
+}
+
+/** Quoted UI text in a Then step becomes a deterministic assertion. */
+export function extractThenAssertions(then: string): QuotedAssertion[] {
+  const assertions: QuotedAssertion[] = [];
+  const regex = /"([^"]{2,120})"|'([^']{2,120})'|“([^”]{2,120})”|`([^`]{2,120})`/g;
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(then))) {
+    const text = (match[1] ?? match[2] ?? match[3] ?? match[4] ?? "").trim();
+    if (!text) continue;
+    const before = then
+      .slice(Math.max(0, match.index - 36), match.index)
+      .toLowerCase();
+    const negated = /\b(not|no longer|never|shouldn't|should not|does not|doesn't|isn't|is not|without)\b/.test(
+      before
+    );
+    assertions.push({ text, negated });
+  }
+  return assertions;
+}
+
+/**
+ * Evaluate one scenario against the route evidence collected by Playwright.
+ * Only scenarios with a clear route plus quoted Then assertions become
+ * PASS/FAIL; everything else is explicitly NOT_AUTOMATED for human/PR review.
+ */
+export function evaluateScenario(
+  scenario: ScenarioInput,
+  index: number,
+  evidenceByRoute: Map<string, RouteEvidence>
+): ScenarioResult {
+  const route = findScenarioRoute(scenario);
+  const base = {
+    index,
+    key: scenario.storyKey ? String(scenario.storyKey) : "",
+    name: scenario.name || `Scenario ${index + 1}`,
+    given: scenario.given || "",
+    when: scenario.when || "",
+    then: scenario.then || "",
+    route,
+  };
+  const evidence = route
+    ? evidenceByRoute.get(route) ?? evidenceByRoute.get(route.replace(/\/+$/, "") || "/")
+    : evidenceByRoute.get("/");
+  if (!evidence) {
+    return {
+      ...base,
+      status: "not_automated",
+      detail: route
+        ? `Route ${route} was not visited by the automated run, so this scenario needs human/PR review.`
+        : "No route could be mapped from this scenario, so it needs human/PR review.",
+    };
+  }
+  if (!evidence.passed) {
+    return {
+      ...base,
+      status: "failed",
+      detail: `Route ${route ?? evidence.route} did not render: ${evidence.error ?? `HTTP ${evidence.status}`}`,
+    };
+  }
+  const assertions = extractThenAssertions(scenario.then || "");
+  if (assertions.length === 0) {
+    return {
+      ...base,
+      status: "not_automated",
+      detail: `Route ${evidence.route} rendered, but the Then step has no quoted UI text to assert automatically; this needs human/PR review.`,
+    };
+  }
+  const body = evidence.bodyText.toLowerCase();
+  const failures: string[] = [];
+  const matched: string[] = [];
+  for (const assertion of assertions) {
+    const found = body.includes(assertion.text.toLowerCase());
+    const passes = assertion.negated ? !found : found;
+    if (passes) {
+      matched.push(assertion.negated ? `not "${assertion.text}"` : `"${assertion.text}"`);
+    } else {
+      failures.push(
+        assertion.negated
+          ? `"${assertion.text}" was unexpectedly visible`
+          : `"${assertion.text}" was not visible`
+      );
+    }
+  }
+  if (failures.length > 0) {
+    return {
+      ...base,
+      status: "failed",
+      detail: `Route ${evidence.route} rendered, but ${failures.join("; ")}.`,
+    };
+  }
+  return {
+    ...base,
+    status: "passed",
+    detail: `Route ${evidence.route} rendered and expected text was verified: ${matched.join(", ")}.`,
+  };
+}
+
+export interface VerificationInput {
+  implementationReady: boolean;
+  qaStatus?: string | null;
+  qaTarget?: string | null;
+  prReviewState?: string | null;
+  prChecksState?: string | null;
+}
+
+/**
+ * "Verified" requires implementation UX tests to have passed for the current
+ * code proposal AND no failing PR checks / requested changes. Merging remains
+ * a human decision on GitHub.
+ */
+export function isImplementationVerified(input: VerificationInput): boolean {
+  if (!input.implementationReady) return false;
+  if (input.qaTarget !== "implementation" || input.qaStatus !== "passed") return false;
+  if (input.prChecksState === "failing") return false;
+  if (input.prReviewState === "changes_requested" || input.prReviewState === "closed") return false;
+  return true;
 }

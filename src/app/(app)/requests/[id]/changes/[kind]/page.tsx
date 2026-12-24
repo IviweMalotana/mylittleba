@@ -15,6 +15,7 @@ import { getPrReviewState } from "@/lib/implementation";
 import {
   isImplementationReady,
   isImplementationStale,
+  isImplementationVerified,
 } from "@/lib/implementation-policy";
 import {
   FEATURE_CHANGE_KINDS,
@@ -520,7 +521,27 @@ export default async function RequestChangePage(props: {
     : Array.isArray((qaResultsRaw as { checks?: unknown }).checks)
       ? ((qaResultsRaw as { checks: Array<{ name?: string; status?: string; detail?: string }> }).checks)
       : [];
+  const qaScenarioResults =
+    !Array.isArray(qaResultsRaw) &&
+    Array.isArray((qaResultsRaw as { scenarioResults?: unknown }).scenarioResults)
+      ? ((qaResultsRaw as {
+          scenarioResults: Array<{
+            key?: string;
+            name?: string;
+            status?: string;
+            detail?: string;
+            route?: string | null;
+          }>;
+        }).scenarioResults)
+      : [];
   const qaBusy = Boolean(qaRun && (qaRun.status === "queued" || qaRun.status === "running"));
+  const implementationVerified = isImplementationVerified({
+    implementationReady,
+    qaStatus: qaRun?.target === "implementation" ? qaRun.status : null,
+    qaTarget: qaRun?.target,
+    prReviewState: prReview?.state,
+    prChecksState: prReview?.checks.state,
+  });
   const testsError = String(searchParams?.testsError ?? "");
   const implementError = String(searchParams?.implementError ?? "");
 
@@ -714,9 +735,19 @@ export default async function RequestChangePage(props: {
             ) : implementationReady && demoBuild ? (
               <>
                 <div className="row" style={{ gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-                  <span className="badge ok">Implemented</span>
+                  <span className={`badge${implementationVerified ? " ok" : ""}`}>
+                    {implementationVerified ? "Verified" : "Implemented"}
+                  </span>
                   <strong className="small">PR #{demoBuild.prNumber}</strong>
                   <span className="small muted">{prReview?.label ?? "Waiting for PR review"}</span>
+                  {prReview?.checks && (
+                    <span
+                      className="small muted"
+                      style={{ color: prReview.checks.state === "failing" ? "#B42318" : undefined }}
+                    >
+                      {prReview.checks.label}
+                    </span>
+                  )}
                   {demoBuild.codeVersion > 0 && (
                     <span className="small muted">Code proposal v{demoBuild.codeVersion}</span>
                   )}
@@ -740,8 +771,21 @@ export default async function RequestChangePage(props: {
                       {" "}· commit <code>{demoBuild.commitSha.slice(0, 7)}</code>
                     </>
                   ) : null}
-                  {" "}· waiting for PR review and UX testing.
+                  {" "}·{" "}
+                  {implementationVerified
+                    ? "UX tests passed and PR checks are not failing — ready for human review/merge."
+                    : "waiting for PR review and UX testing."}
                 </p>
+                {prReview?.state === "changes_requested" && (
+                  <p className="small error-text" style={{ margin: 0 }}>
+                    Changes were requested on this PR. Update the code proposal, press Implement again, and re-run UX tests before this can be verified.
+                  </p>
+                )}
+                {prReview?.checks.state === "failing" && (
+                  <p className="small error-text" style={{ margin: 0 }}>
+                    PR checks are failing: {prReview.checks.failing.slice(0, 4).join(", ")}. Fix the PR / proposal before this can be verified.
+                  </p>
+                )}
                 {demoBuild.error && (
                   <p className="small error-text" style={{ margin: 0 }}>
                     {demoBuild.error}
@@ -1345,9 +1389,19 @@ export default async function RequestChangePage(props: {
                   </div>
                 ) : (
                   <div className="row" style={{ gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-                    <span className="badge ok">Implementation ready</span>
+                    <span className={`badge${implementationVerified ? " ok" : ""}`}>
+                      {implementationVerified ? "Verified" : "Implementation ready"}
+                    </span>
                     <span className="small">PR #{demoBuild?.prNumber}</span>
                     <span className="small muted">{prReview?.label ?? "Waiting for PR review"}</span>
+                    {prReview?.checks && (
+                      <span
+                        className="small muted"
+                        style={{ color: prReview.checks.state === "failing" ? "#B42318" : undefined }}
+                      >
+                        {prReview.checks.label}
+                      </span>
+                    )}
                     {demoBuild?.prUrl && (
                       <a className="small" href={demoBuild.prUrl} target="_blank" rel="noreferrer">
                         Open PR ?
@@ -1397,6 +1451,26 @@ export default async function RequestChangePage(props: {
                           );
                         })}
                       </ul>
+                    )}
+                    {qaScenarioResults.length > 0 && (
+                      <div>
+                        <strong className="small">Scenarios</strong>
+                        <ul className="small" style={{ margin: "4px 0 0", paddingLeft: 18 }}>
+                          {qaScenarioResults.map((scenario, index) => {
+                            const state = String(scenario.status || "");
+                            const label = state === "passed" ? "PASS" : state === "failed" ? "FAIL" : "REVIEW";
+                            const color = state === "passed" ? "#027A48" : state === "failed" ? "#B42318" : "#B54708";
+                            return (
+                              <li key={index}>
+                                <strong style={{ color }}>{label}</strong>{" "}
+                                {scenario.key ? `[${scenario.key}] ` : ""}
+                                {scenario.name}
+                                {scenario.detail ? ` ? ${scenario.detail}` : ""}
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </div>
                     )}
                     {qaRun.screenshot && (
                       // eslint-disable-next-line @next/next/no-img-element

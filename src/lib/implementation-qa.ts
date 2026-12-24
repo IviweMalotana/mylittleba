@@ -1,9 +1,12 @@
 import { db } from "./db";
 import { decryptSecret } from "./crypto";
 import {
+  evaluateScenario,
   implementationRoutePaths,
   isImplementationReady,
   scenarioRoutePaths,
+  type RouteEvidence,
+  type ScenarioResult,
 } from "./implementation-policy";
 import { assertPublicHttpUrl } from "./net/safe-url";
 
@@ -129,6 +132,8 @@ export async function runImplementationQa(runId: string): Promise<string> {
     const checks: QaCheck[] = [];
     const consoleErrors: string[] = [];
     const failedRequests: Array<{ url: string; status: number }> = [];
+    const routeEvidence = new Map<string, RouteEvidence>();
+    let scenarioResults: ScenarioResult[] = [];
     let screenshot = "";
     const origin = new URL(baseUrl).origin;
 
@@ -194,6 +199,13 @@ export async function runImplementationQa(runId: string): Promise<string> {
           const bodyText = await page.locator("body").innerText().catch(() => "");
           const hasErrorPage = /application error|internal server error|this page could not be found/i.test(bodyText);
           const passed = status > 0 && status < 400 && bodyText.trim().length > 10 && !hasErrorPage;
+          routeEvidence.set(route, {
+            route,
+            passed,
+            status,
+            bodyText,
+            finalUrl: page.url(),
+          });
           checks.push({
             name: `Route ${route} renders in Chromium`,
             status: passed ? "passed" : "failed",
@@ -206,13 +218,25 @@ export async function runImplementationQa(runId: string): Promise<string> {
             screenshot = `data:image/jpeg;base64,${buffer.toString("base64")}`;
           }
         } catch (error) {
+          const message = (error as Error).message.slice(0, 220);
+          routeEvidence.set(route, {
+            route,
+            passed: false,
+            status: 0,
+            bodyText: "",
+            error: message,
+          });
           checks.push({
             name: `Route ${route} renders in Chromium`,
             status: "failed",
-            detail: `Could not load ${target}: ${(error as Error).message.slice(0, 220)}`,
+            detail: `Could not load ${target}: ${message}`,
           });
         }
       }
+
+      scenarioResults = scenarios.map((scenario, index) =>
+        evaluateScenario(scenario, index, routeEvidence)
+      );
 
       checks.push({
         name: "No browser console or page errors",
@@ -243,29 +267,35 @@ export async function runImplementationQa(runId: string): Promise<string> {
     }
 
     const passed = checks.filter((check) => check.status === "passed").length;
-    const failed = checks.length - passed;
-    const status = failed === 0 ? "passed" : "failed";
+    const failedChecks = checks.length - passed;
+    const passedScenarios = scenarioResults.filter((result) => result.status === "passed").length;
+    const failedScenarios = scenarioResults.filter((result) => result.status === "failed").length;
+    const notAutomatedScenarios = scenarioResults.filter(
+      (result) => result.status === "not_automated"
+    ).length;
+    const status = failedChecks === 0 && failedScenarios === 0 ? "passed" : "failed";
     const prLabel = implementation?.prNumber ? `PR #${implementation.prNumber}` : "the implementation PR";
-    const summary = `Implementation UX tests v${codeChange?.version ?? 0}: ${passed}/${checks.length} checks passed · ${prLabel} · ${routes.length} route${routes.length === 1 ? "" : "s"} checked · ${scenarios.length} scenario${scenarios.length === 1 ? "" : "s"} tracked`;
+    const summary = `Implementation UX tests v${codeChange?.version ?? 0}: ${passed}/${checks.length} checks passed · scenarios: ${passedScenarios} passed, ${failedScenarios} failed, ${notAutomatedScenarios} need human review · ${prLabel} · ${routes.length} route${routes.length === 1 ? "" : "s"} checked`;
+
+    const scenarioLabel = (value: ScenarioResult["status"]): string =>
+      value === "passed" ? "PASSED" : value === "failed" ? "FAILED" : "NEEDS HUMAN REVIEW";
 
     const lines = [
       `Implementation UX test report for ${run.request.title}`,
       `Code proposal v${codeChange?.version ?? 0}; ${prLabel}${implementation?.prUrl ? ` (${implementation.prUrl})` : ""}`,
       `Preview tested: ${baseUrl}`,
-      `Result: ${status.toUpperCase()} — ${passed}/${checks.length} checks passed on ${new Date().toISOString()}`,
+      `Result: ${status.toUpperCase()} — ${passed}/${checks.length} checks passed; scenarios ${passedScenarios} passed, ${failedScenarios} failed, ${notAutomatedScenarios} need human review (${new Date().toISOString()})`,
       "",
-      "Checks:",
+      "Automated checks:",
       ...checks.map((check) => `- [${check.status.toUpperCase()}] ${check.name}: ${check.detail}`),
       "",
-      ...(scenarios.length
+      ...(scenarioResults.length
         ? [
-            "Test scenarios covered for human/PR review:",
-            ...scenarios.flatMap((scenario, index) => [
-              `${index + 1}. ${scenario.storyKey ? `[${scenario.storyKey}] ` : ""}${scenario.name || "Scenario"}`,
-              `   - Given ${scenario.given || "the app is loaded"}`,
-              `   - When ${scenario.when || "the user performs the action"}`,
-              `   - Then ${scenario.then || "the expected result is shown"}`,
-            ]),
+            "Scenario results:",
+            ...scenarioResults.map(
+              (result) =>
+                `- [${scenarioLabel(result.status)}] ${result.key ? `[${result.key}] ` : ""}${result.name}: ${result.detail}`
+            ),
           ]
         : []),
       ...(regression.length ? ["", "Regression checks:", ...regression.map((item) => `- ${item}`)] : []),
@@ -280,6 +310,7 @@ export async function runImplementationQa(runId: string): Promise<string> {
         summary,
         resultsJson: JSON.stringify({
           checks,
+          scenarioResults,
           consoleErrors,
           failedRequests,
           scenarios,
