@@ -1054,7 +1054,11 @@ export default async function RequestChangePage(props: {
                 </div>
                 <div className="row" style={{ gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                   {playwrightPrompt && (
-                    <CopyPromptButton text={playwrightPrompt} label="Copy test prompt" />
+                    <CopyPromptButton
+                      text={playwrightPrompt}
+                      label="Copy test prompt"
+                      heading="Live site test prompt"
+                    />
                   )}
                   <form action={startFeatureQa} style={{ margin: 0 }}>
                   <input type="hidden" name="requestId" value={request.id} />

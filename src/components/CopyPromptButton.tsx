@@ -7,9 +7,11 @@ import { CopyButton } from "./CopyButton";
 export function CopyPromptButton({
   text,
   label = "Copy prompt for developer",
+  heading = "Prompt for developer",
 }: {
   text: string;
   label?: string;
+  heading?: string;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -25,7 +27,7 @@ export function CopyPromptButton({
       <CopyButton text={text} label={label} className="btn small" />
       {open && (
         <span className="ws-copy-preview-pop" role="tooltip">
-          <span className="ws-copy-preview-head">Prompt for developer</span>
+          <span className="ws-copy-preview-head">{heading}</span>
           <pre>{text}</pre>
         </span>
       )}
