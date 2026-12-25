@@ -69,19 +69,10 @@ export function RequestOutputsDialog({
   return (
     <>
       <div className="ws-outputs-launch">
-        <div className="ws-ready-card">
-          <div className="ws-ready-icon" aria-hidden>
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M20 6 9 17l-5-5" />
-            </svg>
-          </div>
+        <div className="ws-outputs-bar">
           <div className="ws-ready-copy">
-            <p className="ws-ready-kicker">Change pack ready</p>
-            <h2>Everything is ready to review</h2>
-            <p>
-              {outputs.length} outputs prepared for this request — code, design, diagrams, stories,
-              tests, release notes and risks.
-            </p>
+            <h2>{outputs.length} outputs ready</h2>
+            <p>Code, design, UMLs, stories, tests, release notes and risks.</p>
           </div>
           <button
             type="button"

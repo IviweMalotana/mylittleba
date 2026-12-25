@@ -12,6 +12,15 @@ function statusDot(status: string): string {
   return "running";
 }
 
+/** Sidebar labels stay scannable: one short line, full prompt on hover. */
+function shortFeatureTitle(title: string, description: string): string {
+  const clean = (title || description).replace(/\s+/g, " ").trim();
+  if (clean.length <= 52) return clean;
+  const cut = clean.slice(0, 50);
+  const lastSpace = cut.lastIndexOf(" ");
+  return `${(lastSpace > 28 ? cut.slice(0, lastSpace) : cut).replace(/[,.;:\s]+$/, "")}…`;
+}
+
 /**
  * Left-hand feature list for the Workspace chat shell. The workspace heading
  * and info dialog sit above the two-column shell in WorkspaceHeader.
@@ -60,16 +69,17 @@ export async function WorkspaceSidebar({ activeId }: { activeId?: string }) {
           <nav className="ws-side-list">
             {requests.map((request) => {
               const active = request.id === activeId;
-              const displayText =
+              const fullText =
                 (request.description || request.title).replace(/\s+/g, " ").trim() ||
                 request.title;
+              const displayText = shortFeatureTitle(request.title, request.description);
               return (
                 <div key={request.id} className={`ws-side-row${active ? " active" : ""}`}>
                   <Link
                     href={`/requests/${request.id}`}
                     className={`ws-side-item${active ? " active" : ""}`}
                     aria-current={active ? "page" : undefined}
-                    title={displayText}
+                    title={fullText}
                   >
                     <span className={`ws-side-dot ${statusDot(request.status)}`} aria-hidden />
                     <span className="ws-side-title">{displayText}</span>

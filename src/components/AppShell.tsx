@@ -43,59 +43,53 @@ export function AppShell({
   return (
     <div className="appv2">
       {menuOpen && (
-        <div
-          onClick={() => setMenuOpen(false)}
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(15,15,14,.35)",
-            zIndex: 90,
-          }}
-        />
-      )}
-      <aside
-        aria-label="Workspaces"
-        className="ws-drawer"
-        style={{
-          boxShadow: menuOpen ? "12px 0 40px rgba(0,0,0,.16)" : "none",
-          transform: menuOpen ? "translateX(0)" : "translateX(-105%)",
-        }}
-      >
-        <div className="ws-drawer-head">
-          <div>
-            <p className="ws-drawer-eyebrow">MyLittleBA</p>
-            <strong>Workspaces</strong>
-          </div>
-          <button
-            type="button"
-            className="ws-icon-btn"
-            aria-label="Close workspaces menu"
+        <>
+          <div
             onClick={() => setMenuOpen(false)}
-          >
-            {"\u2715"}
-          </button>
-        </div>
-        <div className="stack ws-drawer-list">
-          {workspaces.map((workspace) => {
-            const active = workspace.name === companyName;
-            return (
-              <form key={workspace.id} action="/api/workspace/switch" method="post">
-                <input type="hidden" name="companyId" value={workspace.id} />
-                <input type="hidden" name="next" value="/dashboard" />
-                <button
-                  type="submit"
-                  onClick={() => setMenuOpen(false)}
-                  className={`ws-ws-btn${active ? " active" : ""}`}
-                >
-                  <span>{workspace.name}</span>
-                  <span>{workspace.role}</span>
-                </button>
-              </form>
-            );
-          })}
-        </div>
-
-      </aside>
+            style={{
+              position: "fixed",
+              inset: 0,
+              background: "rgba(15,15,14,.35)",
+              zIndex: 90,
+            }}
+          />
+          <aside aria-label="Workspaces" className="ws-drawer">
+            <div className="ws-drawer-head">
+              <div>
+                <p className="ws-drawer-eyebrow">MyLittleBA</p>
+                <strong>Workspaces</strong>
+              </div>
+              <button
+                type="button"
+                className="ws-icon-btn"
+                aria-label="Close workspaces menu"
+                onClick={() => setMenuOpen(false)}
+              >
+                {"\u2715"}
+              </button>
+            </div>
+            <div className="stack ws-drawer-list">
+              {workspaces.map((workspace) => {
+                const active = workspace.name === companyName;
+                return (
+                  <form key={workspace.id} action="/api/workspace/switch" method="post">
+                    <input type="hidden" name="companyId" value={workspace.id} />
+                    <input type="hidden" name="next" value="/dashboard" />
+                    <button
+                      type="submit"
+                      onClick={() => setMenuOpen(false)}
+                      className={`ws-ws-btn${active ? " active" : ""}`}
+                    >
+                      <span>{workspace.name}</span>
+                      <span>{workspace.role}</span>
+                    </button>
+                  </form>
+                );
+              })}
+            </div>
+          </aside>
+        </>
+      )}
 
       <header className="appv2-bar">
         <div className="appv2-inner">
@@ -114,18 +108,7 @@ export function AppShell({
           <Link href="/dashboard" className="brand" aria-label={`${APP_NAME} home`}>
             {APP_NAME}
           </Link>
-          <button
-            type="button"
-            className="appv2-workspace-chip"
-            onClick={() => setMenuOpen(true)}
-            title="Switch workspace"
-          >
-            <span className="appv2-workspace-dot" aria-hidden />
-            <span>{companyName}</span>
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-              <path d="m6 9 6 6 6-6" />
-            </svg>
-          </button>
+
 
           <nav className="appv2-nav" aria-label="Workspace">
             {NAV.map((item) => (

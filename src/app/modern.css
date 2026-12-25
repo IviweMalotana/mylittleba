@@ -1128,7 +1128,7 @@ details {
 .ws-side-title {
   min-width: 0;
   display: -webkit-box;
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
   overflow-wrap: anywhere;
@@ -1225,7 +1225,8 @@ details {
 }
 
 .ws-chat-main > .panel,
-.ws-chat-main > .ws-ready-card {
+.ws-chat-main > .ws-ready-card,
+.ws-chat-main > .ws-outputs-launch {
   margin-top: 0;
 }
 
@@ -1545,16 +1546,14 @@ textarea.nr-input,
   margin: 0;
 }
 
-.ws-ready-card {
+.ws-outputs-bar {
   display: flex;
   align-items: center;
   gap: 18px;
-  padding: 24px;
+  padding: 18px 20px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-xl);
-  background:
-    radial-gradient(700px 220px at 0% 0%, rgba(11, 11, 11, 0.035), transparent 65%),
-    #fff;
+  border-radius: var(--radius-lg);
+  background: #fff;
   box-shadow: var(--shadow-sm);
 }
 
@@ -1576,10 +1575,10 @@ textarea.nr-input,
 }
 
 .ws-ready-copy h2 {
-  margin: 0 0 5px;
-  font-size: 23px;
-  font-weight: 730;
-  letter-spacing: -0.04em;
+  margin: 0 0 3px;
+  font-size: 19px;
+  font-weight: 720;
+  letter-spacing: -0.03em;
 }
 
 .ws-ready-copy p:last-child {
@@ -2604,10 +2603,10 @@ textarea.nr-input,
     font-size: clamp(28px, 7vw, 36px);
   }
 
-  .ws-ready-card {
+  .ws-outputs-bar {
     flex-direction: column;
-    align-items: flex-start;
-    padding: 20px;
+    align-items: stretch;
+    padding: 18px;
   }
 
   .ws-outputs-btn {
