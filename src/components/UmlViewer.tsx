@@ -9,6 +9,25 @@ export interface UmlDiagramView {
   notes: string;
 }
 
+/** Mermaid sequence aliases cannot contain raw punctuation like "(store)/". */
+function renderableSource(source: string): string {
+  const lines = source.replace(/\r\n/g, "\n").split("\n");
+  if (!lines.some((line) => line.trim().startsWith("sequenceDiagram"))) return source;
+  return lines
+    .map((line) => {
+      if (!/^\s*(participant|actor)\s+\S+\s+as\s+/.test(line)) return line;
+      return line.replace(/\s+as\s+(.+)$/, (_match, label: string) => {
+        const clean = label
+          .replace(/[()[\]{}"`]/g, "")
+          .replace(/[\/,]+/g, " ")
+          .replace(/\s+/g, " ")
+          .trim();
+        return ` as ${clean || "Participant"}`;
+      });
+    })
+    .join("\n");
+}
+
 function MermaidDiagram({
   source,
   label,
@@ -35,7 +54,13 @@ function MermaidDiagram({
           securityLevel: "strict",
           fontFamily: "ui-sans-serif, system-ui, sans-serif",
         });
-        const result = await mermaid.render(`mermaid-${uid}-${Date.now()}`, source);
+        const safeSource = renderableSource(source);
+        let result: { svg: string };
+        try {
+          result = await mermaid.render(`mermaid-${uid}-${Date.now()}`, safeSource);
+        } catch {
+          result = await mermaid.render(`mermaid-${uid}-${Date.now()}-fallback`, source);
+        }
         if (!cancelled) {
           setSvg(result.svg);
           onRendered?.();
