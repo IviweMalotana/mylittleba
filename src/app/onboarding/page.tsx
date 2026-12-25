@@ -1,11 +1,7 @@
 import type { CSSProperties } from "react";
-import Link from "next/link";
 import { requireUser } from "@/lib/guards";
 import { db } from "@/lib/db";
 import { listUserRepos } from "@/lib/github";
-import { features } from "@/lib/env";
-import { connectFigma } from "@/app/actions/figma";
-import { chooseWorkspaceRepo } from "@/app/actions/workspace";
 import { finishOnboarding } from "@/app/actions/notifications";
 
 export const dynamic = "force-dynamic";
@@ -28,31 +24,18 @@ const INPUT: CSSProperties = {
   fontSize: 13,
 };
 
-export default async function OnboardingPage(props: {
-  searchParams?: Promise<{ figma?: string; connected?: string }>;
-}) {
-  const searchParams = await props.searchParams;
+export default async function OnboardingPage() {
   const user = await requireUser();
-  const [company, jira, figma] = await Promise.all([
-    db.company.findUnique({
-      where: { id: user.companyId },
-      select: {
-        name: true,
-        githubConnected: true,
-        githubLogin: true,
-        githubDefaultRepo: true,
-        githubAccessToken: true,
-      },
-    }),
-    db.jiraConnection.findUnique({
-      where: { companyId: user.companyId },
-      select: { baseUrl: true, email: true },
-    }),
-    db.figmaConnection.findUnique({
-      where: { companyId: user.companyId },
-      select: { defaultFileKey: true, authType: true },
-    }),
-  ]);
+  const company = await db.company.findUnique({
+    where: { id: user.companyId },
+    select: {
+      name: true,
+      githubConnected: true,
+      githubLogin: true,
+      githubDefaultRepo: true,
+      githubAccessToken: true,
+    },
+  });
 
   const githubConnected = Boolean(company?.githubConnected);
   const githubRepo = company?.githubDefaultRepo ?? null;
@@ -73,22 +56,7 @@ export default async function OnboardingPage(props: {
     }
   }
 
-  const figmaMessage =
-    searchParams?.figma === "connected"
-      ? "Figma connected."
-      : searchParams?.figma === "oauth_connected"
-        ? "Figma connected — paste your file link to finish."
-        : searchParams?.figma === "invalid"
-          ? "That token could not read the file."
-          : searchParams?.figma === "file-required"
-            ? "Add the Figma file URL or key."
-            : searchParams?.figma === "token-required"
-              ? "Add a Figma token."
-              : searchParams?.figma === "token_failed" || searchParams?.figma === "state_mismatch"
-                ? "Figma did not complete the connection. Try again."
-                : null;
-
-  const allConnected = githubConnected && Boolean(githubRepo) && Boolean(jira) && Boolean(figma);
+  const workspaceReady = githubConnected && Boolean(githubRepo);
   const firstName = user.name?.split(" ")[0] || "there";
 
   return (
@@ -109,7 +77,7 @@ export default async function OnboardingPage(props: {
         style={{
           margin: "18px 0 0",
           fontSize: "clamp(36px, 6vw, 56px)",
-          fontWeight: 400,
+          fontWeight: 700,
           letterSpacing: "-0.06em",
           lineHeight: 0.95,
         }}
@@ -117,15 +85,15 @@ export default async function OnboardingPage(props: {
         Welcome, {firstName}
       </h1>
       <p className="muted small" style={{ margin: "14px 0 0" }}>
-        {company?.name ?? "your workspace"} · connect the tools you use. You can
-        skip any of these and finish later in Settings.
+        {company?.name ?? "your workspace"} · connect GitHub to get started. You can skip
+        this and finish later in Settings.
       </p>
 
       {/* GitHub */}
       <section style={{ ...CARD, marginTop: 38 }}>
         <div>
           <div className="row" style={{ gap: 10, alignItems: "baseline" }}>
-            <h2 style={{ margin: 0, fontSize: 18, fontWeight: 500 }}>GitHub</h2>
+            <h2 style={{ margin: 0, fontSize: 18, fontWeight: 600 }}>GitHub</h2>
             <span className={`badge ${githubConnected && githubRepo ? "ok" : ""}`}>
               {githubConnected ? (githubRepo ? "Connected" : "Choose a repository") : "Not connected"}
             </span>
@@ -175,107 +143,36 @@ export default async function OnboardingPage(props: {
       <section style={CARD}>
         <div>
           <div className="row" style={{ gap: 10, alignItems: "baseline" }}>
-            <h2 style={{ margin: 0, fontSize: 18, fontWeight: 500 }}>Jira</h2>
-            <span className={`badge ${jira ? "ok" : ""}`}>
-              {jira ? "Connected" : "Not connected"}
-            </span>
+            <h2 style={{ margin: 0, fontSize: 18, fontWeight: 600 }}>Jira</h2>
           </div>
           <p className="muted small" style={{ margin: "6px 0 0" }}>
-            {jira
-              ? `${jira.baseUrl} · ${jira.email}`
-              : "File delivery tickets under your Jira project."}
+            Delivery tickets and Jira handoff.
           </p>
         </div>
-        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-          {features.jiraOAuth ? (
-            <a href="/api/oauth/jira/start?next=/onboarding" className="btn secondary small">
-              {jira ? "Reconnect Jira" : "Connect Jira"}
-            </a>
-          ) : (
-            <Link href="/integrations/jira?next=/onboarding" className="btn secondary small">
-              {jira ? "Manage Jira" : "Connect Jira"}
-            </Link>
-          )}
-        </div>
+        <span className="badge">Coming soon</span>
       </section>
 
       {/* Figma */}
       <section style={CARD}>
         <div>
           <div className="row" style={{ gap: 10, alignItems: "baseline" }}>
-            <h2 style={{ margin: 0, fontSize: 18, fontWeight: 500 }}>Figma</h2>
-            <span className={`badge ${figma ? "ok" : ""}`}>
-              {figma ? "Connected" : "Not connected"}
-            </span>
+            <h2 style={{ margin: 0, fontSize: 18, fontWeight: 600 }}>Figma</h2>
           </div>
           <p className="muted small" style={{ margin: "6px 0 0" }}>
-            {figma
-              ? `Design file: ${figma.defaultFileKey}`
-              : "Connect the Figma file for design context (optional)."}
+            Design file context for briefs and stories.
           </p>
-          {figmaMessage && (
-            <p className="small" style={{ margin: "6px 0 0" }}>
-              {figmaMessage}
-            </p>
-          )}
-          {!figma && features.figmaOAuth && (
-            <div style={{ marginTop: 10 }}>
-              <a href="/api/oauth/figma/start?next=/onboarding" className="btn small">
-                Connect Figma
-              </a>
-            </div>
-          )}
-          {(!figma && !features.figmaOAuth) || (figma && !figma.defaultFileKey) ? (
-            <form action={connectFigma} className="stack" style={{ gap: 6, marginTop: 10 }}>
-              <input type="hidden" name="next" value="/onboarding" />
-              {!(figma && figma.authType === "oauth") && (
-                <input
-                  style={INPUT}
-                  name="token"
-                  type="password"
-                  autoComplete="off"
-                  placeholder="Figma personal access token (figd_...)"
-                  aria-label="Figma personal access token"
-                />
-              )}
-              {!figma && (
-                <p className="muted small" style={{ margin: 0 }}>
-                  <a
-                    href="https://www.figma.com/developers/api#access-tokens"
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    Create a Figma token ↗
-                  </a>
-                </p>
-              )}
-              <input
-                style={INPUT}
-                name="file"
-                required
-                placeholder="Paste your Figma file link"
-                aria-label="Figma file URL or key"
-              />
-              <div>
-                <button className="btn small" type="submit">
-                  {figma ? "Save Figma file" : "Connect Figma"}
-                </button>
-              </div>
-            </form>
-          ) : null}
         </div>
-        <div />
+        <span className="badge">Coming soon</span>
       </section>
 
       <form action={finishOnboarding} style={{ marginTop: 34 }}>
         <button className="btn" type="submit">
-          {allConnected ? "Open workspace" : "Continue to workspace"}
+          {workspaceReady ? "Open workspace" : "Continue to workspace"}
         </button>
       </form>
 
       <p className="muted small" style={{ margin: "14px 0 0" }}>
-        Skip any step? We&apos;ll leave a reminder in your notification bell to
-        connect what&apos;s missing.
+        Skip GitHub for now? We&apos;ll leave a reminder in your notification bell.
       </p>
     </div>
   );

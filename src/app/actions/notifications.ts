@@ -39,20 +39,10 @@ export async function markAllNotificationsRead(): Promise<void> {
  */
 export async function finishOnboarding(): Promise<void> {
   const user = await requireUser();
-  const [company, jira, figma] = await Promise.all([
-    db.company.findUnique({
-      where: { id: user.companyId },
-      select: { githubConnected: true, githubDefaultRepo: true },
-    }),
-    db.jiraConnection.findUnique({
-      where: { companyId: user.companyId },
-      select: { id: true },
-    }),
-    db.figmaConnection.findUnique({
-      where: { companyId: user.companyId },
-      select: { id: true },
-    }),
-  ]);
+  const company = await db.company.findUnique({
+    where: { id: user.companyId },
+    select: { githubConnected: true, githubDefaultRepo: true },
+  });
 
   // Avoid stacking duplicate reminders on repeated visits.
   const existing = await db.notification.findMany({
@@ -60,7 +50,7 @@ export async function finishOnboarding(): Promise<void> {
       companyId: user.companyId,
       kind: "integration",
       readAt: null,
-      title: { in: ["Connect GitHub", "Connect Jira", "Connect Figma"] },
+      title: { in: ["Connect GitHub", "Choose a GitHub repository", "Connect Jira", "Connect Figma"] },
     },
     select: { title: true },
   });
@@ -80,21 +70,6 @@ export async function finishOnboarding(): Promise<void> {
       href: "/settings#github",
     });
   }
-  if (!jira) {
-    reminders.push({
-      title: "Connect Jira",
-      body: "Connect your Jira site so delivery tickets can be filed under your project.",
-      href: "/settings#jira",
-    });
-  }
-  if (!figma) {
-    reminders.push({
-      title: "Connect Figma",
-      body: "Connect Figma so briefs, stories and prototypes can reference your design file.",
-      href: "/settings#figma",
-    });
-  }
-
   for (const reminder of reminders) {
     if (already.has(reminder.title)) continue;
     await notifyCompany({

@@ -624,7 +624,7 @@ export default async function ConsolePage() {
         <section id="operations" style={{ marginTop: 40 }}>
           <div className="panel-head" style={{ alignItems: "flex-start" }}>
             <div>
-              <h2>Baton operations</h2>
+              <h2>MyLittleBA operations</h2>
               <p className="small muted" style={{ margin: 0 }}>
                 External uptime checks and daily offsite backups for MyLittleBA.
                 Results are reported by GitHub Actions into the same deployment
