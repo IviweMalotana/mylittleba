@@ -1522,19 +1522,6 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
     const screenList = ctx.proposedScreens.map(
       (screen) => `**${screen.name}**${screen.route ? ` (\`${screen.route}\`)` : ""}`
     );
-    const affectedFiles = ctx.affectedFiles.map((file) => `\`${file.path}\` (${file.action})`);
-    const changeType = /\b(bug|defect|fix|broken|error)\b/i.test(requestText)
-      ? "Defect fix"
-      : removal
-        ? "Change to an existing flow (option removed)"
-        : "Feature update";
-    const whatToDo = removal
-      ? "Continue using the standard flow. The removed option is no longer shown; the related account or feature remains available through the normal route."
-      : "Use the updated flow described above; everything else works as before.";
-    const scenariosCount = ctx.stories.reduce(
-      (total, story) => total + (story.qaRules.length || story.acceptance.length),
-      0
-    );
     const releaseImages: Array<{ label: string; caption: string; src: string }> = [];
     for (const screen of ctx.proposedScreens) {
       const baseState = ctx.design.states.find(
@@ -1544,16 +1531,16 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
       );
       if (baseState?.screenshot) {
         releaseImages.push({
-          label: `Before - ${screen.name}${screen.route ? ` (${screen.route})` : ""}`,
-          caption: "Baseline screen",
+          label: `${screen.name}${screen.route ? ` (${screen.route})` : ""}`,
+          caption: "Before",
           src: baseState.screenshot,
         });
       }
       const afterShot = ctx.designShots[screen.route] || ctx.designShots[screen.name];
       if (afterShot) {
         releaseImages.push({
-          label: `After - ${screen.name}${screen.route ? ` (${screen.route})` : ""}`,
-          caption: "Proposed change",
+          label: `${screen.name}${screen.route ? ` (${screen.route})` : ""}`,
+          caption: "Now",
           src: afterShot,
         });
       }
@@ -1568,7 +1555,8 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
         .replace(/\s+/g, " ")
         .trim()
         .replace(/^[A-Z]{2,}-\d+\s*[\u2013\u2014-]\s*/, "")
-        .replace(/\.\s+Verified by\s+/i, ". It will be verified by ");
+        // Release notes are customer-facing: drop QA verification instructions.
+        .replace(/\.\s+Verified by\b.*$/i, "");
       return sentence(cleaned);
     };
     const naturalList = (items: string[]): string => {
@@ -1581,60 +1569,46 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
       (screen) => `${screen.name}${screen.route ? ` (${screen.route})` : ""}`
     );
     const primaryScreens = screenNames.slice(0, 4);
+    const customerHighlights = (highlights.length ? highlights : [ctx.title])
+      .map((item) => articleSentence(item))
+      .filter(Boolean);
     const articleLead = copyChange
-      ? `The product now uses the wording "${copyChange.to}" in place of "${copyChange.from}". The change keeps the same action and placement, so it reads as a natural refresh rather than a new flow.`
+      ? `The wording "${copyChange.to}" now replaces "${copyChange.from}". The action stays exactly where it was and takes people to the same place, so the experience feels familiar with a clearer label.`
       : removal
-        ? `This release simplifies an existing flow by removing an option from ${primaryScreens[0] || "the product experience"}. The rest of the journey stays familiar, with fewer choices competing for attention.`
-        : `This release brings a focused update to ${primaryScreens[0] || "the product"}: ${articleSentence(highlights[0] || ctx.title)}`;
-    const changedParagraphs = (highlights.length ? highlights : [ctx.title])
-      .slice(0, 4)
-      .map((item) => articleSentence(item));
+        ? `A simpler experience is here. An option has been removed from ${primaryScreens[0] || "the product"}, leaving a cleaner path with fewer choices to weigh up.`
+        : `There is something new in ${primaryScreens[0] || "the product"} worth taking a look at. ${customerHighlights[0] || sentence(ctx.title)}`;
+    const changedParagraphs = customerHighlights.slice(0, 4);
     const whereParagraph = primaryScreens.length
-      ? `You will see the update on ${naturalList(primaryScreens)}${
+      ? `You will find the update on ${naturalList(primaryScreens)}${
           screenNames.length > primaryScreens.length
-            ? `, along with ${screenNames.length - primaryScreens.length} other screen${
+            ? `, plus ${screenNames.length - primaryScreens.length} other screen${
                 screenNames.length - primaryScreens.length === 1 ? "" : "s"
               } where the same action appears`
             : ""
-        }. Everything else on those screens keeps its existing layout and behaviour.`
-      : "The update applies within the existing product experience; no new screens were added.";
-    const impactParagraph = `${whatToDo} ${
-      removal
-        ? "Any saved links or bookmarks to the removed option should redirect to the standard flow, and old help articles or docs that mention it should be updated."
-        : copyChange
-          ? "Visitors do not need to do anything differently: the action stays in the same place and simply uses the new wording."
-          : "No action is required for existing users, and existing data and permissions continue to work as before."
-    }`;
-    const behindParagraph = `${sentence(changeType)} delivered across ${affectedFiles.length || "the relevant"} file${
-      affectedFiles.length === 1 ? "" : "s"
-    } and ${ctx.stories.length || "the related"} user stor${ctx.stories.length === 1 ? "y" : "ies"}. The test plan covers ${scenariosCount} acceptance scenario${
-      scenariosCount === 1 ? "" : "s"
-    } plus regression checks; before release the team should run those checks and ${
-      removal
-        ? "confirm that old references to the removed option no longer send people to a broken flow."
-        : "watch the affected screens after release to confirm they behave as expected."
-    }`;
+        }. Everything else on those screens looks and works just as it did before.`
+      : "The update is part of the existing experience. No new screens were added, and everything else stays the same.";
+    const impactParagraph = removal
+      ? "The removed option is no longer shown. The rest of the experience works as before, and anything connected to your account remains available through the normal route."
+      : copyChange
+        ? "Nothing else about the button has changed — same place, same destination, same experience. Visitors can keep using it exactly as they did before."
+        : "There is nothing you need to do differently. Everything you already use continues to work as before.";
     const content = [
       articleLead,
       "",
-      "## What changed",
+      "## What's new",
       "",
       ...changedParagraphs.flatMap((paragraph) => [paragraph, ""]),
-      "## Where you will find it",
+      "## Where you'll find it",
       "",
       whereParagraph,
       "",
-      "## What it means for you",
+      "## What this means for you",
       "",
       impactParagraph,
       "",
-      "## Behind the scenes",
-      "",
-      behindParagraph,
-      "",
     ].join("\n");
     return {
-      summary: `Release article - pending release`,
+      summary: truncate(ctx.title, 120),
       content,
       dataJson: JSON.stringify({
         baseSha: ctx.baseSha,

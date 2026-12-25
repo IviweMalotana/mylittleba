@@ -348,34 +348,39 @@ export default async function RequestChangePage(props: {
   const testDrafts = Array.isArray(data.playwright)
     ? (data.playwright as unknown[]).map(String).filter(Boolean)
     : [];
+  const liveTestUrl = (() => {
+    const preview = implementationReady ? (demoBuild?.previewUrl || "").trim() : "";
+    return (preview || liveAppUrl).replace(/\/+$/, "");
+  })();
+  const liveTestTarget = implementationReady && demoBuild?.previewUrl
+    ? `Implemented feature preview${demoBuild.prNumber ? ` (PR #${demoBuild.prNumber})` : ""}`
+    : "Live app";
   const playwrightPrompt = (() => {
     if (kind !== "tests") return "";
     const lines: string[] = [
-      "Write and run Playwright end-to-end tests for this change in two phases: run against the demo version first, then use what you learn to run the same tests against the live version.",
+      "Test this change on the actual live site in a real browser. Do not modify application code, and do not use speculative demo HTML or the test report as a substitute for opening the live site.",
       "",
       `Request: ${request.title}`,
-      `Live app URL (after the developer change is deployed): ${liveAppUrl}`,
-      `Demo version URL (run this FIRST): ${demoAppUrl}`,
-      "",
-      "About the demo URL:",
-      "- It serves the speculative feature demo built from the baseline snapshot with this request's proposed change.",
-      "- It requires a logged-in MyLittleBA session. Reuse an authenticated browser storageState or sign in before opening it.",
-      `- The live app may require sign-in (\`${company?.appLoginPath || "/login"}\`); use the configured test account / demo credentials from environment variables, never hardcode secrets.`,
-      "",
-      "Phase 1 - run against the demo version first:",
-      "1. Use @playwright/test (install with `npm i -D @playwright/test` and `npx playwright install chromium` if needed).",
-      "2. Write one test per scenario below, starting from the Given/When/Then wording.",
-      "3. Point BASE_URL at the demo URL and run the tests.",
-      "4. Inspect the live DOM in the demo: confirm real button/link labels, visible text, navigation and expected states. Record screenshots/traces, pass/fail per scenario, and every selector/label learning.",
-      "5. Fix test assumptions only from what the demo actually shows; do not fake passes.",
-      "",
-      "Phase 2 - run against the live version using those learnings:",
-      "6. Update the same tests with the selectors/labels confirmed on the demo and set BASE_URL to the live app URL.",
-      "7. If possible run the tests BEFORE the developer change to confirm the new expectations fail on the baseline, then run again AFTER implementation is deployed.",
-      "8. Capture screenshots/traces and report per scenario: pass/fail, live URL tested, demo learnings applied, and any defects or blockers.",
-      "",
-      "Scenarios (Given / When / Then):",
     ];
+    if (request.description.trim() && request.description.trim() !== request.title.trim()) {
+      lines.push(`Details: ${request.description.trim()}`);
+    }
+    lines.push(`Target: ${liveTestTarget}`, `Live URL: ${liveTestUrl}`);
+    if (implementationReady && demoBuild?.previewUrl && liveAppUrl !== "the live/preview app URL") {
+      lines.push(`Production URL once deployed: ${liveAppUrl}`);
+    }
+    if (demoBuild?.prUrl) lines.push(`Pull request: ${demoBuild.prUrl}`);
+    lines.push(
+      "",
+      "How to test on the live site:",
+      `1. Open ${liveTestUrl} in a real browser (Playwright or equivalent). If sign-in is required, use the workspace QA test account (${company?.appLoginPath || "/login"}) or environment credentials; never hardcode secrets.`,
+      "2. For each scenario below, start from the Given state, perform the When action by clicking/typing like a real user, then verify the Then outcome in the rendered page.",
+      "3. Check the real visible copy, routes, navigation destinations, layout, browser console errors and failed network requests. Capture a screenshot or trace for every pass/fail.",
+      "4. If the live site still shows the old behaviour, wait for deployment to finish and retest before marking a failure.",
+      "5. Do not edit application code or propose fixes unless explicitly asked. Report only what you observed on the live site.",
+      "",
+      "Scenarios (Given / When / Then):"
+    );
     if (testScenarios.length > 0) {
       testScenarios.forEach((scenario, index) => {
         lines.push(
@@ -387,19 +392,19 @@ export default async function RequestChangePage(props: {
         );
       });
     } else {
-      lines.push("- Use the acceptance criteria and test content shown on this page.");
+      lines.push("- Use the acceptance criteria shown on this page.");
+    }
+    if (acceptanceCriteria.length > 0) {
+      lines.push("", "Acceptance criteria:");
+      acceptanceCriteria.forEach((criterion) => lines.push(`- ${criterion}`));
     }
     if (testRegression.length > 0) {
       lines.push("", "Regression checks:");
       testRegression.forEach((check) => lines.push(`- ${check}`));
     }
-    if (testDrafts.length > 0) {
-      lines.push("", "Draft Playwright snippets (refine them using the real demo DOM, and use process.env.BASE_URL):");
-      testDrafts.slice(0, 6).forEach((draft) => lines.push("", "```ts", draft, "```"));
-    }
     lines.push(
       "",
-      "Deliverables: the runnable Playwright spec file(s), the exact BASE_URL/commands used for the demo run and live run, screenshots or trace paths, and a short report of what the demo taught you before running against the live version."
+      "For every scenario and regression check, report: PASS or FAIL, the exact live URL tested, what was clicked and observed, expected vs actual, screenshot/trace path, and any console/network errors. Report BLOCKED if the site is unreachable or sign-in fails. Never claim a pass without observing the result on the live site."
     );
     return lines.join("\n");
   })();
@@ -1047,7 +1052,11 @@ export default async function RequestChangePage(props: {
                     Run Playwright against the implemented feature preview; every UX check is recorded as passed or failed.
                   </p>
                 </div>
-                <form action={startFeatureQa}>
+                <div className="row" style={{ gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                  {playwrightPrompt && (
+                    <CopyPromptButton text={playwrightPrompt} label="Copy test prompt" />
+                  )}
+                  <form action={startFeatureQa} style={{ margin: 0 }}>
                   <input type="hidden" name="requestId" value={request.id} />
                   <button
                     className="btn small"
@@ -1062,6 +1071,7 @@ export default async function RequestChangePage(props: {
                         : "Run tests"}
                   </button>
                 </form>
+                </div>
               </div>
               <div className="panel-body stack">
                 {testsError && (
@@ -1185,20 +1195,6 @@ export default async function RequestChangePage(props: {
                         className="ws-release-image"
                         style={{ maxWidth: 520 }}
                       />
-                    )}
-                    {qaRun.liveQaPrompt && (
-                      <div>
-                        <div className="row" style={{ gap: 10, alignItems: "center", marginBottom: 8 }}>
-                          <strong>UX test report</strong>
-                          <div className="spacer" />
-                          <CopyButton
-                            text={qaRun.liveQaPrompt}
-                            label="Copy test report"
-                            className="btn secondary small"
-                          />
-                        </div>
-                        <pre className="ws-dev-prompt">{qaRun.liveQaPrompt}</pre>
-                      </div>
                     )}
                   </>
                 )}
