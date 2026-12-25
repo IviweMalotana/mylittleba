@@ -1265,24 +1265,6 @@ export default async function RequestChangePage(props: {
                     )}
                   </div>
                 )}
-                {kind === "release" && releaseImages.length > 0 && (
-                  <div className="ws-release-images">
-                    {releaseImages.map((image, index) => (
-                      <figure key={index} className="ws-release-figure">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={image.src}
-                          alt={image.label || "Release note image"}
-                          className="ws-release-image"
-                        />
-                        <figcaption className="small muted">
-                          {image.label}
-                          {image.caption ? ` - ${image.caption}` : ""}
-                        </figcaption>
-                      </figure>
-                    ))}
-                  </div>
-                )}
                 {kind === "stories" && storySections.length > 0 ? (
                   <div className="stack" style={{ gap: 10 }}>
                     {storySections.map((story, index) => (
@@ -1307,6 +1289,24 @@ export default async function RequestChangePage(props: {
                   </div>
                 ) : (
                   <MarkdownView content={stripMarkdownTitle(change.content)} />
+                )}
+                {kind === "release" && releaseImages.length > 0 && (
+                  <div className="ws-release-images" style={{ marginTop: 18 }}>
+                    {releaseImages.map((image, index) => (
+                      <figure key={index} className="ws-release-figure">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={image.src}
+                          alt={image.label || "Release note image"}
+                          className="ws-release-image"
+                        />
+                        <figcaption className="small muted">
+                          {image.label}
+                          {image.caption ? ` - ${image.caption}` : ""}
+                        </figcaption>
+                      </figure>
+                    ))}
+                  </div>
                 )}
               </div>
             </section>

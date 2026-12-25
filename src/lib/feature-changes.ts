@@ -1563,6 +1563,14 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
       if (!clean) return "";
       return `${clean.charAt(0).toUpperCase()}${clean.slice(1)}${/[.!?]$/.test(clean) ? "" : "."}`;
     };
+    const articleSentence = (value: string): string => {
+      const cleaned = value
+        .replace(/\s+/g, " ")
+        .trim()
+        .replace(/^[A-Z]{2,}-\d+\s*[\u2013\u2014-]\s*/, "")
+        .replace(/\.\s+Verified by\s+/i, ". It will be verified by ");
+      return sentence(cleaned);
+    };
     const naturalList = (items: string[]): string => {
       if (items.length === 0) return "";
       if (items.length === 1) return items[0];
@@ -1577,10 +1585,10 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
       ? `The product now uses the wording "${copyChange.to}" in place of "${copyChange.from}". The change keeps the same action and placement, so it reads as a natural refresh rather than a new flow.`
       : removal
         ? `This release simplifies an existing flow by removing an option from ${primaryScreens[0] || "the product experience"}. The rest of the journey stays familiar, with fewer choices competing for attention.`
-        : `This release brings a focused update to ${primaryScreens[0] || "the product"}: ${sentence(highlights[0] || ctx.title)}`;
+        : `This release brings a focused update to ${primaryScreens[0] || "the product"}: ${articleSentence(highlights[0] || ctx.title)}`;
     const changedParagraphs = (highlights.length ? highlights : [ctx.title])
       .slice(0, 4)
-      .map((item) => sentence(item));
+      .map((item) => articleSentence(item));
     const whereParagraph = primaryScreens.length
       ? `You will see the update on ${naturalList(primaryScreens)}${
           screenNames.length > primaryScreens.length
