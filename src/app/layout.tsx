@@ -1,5 +1,6 @@
 import "./globals.css";
 import "./minimal.css";
+import "./modern.css";
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { Inter, JetBrains_Mono } from "next/font/google";

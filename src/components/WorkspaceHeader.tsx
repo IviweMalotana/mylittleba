@@ -31,18 +31,21 @@ export async function WorkspaceHeader({ activeId }: { activeId?: string }) {
 
   return (
     <div className="ws-workspace-head">
-      <form action="/api/workspace/rename" method="post" className="ws-workspace-rename">
-        <input type="hidden" name="next" value={nextPath} />
-        <input
-          name="name"
-          defaultValue={company?.name ?? "Workspace"}
-          aria-label="Workspace name"
-          className="ws-title-input ws-workspace-name"
-          data-tip="Rename workspace"
-          data-tip-pos="bottom"
-        />
-      </form>
-      <WorkspaceInfoDialog
+      <div className="ws-workspace-copy">
+        <p className="ws-workspace-kicker">Workspace</p>
+        <div className="ws-workspace-title-row">
+          <form action="/api/workspace/rename" method="post" className="ws-workspace-rename">
+            <input type="hidden" name="next" value={nextPath} />
+            <input
+              name="name"
+              defaultValue={company?.name ?? "Workspace"}
+              aria-label="Workspace name"
+              className="ws-title-input ws-workspace-name"
+              data-tip="Rename workspace"
+              data-tip-pos="bottom"
+            />
+          </form>
+          <WorkspaceInfoDialog
         workspaceName={company?.name ?? "Workspace"}
         repoFullName={company?.githubDefaultRepo ?? null}
         githubConnected={Boolean(company?.githubConnected)}
@@ -65,6 +68,8 @@ export async function WorkspaceHeader({ activeId }: { activeId?: string }) {
         }
         canManageAi={canManageAi}
       />
+        </div>
+      </div>
     </div>
   );
 }

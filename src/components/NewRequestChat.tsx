@@ -216,106 +216,116 @@ export function NewRequestChat({
   };
   const title = deriveTitle(trimmed);
 
+  const loadingHint = () =>
+    connecting ? "Connecting…" : listening ? "Listening…" : deepgramEnabled ? "Type a change, or use voice" : "Type a change in your own words";
+
+  const quickPrompts = [
+    "Change a button label",
+    "Fix a bug on a page",
+    "Add a new screen",
+  ];
+
   return (
-    <div className="stack" style={{ gap: 14 }}>
+    <div className={`nr-chat${compact ? " compact" : ""}`}>
       {!compact && (
-        <div
-          style={{ margin: 0, padding: "0 2px", display: "flex", gap: 10, alignItems: "center" }}
-        >
+        <div className="nr-hero">
           <span
+            className="nr-ba"
             tabIndex={0}
             aria-label="What are we changing? Tell me the feature or bug in your own words. I'll check code, design, UMLs, stories, tests, release notes and bugs, then we'll refine it together before anything changes."
-            data-tip="What are we changing? Tell me the feature or bug in your own words. I'll check code, design, UMLs, stories, tests, release notes and bugs, then we'll refine it together before anything changes."
+            data-tip="Your always-on senior BA. Describe a change and review the full pack before anything ships."
             data-tip-pos="bottom"
-            style={{
-              width: 34,
-              height: 34,
-              borderRadius: 99,
-              background: "#151514",
-              color: "#fff",
-              display: "grid",
-              placeItems: "center",
-              fontSize: 12,
-              fontWeight: 650,
-              flex: "0 0 auto",
-              cursor: "default",
-            }}
           >
             BA
           </span>
-          <p className="small" style={{ margin: 0, fontWeight: 600 }}>MyLittleBA</p>
+          <div className="nr-hero-copy">
+            <p className="nr-kicker">MyLittleBA · AI Business Analyst</p>
+            <h1>What are we changing?</h1>
+            <p className="nr-sub">
+              Describe a change in your own words. We&apos;ll prepare the code, design, diagrams,
+              stories, tests and release notes before anything ships.
+            </p>
+          </div>
         </div>
       )}
 
-      <form action="/api/requests" method="post" style={{ margin: 0, padding: 0 }}>
+      <form action="/api/requests" method="post" className="nr-form">
         <input type="hidden" name="title" value={title} />
         {defaultRepo && <input type="hidden" name="repoFullName" value={defaultRepo} />}
-        <div
-          style={{
-            display: "flex",
-            gap: 8,
-            alignItems: "flex-end",
-            border: "1px solid #d9d6ce",
-            borderRadius: 18,
-            background: "#fff",
-            padding: "8px 10px 8px 14px",
-          }}
-        >
+        <div className="nr-box">
           <textarea
             id="chat-message"
             name="description"
             required
             value={message}
             onChange={(event) => setMessage(event.target.value)}
-            placeholder={compact ? "Type your next change…" : "Type or use the microphone…"}
-            rows={2}
-            style={{
-              flex: 1,
-              border: 0,
-              outline: "none",
-              resize: "vertical",
-              background: "transparent",
-              font: "inherit",
-              fontSize: 14,
-              lineHeight: 1.5,
-              minHeight: 42,
-            }}
-          />
-          <button
-            type="button"
-            aria-label={listening ? "Stop voice recording" : "Start voice recording"}
-            title={
-              !deepgramEnabled
-                ? "Voice recording needs DEEPGRAM_API_KEY"
-                : listening
-                  ? "Stop recording"
-                  : "Record with Deepgram"
+            placeholder={
+              compact
+                ? "Describe your next change…"
+                : "e.g. Change the home page button text from \"Submit\" to \"Send\""
             }
-            disabled={!deepgramEnabled || connecting}
-            onClick={() => (listening ? void stopListening() : void startListening())}
-            style={{
-              flex: "0 0 auto",
-              width: 38,
-              height: 38,
-              borderRadius: 99,
-              border: "1px solid " + (listening ? "#a33a2f" : "#d9d6ce"),
-              background: listening ? "#a33a2f" : "#fff",
-              color: listening ? "#fff" : "#151514",
-              cursor: deepgramEnabled ? "pointer" : "not-allowed",
-              opacity: deepgramEnabled ? 1 : 0.45,
-            }}
-          >
-            {listening ? "■" : "🎙"}
-          </button>
-          <SendButton disabled={!trimmed} />
+            rows={compact ? 2 : 3}
+            className="nr-input"
+          />
+          <div className="nr-actions">
+            <span className="nr-hint">
+              {loadingHint()}
+            </span>
+            <div className="nr-buttons">
+              <button
+                type="button"
+                className={`nr-voice${listening ? " recording" : ""}`}
+                aria-label={listening ? "Stop voice recording" : "Start voice recording"}
+                title={
+                  !deepgramEnabled
+                    ? "Voice recording needs DEEPGRAM_API_KEY"
+                    : listening
+                      ? "Stop recording"
+                      : "Record with Deepgram"
+                }
+                disabled={!deepgramEnabled || connecting}
+                onClick={() => (listening ? void stopListening() : void startListening())}
+              >
+                {listening ? (
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+                    <rect x="6" y="6" width="12" height="12" rx="2" />
+                  </svg>
+                ) : (
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                    <rect x="9" y="2" width="6" height="12" rx="3" />
+                    <path d="M5 10a7 7 0 0 0 14 0" />
+                    <path d="M12 17v5" />
+                    <path d="M8 22h8" />
+                  </svg>
+                )}
+              </button>
+              <SendButton disabled={!trimmed} />
+            </div>
+          </div>
         </div>
         {(interim || listening || connecting) && (
-          <p className="small muted" style={{ margin: "8px 2px 0" }}>
+          <p className="nr-status">
             {connecting ? "Connecting microphone…" : interim ? `Listening: ${interim}` : "Listening… speak now"}
           </p>
         )}
-        {voiceError && <p className="small error-text" style={{ margin: "8px 2px 0" }}>{voiceError}</p>}
+        {voiceError && <p className="nr-status error-text">{voiceError}</p>}
       </form>
+
+      {!compact && !trimmed && (
+        <div className="nr-prompts" aria-label="Example requests">
+          <span className="nr-prompts-label">Try</span>
+          {quickPrompts.map((prompt) => (
+            <button
+              key={prompt}
+              type="button"
+              className="nr-prompt"
+              onClick={() => setMessage(`${prompt}: `)}
+            >
+              {prompt}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

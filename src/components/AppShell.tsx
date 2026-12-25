@@ -6,7 +6,12 @@ import { useState, type ReactNode } from "react";
 import { APP_NAME } from "@/lib/brand";
 import { NotificationBell, type BellNotification } from "@/components/NotificationBell";
 
-const NAV: ReadonlyArray<{ href: string; label: string }> = [];
+const NAV: ReadonlyArray<{ href: string; label: string }> = [
+  { href: "/dashboard", label: "Home" },
+  { href: "/design", label: "Design" },
+  { href: "/activity", label: "Activity" },
+  { href: "/settings", label: "Settings" },
+];
 
 export function AppShell({
   user,
@@ -56,18 +61,21 @@ export function AppShell({
           transform: menuOpen ? "translateX(0)" : "translateX(-105%)",
         }}
       >
-        <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
-          <strong style={{ fontWeight: 550, letterSpacing: "-0.02em" }}>Workspaces</strong>
+        <div className="ws-drawer-head">
+          <div>
+            <p className="ws-drawer-eyebrow">MyLittleBA</p>
+            <strong>Workspaces</strong>
+          </div>
           <button
             type="button"
-            className="link-button"
+            className="ws-icon-btn"
             aria-label="Close workspaces menu"
             onClick={() => setMenuOpen(false)}
           >
-            Close
+            {"\u2715"}
           </button>
         </div>
-        <div className="stack" style={{ gap: 6 }}>
+        <div className="stack ws-drawer-list">
           {workspaces.map((workspace) => {
             const active = workspace.name === companyName;
             return (
@@ -93,28 +101,31 @@ export function AppShell({
         <div className="appv2-inner">
           <button
             type="button"
+            className="appv2-menu-btn"
             aria-label="Open workspaces menu"
             aria-expanded={menuOpen}
             data-tip="Workspaces"
             onClick={() => setMenuOpen(true)}
-            style={{
-              background: "none",
-              border: 0,
-              padding: 4,
-              cursor: "pointer",
-              display: "inline-flex",
-              flexDirection: "column",
-              gap: 3,
-              marginRight: 2,
-            }}
           >
-            <span style={{ width: 16, height: 1.8, background: "#151514", display: "block" }} />
-            <span style={{ width: 16, height: 1.8, background: "#151514", display: "block" }} />
-            <span style={{ width: 16, height: 1.8, background: "#151514", display: "block" }} />
+            <span />
+            <span />
+            <span />
           </button>
           <Link href="/dashboard" className="brand" aria-label={`${APP_NAME} home`}>
             {APP_NAME}
           </Link>
+          <button
+            type="button"
+            className="appv2-workspace-chip"
+            onClick={() => setMenuOpen(true)}
+            title="Switch workspace"
+          >
+            <span className="appv2-workspace-dot" aria-hidden />
+            <span>{companyName}</span>
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d="m6 9 6 6 6-6" />
+            </svg>
+          </button>
 
           <nav className="appv2-nav" aria-label="Workspace">
             {NAV.map((item) => (
@@ -162,6 +173,9 @@ export function AppShell({
               unreadCount={notificationCount}
               items={notifications}
             />
+            <span className="avatar" title={user.name || user.email}>
+              {user.initials}
+            </span>
             <form action="/api/logout" method="post">
               <button className="link-button" type="submit" data-tip="Sign out">
                 Sign out
