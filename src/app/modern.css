@@ -1776,12 +1776,17 @@ textarea.nr-input,
   display: flex;
   flex-direction: column;
   gap: 10px;
+  min-width: 0;
+  width: 100%;
 }
 
 .ws-code-row {
   display: flex;
   align-items: center;
   gap: 16px;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
   padding: 14px 16px;
   border: 1px solid var(--border);
   border-radius: 16px;
@@ -1796,7 +1801,8 @@ textarea.nr-input,
 
 .ws-code-row-main {
   min-width: 0;
-  flex: 1;
+  flex: 1 1 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -1816,9 +1822,16 @@ textarea.nr-input,
 }
 
 .ws-code-summary-note {
+  display: block;
   color: var(--fg2);
   font-size: 13px;
-  line-height: 1.45;
+  line-height: 1.5;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  max-width: 100%;
 }
 
 .ws-code-row-actions {
@@ -1826,6 +1839,7 @@ textarea.nr-input,
   align-items: center;
   gap: 8px;
   flex: 0 0 auto;
+  margin-left: auto;
 }
 
 .ws-code-view-actions {
