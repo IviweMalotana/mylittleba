@@ -11,6 +11,8 @@ export interface RequestOutputItem {
   summary: string;
   version: number | null;
   href: string;
+  hasChanges: boolean;
+  emptyMessage?: string;
 }
 
 export function RequestOutputsDialog({
@@ -196,16 +198,22 @@ export function RequestOutputsDialog({
                       </p>
                     </div>
                     <div className="ws-change-actions">
-                      {item.version !== null && (
-                        <span className="small muted">v{item.version}</span>
+                      {item.hasChanges ? (
+                        <>
+                          {item.version !== null && (
+                            <span className="small muted">v{item.version}</span>
+                          )}
+                          <Link
+                            href={item.href}
+                            className="btn small"
+                            onClick={() => setOpen(false)}
+                          >
+                            View change
+                          </Link>
+                        </>
+                      ) : (
+                        <span className="small muted">{item.emptyMessage || "No changes"}</span>
                       )}
-                      <Link
-                        href={item.href}
-                        className="btn small"
-                        onClick={() => setOpen(false)}
-                      >
-                        View change
-                      </Link>
                     </div>
                   </div>
                 </li>

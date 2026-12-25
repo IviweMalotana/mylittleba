@@ -428,12 +428,33 @@ export default async function RequestDetail(
                 requestTitle={requestQuery}
                 outputs={displayKinds.map((kind) => {
                   const change = byKind.get(kind);
+                  let hasChanges = Boolean(change);
+                  let emptyMessage = activeKinds.has(kind) ? "Generating..." : "No changes";
+                  if (change) {
+                    if (change.summary === "Could not generate") {
+                      hasChanges = false;
+                      emptyMessage = "No changes for this request";
+                    } else if (kind === "uml") {
+                      try {
+                        const data = JSON.parse(change.dataJson || "{}") as { pairs?: unknown };
+                        if (!Array.isArray(data.pairs) || data.pairs.length === 0) {
+                          hasChanges = false;
+                          emptyMessage = "No UML changes for this request";
+                        }
+                      } catch {
+                        hasChanges = false;
+                        emptyMessage = "No UML changes for this request";
+                      }
+                    }
+                  }
                   return {
                     kind,
                     label: featureChangeKindLabel(kind),
                     summary: change?.summary || CHANGE_DESCRIPTIONS[kind] || "",
                     version: change?.version ?? null,
                     href: `/requests/${request.id}/changes/${kind}`,
+                    hasChanges,
+                    emptyMessage,
                   };
                 })}
                 featureUrl={featureEnvironment?.url ?? null}
