@@ -7,6 +7,7 @@ import { AutoRefresh } from "@/components/AutoRefresh";
 import { RequestOutputsDialog } from "@/components/RequestOutputsDialog";
 import { WorkspaceSidebar } from "@/components/WorkspaceSidebar";
 import { WorkspaceHeader } from "@/components/WorkspaceHeader";
+import { DiscoveryPanel } from "@/components/DiscoveryPanel";
 import { enqueueGenerateKind } from "@/lib/queue";
 import { decideBrd, retryProposal } from "@/app/actions/requests";
 import { startProposal } from "@/lib/proposal";
@@ -78,6 +79,21 @@ export default async function RequestDetail(
       title: true,
       description: true,
       status: true,
+      discoveryState: true,
+      discoveryBrief: true,
+      discoveryTurns: {
+        orderBy: { createdAt: "asc" },
+        select: {
+          id: true,
+          role: true,
+          content: true,
+          source: true,
+          reason: true,
+          options: true,
+          recommendation: true,
+          createdAt: true,
+        },
+      },
       brd: {
         select: {
           model: true,
@@ -139,6 +155,7 @@ export default async function RequestDetail(
   // must never be auto-accepted just because someone opened the page.
   const kickoffStatuses = ["INTAKE", "DISCOVERY", "QUESTIONS"];
   const shouldKickoff =
+    request.discoveryState === "confirmed" &&
     repoReady &&
     syncReady &&
     !request.brd &&
@@ -158,6 +175,7 @@ export default async function RequestDetail(
     })
     .catch(() => null);
   const generating =
+    request.discoveryState === "confirmed" &&
     repoReady &&
     syncReady &&
     missing.length > 0 &&
@@ -268,10 +286,31 @@ export default async function RequestDetail(
   const reviseError = searchParams?.reviseError ?? null;
   const requestQuery =
     request.description.replace(/\s+/g, " ").trim() || request.title;
+  const discoveryOpen = request.discoveryState !== "confirmed";
+  const discoveryTurns = request.discoveryTurns.map((turn) => {
+    let options: string[] = [];
+    try {
+      const parsed = JSON.parse(turn.options || "[]");
+      if (Array.isArray(parsed)) options = parsed.map(String);
+    } catch {
+      options = [];
+    }
+    return {
+      id: turn.id,
+      role: turn.role,
+      content: turn.content,
+      source: turn.source,
+      at: turn.createdAt.toISOString(),
+      reason: turn.reason,
+      options,
+      recommendation: turn.recommendation,
+    };
+  });
   const inProgress =
-    generating ||
-    activeKinds.size > 0 ||
-    (missing.length > 0 && !failed && !awaitingBrdApproval);
+    !discoveryOpen &&
+    (generating ||
+      activeKinds.size > 0 ||
+      (missing.length > 0 && !failed && !awaitingBrdApproval));
 
   return (
     <div className="ws-shell">
@@ -313,6 +352,14 @@ export default async function RequestDetail(
                 </Link>
               </div>
             </div>
+          ) : discoveryOpen ? (
+            <DiscoveryPanel
+              requestId={request.id}
+              requestText={requestQuery}
+              state={request.discoveryState}
+              brief={request.discoveryBrief}
+              turns={discoveryTurns}
+            />
           ) : failed && missing.length > 0 ? (
             <section className="panel">
               <div className="panel-body stack" style={{ gap: 10 }}>

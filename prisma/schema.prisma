@@ -790,13 +790,16 @@ model Defect {
 // Deepgram in the browser and saved as they arrive; typed lines come from the
 // answer box. The agent asks one question at a time until the brief is ready.
 model DiscoveryTurn {
-  id        String   @id @default(cuid())
-  requestId String
-  request   Request  @relation(fields: [requestId], references: [id], onDelete: Cascade)
-  role      String // agent | stakeholder | system
-  content   String
-  source    String   @default("text") // text | voice
-  createdAt DateTime @default(now())
+  id             String   @id @default(cuid())
+  requestId      String
+  request        Request  @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  role           String // agent | stakeholder | system
+  content        String
+  source         String   @default("text") // text | voice
+  reason         String   @default("") // why this question matters
+  options        String   @default("[]") // JSON: suggested answers / trade-offs
+  recommendation String   @default("") // recommended option, if any
+  createdAt      DateTime @default(now())
 
   @@index([requestId])
 }

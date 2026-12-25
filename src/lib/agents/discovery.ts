@@ -25,6 +25,8 @@ export interface DiscoveryDecision {
   status: "question" | "ready";
   question: string | null;
   reason: string | null;
+  options: string[];
+  recommendation: string | null;
   summary: string;
   openItems: string[];
   model: string;
@@ -47,6 +49,7 @@ Your job is to turn a rough request into a brief that is confirmed, not assumed.
 
 Rules:
 - Ask ONE question at a time. Never stack two questions in one turn.
+- Start from the problem, not the proposed solution. If the request is solution-first, ask what problem it solves and how they will know it worked.
 - Ask only what you cannot infer from the request or the answers so far, and only what would change what gets built.
 - Prefer decisions: who the user is, the business outcome, what is in and out of scope, what happens on empty/error/permission paths, the data and rules involved, and how success is measured.
 - Use the stakeholder's own words. If an answer is vague ("fast", "simple", "better"), ask for the number, the example or the boundary.
@@ -54,22 +57,24 @@ Rules:
 - Never invent a requirement, number, date, price or constraint.
 - Treat "I don't know" as an answer: ask who would know or what the safe default is.
 - Never ask the same point twice, even rephrased. If the stakeholder has answered it, treat it as settled.
-- Mark the brief ready as soon as all six dimensions have a usable answer. Do not chase perfection.
+- When there are real choices, offer 2-4 concrete options (with the trade-off in the label) and recommend one. If the answer must be free text, return an empty options list.
+- Mark the brief ready only when the problem, users, outcome, scope, important states/rules and success measure are clear and consistent. Do not chase perfection for a narrow copy or visual change.
 - After six stakeholder answers you must return status "ready" with the best summary you have.
-- Mark the brief ready only when all six dimensions are answered and consistent: users, business outcome, scope, states and edge cases, data/rules/permissions, success measure.
-- A question must be under 30 words. The summary must be under 180 words.
+- A question must be under 32 words. The summary must be under 220 words.
 
 Reply with JSON only, exactly this shape:
 {
   "status": "question" | "ready",
   "question": string | null,
   "reason": string | null,
+  "options": string[],
+  "recommendation": string | null,
   "summary": string,
   "openItems": string[]
 }
 
-When status is "ready", "question" and "reason" are null and "summary" is the confirmed brief the BRD will be written from.
-When status is "question", "summary" is your current understanding (it may be incomplete) and "openItems" lists what is still unknown.`;
+When status is "ready", "question", "reason", "recommendation" and "options" are null/empty and "summary" is the confirmed brief the BRD will be written from.
+When status is "question", "summary" is your current understanding (it may be incomplete), "options" lists 2-4 concrete choices when applicable, "recommendation" names the one you recommend (or null), and "openItems" lists what is still unknown.`;
 
 export async function nextDiscoveryStep(input: DiscoveryInput): Promise<DiscoveryDecision> {
   const stakeholderTurns = input.turns.filter((t) => t.role === "stakeholder").length;
@@ -129,6 +134,13 @@ Decide the next step.`;
     const status = parsed.status === "ready" ? "ready" : "question";
     const cleanQuestion = typeof parsed.question === "string" ? parsed.question.trim() : null;
     const reason = typeof parsed.reason === "string" ? parsed.reason.trim() : null;
+    const options = Array.isArray(parsed.options)
+      ? parsed.options.map(String).map((s) => s.trim()).filter(Boolean).slice(0, 4)
+      : [];
+    const recommendation =
+      typeof parsed.recommendation === "string" && parsed.recommendation.trim()
+        ? parsed.recommendation.trim().slice(0, 180)
+        : null;
     const summary = typeof parsed.summary === "string" ? parsed.summary.trim() : "";
     const openItems = Array.isArray(parsed.openItems)
       ? parsed.openItems.map(String).map((s) => s.trim()).filter(Boolean).slice(0, 8)
@@ -143,6 +155,8 @@ Decide the next step.`;
         status: "ready",
         question: null,
         reason: null,
+        options: [],
+        recommendation: null,
         summary: summary || fallbackSummary(input),
         openItems: [],
         model: activeModel(),
@@ -162,6 +176,8 @@ Decide the next step.`;
       status,
       question: status === "question" ? cleanQuestion : null,
       reason: status === "question" ? reason : null,
+      options: status === "question" ? options : [],
+      recommendation: status === "question" ? recommendation : null,
       summary: summary || fallbackSummary(input),
       openItems: status === "question" ? openItems : [],
       model: activeModel(),
@@ -209,44 +225,52 @@ interface Dimension {
   question: string;
   reason: string;
   keywords: string[];
+  options: string[];
+  recommendation?: string;
 }
 
 const DIMENSIONS: Dimension[] = [
   {
     key: "users",
-    question: "Who is the primary person using this, and what are they doing today?",
-    reason: "The BRD needs one named user and the current workaround.",
-    keywords: ["who", "role", "team", "customer", "user", "staff", "admin", "finance", "manager"],
+    question: "Who is the primary person affected by this, and what are they doing today?",
+    reason: "The brief needs a named user and the current workaround.",
+    keywords: ["who", "role", "team", "customer", "visitor", "user", "staff", "admin", "finance", "manager"],
+    options: ["Customers / visitors", "Internal staff", "Admins / operators"],
   },
   {
     key: "outcome",
-    question: "What business outcome should change, and how would you notice it worked?",
+    question: "What problem should this solve, and how would you notice it worked?",
     reason: "A change without a measurable outcome cannot be accepted or rejected.",
-    keywords: ["outcome", "why", "goal", "save", "reduce", "faster", "revenue", "cost", "because"],
+    keywords: ["problem", "outcome", "why", "goal", "save", "reduce", "faster", "conversion", "revenue", "cost", "because"],
+    options: [],
   },
   {
     key: "scope",
-    question: "What is explicitly in scope for this change, and what should not change?",
+    question: "What is explicitly in scope here, and what must not change?",
     reason: "Scope boundaries stop the build growing beyond the request.",
     keywords: ["scope", "only", "include", "exclude", "not change", "keep", "also"],
+    options: ["Only this screen / flow", "This screen plus related pages", "All screens that share this pattern"],
   },
   {
     key: "states",
     question: "What should happen on the awkward paths: no data, invalid input, or no permission?",
     reason: "Error and empty states belong in the requirements, not the implementation.",
     keywords: ["error", "empty", "invalid", "permission", "denied", "offline", "fail", "missing"],
+    options: ["Keep existing behaviour", "Show a clear error message", "Hide or disable the action"],
   },
   {
     key: "rules",
     question: "Which data, calculations or permissions decide what this shows or allows?",
     reason: "The rules are where a plausible implementation usually goes wrong.",
     keywords: ["data", "field", "price", "vat", "calculate", "rule", "access", "permission", "status"],
+    options: [],
   },
   {
     key: "success",
     question: "How will you confirm this is correct before it goes live?",
     reason: "The acceptance check needs a concrete, observable success condition.",
     keywords: ["test", "confirm", "success", "measure", "kpi", "number", "percent", "minutes", "days"],
+    options: ["Visible check on the affected screen", "Existing regression checks still pass", "Both"],
   },
 ];
 
@@ -269,6 +293,8 @@ function fallback(input: DiscoveryInput, stakeholderTurns: number): DiscoveryDec
       status: "ready",
       question: null,
       reason: null,
+      options: [],
+      recommendation: null,
       summary: fallbackSummary(input),
       openItems: [],
       model: "fallback",
@@ -280,6 +306,8 @@ function fallback(input: DiscoveryInput, stakeholderTurns: number): DiscoveryDec
     status: "question",
     question: next.question,
     reason: next.reason,
+    options: next.options,
+    recommendation: next.recommendation ?? null,
     summary: fallbackSummary(input),
     openItems: missing.map((d) => d.key),
     model: "fallback",

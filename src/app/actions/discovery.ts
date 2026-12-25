@@ -5,24 +5,12 @@ import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { requireUser } from "@/lib/guards";
 import { logEvent } from "@/lib/agents/orchestrator";
-import { nextDiscoveryStep } from "@/lib/agents/discovery";
-import { enqueue } from "@/lib/queue";
-import {
-  parseMethodologySelection,
-  resolveMethodology,
-} from "@/lib/methodology/catalog";
-import { parseWritingStyle, resolveWritingStyle } from "@/lib/writing-style";
+import { advanceDiscovery, loadDiscovery } from "@/lib/discovery-service";
+import { startProposal } from "@/lib/proposal";
 
 export type DiscoveryActionState = { error?: string; saved?: boolean } | undefined;
 
 const MAX_TRANSCRIPT = 30000;
-
-async function loadDiscovery(requestId: string, companyId: string) {
-  return db.request.findFirst({
-    where: { id: requestId, companyId },
-    include: { discoveryTurns: { orderBy: { createdAt: "asc" } } },
-  });
-}
 
 /**
  * Persist a voice segment transcribed by Deepgram. Callable directly from the
@@ -63,7 +51,7 @@ export async function saveVoiceTranscript(requestId: string, text: string): Prom
   // Respond immediately: the next question (or readiness) should follow the
   // stakeholder's answer without a second click.
   const refreshed = await loadDiscovery(requestId, user.companyId);
-  await advance(requestId, user.companyId, refreshed);
+  await advanceDiscovery(requestId, user.companyId, refreshed);
 
   revalidatePath(`/requests/${requestId}`);
 }
@@ -98,7 +86,7 @@ export async function addTranscript(
   revalidatePath(`/requests/${requestId}`);
 
   const refreshed = await loadDiscovery(requestId, user.companyId);
-  await advance(requestId, user.companyId, refreshed);
+  await advanceDiscovery(requestId, user.companyId, refreshed);
 
   return { saved: true };
 }
@@ -113,7 +101,7 @@ export async function askNextQuestion(formData: FormData): Promise<void> {
     redirect(`/requests/${requestId}`);
   }
 
-  await advance(requestId, user.companyId, request);
+  await advanceDiscovery(requestId, user.companyId, request);
   revalidatePath(`/requests/${requestId}`);
   redirect(`/requests/${requestId}`);
 }
@@ -141,7 +129,7 @@ export async function answerDiscovery(
 
   // Reload so the next question sees the answer just recorded.
   const refreshed = await loadDiscovery(requestId, user.companyId);
-  await advance(requestId, user.companyId, refreshed);
+  await advanceDiscovery(requestId, user.companyId, refreshed);
   revalidatePath(`/requests/${requestId}`);
   return { saved: true };
 }
@@ -159,89 +147,16 @@ export async function confirmDiscovery(formData: FormData): Promise<void> {
 
   await db.request.update({
     where: { id: requestId },
-    data: { discoveryState: "confirmed", status: "UX_CHECK" },
+    data: { discoveryState: "confirmed", status: "DISCOVERY" },
   });
   await logEvent(
     requestId,
     "discovery",
-    "Brief confirmed with the stakeholder. Handing to the UX check and BRD agent."
+    "Brief confirmed with the stakeholder. Generating the change pack from the confirmed brief."
   );
-  await enqueue("to_approval", requestId);
+  await startProposal(requestId, { force: true });
 
   revalidatePath(`/requests/${requestId}`);
   redirect(`/requests/${requestId}`);
 }
 
-/**
- * Run one interview turn and persist both the decision and the question.
- * Kept out of the exported actions so every caller gets the same behaviour.
- */
-async function advance(
-  requestId: string,
-  companyId: string,
-  request: Awaited<ReturnType<typeof loadDiscovery>>
-): Promise<void> {
-  if (!request) return;
-
-  const company = await db.company.findUnique({
-    where: { id: companyId },
-    select: {
-      modelRouting: true,
-      methodologyConfig: true,
-      writingStyleConfig: true,
-    },
-  });
-  const { getCompanyContext } = await import("@/lib/knowledge/context");
-  const { baselinePrompt } = await import("@/lib/baseline/context");
-  const companyContext = [
-    await getCompanyContext(companyId),
-    await baselinePrompt(companyId, request.projectId),
-  ]
-    .filter(Boolean)
-    .join("\n\n");
-  const methodology = resolveMethodology(
-    parseMethodologySelection(company?.methodologyConfig)
-  );
-  const writingStyle = resolveWritingStyle(
-    parseWritingStyle(company?.writingStyleConfig)
-  );
-
-  const decision = await nextDiscoveryStep({
-    title: request.title,
-    description: request.description,
-    transcript: request.discoveryTranscript,
-    turns: request.discoveryTurns.map((t) => ({ role: t.role, content: t.content })),
-    routing: company?.modelRouting ?? null,
-    companyContext,
-    methodologyPrompt: methodology.promptBlock,
-    writingStylePrompt: writingStyle.promptBlock,
-  });
-
-  if (decision.status === "question" && decision.question) {
-    await db.$transaction([
-      db.discoveryTurn.create({
-        data: { requestId, role: "agent", content: decision.question, source: "text" },
-      }),
-      db.request.update({
-        where: { id: requestId },
-        data: { discoveryState: "questioning", discoveryBrief: decision.summary },
-      }),
-    ]);
-    await logEvent(requestId, "discovery", `Clarifying question asked (${decision.model}).`, {
-      reason: decision.reason,
-      openItems: decision.openItems,
-      model: decision.model,
-    });
-    return;
-  }
-
-  await db.request.update({
-    where: { id: requestId },
-    data: { discoveryState: "ready", discoveryBrief: decision.summary },
-  });
-  await logEvent(
-    requestId,
-    "discovery",
-    `Every open point is answered (${decision.model}). Brief ready for the stakeholder to confirm.`
-  );
-}

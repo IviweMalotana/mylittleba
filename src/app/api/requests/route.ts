@@ -6,7 +6,7 @@ import { db } from "@/lib/db";
 import { logEvent } from "@/lib/agents/orchestrator";
 import { listCompanyRepos } from "@/lib/repos";
 import { deletionBlockMessage } from "@/lib/company-deletion";
-import { startProposal } from "@/lib/proposal";
+import { beginDiscovery } from "@/lib/discovery-service";
 import { classifyIntake } from "@/lib/intake";
 
 export const dynamic = "force-dynamic";
@@ -74,16 +74,26 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       companyId: user.companyId,
       createdById: user.id,
       status: "DISCOVERY",
-      discoveryState: "confirmed",
+      discoveryState: "capturing",
     },
   });
   await logEvent(request.id, "intake", `Request filed by ${user.name ?? user.email}.`);
   await logEvent(
     request.id,
-    "changes",
-    "Generating proposed code, design, UML, story, test and release changes from the baseline snapshot."
+    "discovery",
+    "Starting the senior-BA interview before any change pack is generated."
   );
-  await startProposal(request.id);
+  try {
+    await beginDiscovery(request.id, user.companyId);
+  } catch (err) {
+    await logEvent(
+      request.id,
+      "discovery",
+      `Could not start the interview automatically: ${(err as Error).message}`,
+      undefined,
+      "warn"
+    );
+  }
 
   revalidatePath("/dashboard");
   return NextResponse.redirect(new URL(`/requests/${request.id}`, env.APP_URL), 303);
