@@ -1558,53 +1558,75 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
         });
       }
     }
+    const sentence = (value: string): string => {
+      const clean = value.replace(/\s+/g, " ").trim();
+      if (!clean) return "";
+      return `${clean.charAt(0).toUpperCase()}${clean.slice(1)}${/[.!?]$/.test(clean) ? "" : "."}`;
+    };
+    const naturalList = (items: string[]): string => {
+      if (items.length === 0) return "";
+      if (items.length === 1) return items[0];
+      if (items.length === 2) return `${items[0]} and ${items[1]}`;
+      return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+    };
+    const screenNames = ctx.proposedScreens.map(
+      (screen) => `${screen.name}${screen.route ? ` (${screen.route})` : ""}`
+    );
+    const primaryScreens = screenNames.slice(0, 4);
+    const articleLead = copyChange
+      ? `The product now uses the wording "${copyChange.to}" in place of "${copyChange.from}". The change keeps the same action and placement, so it reads as a natural refresh rather than a new flow.`
+      : removal
+        ? `This release simplifies an existing flow by removing an option from ${primaryScreens[0] || "the product experience"}. The rest of the journey stays familiar, with fewer choices competing for attention.`
+        : `This release brings a focused update to ${primaryScreens[0] || "the product"}: ${sentence(highlights[0] || ctx.title)}`;
+    const changedParagraphs = (highlights.length ? highlights : [ctx.title])
+      .slice(0, 4)
+      .map((item) => sentence(item));
+    const whereParagraph = primaryScreens.length
+      ? `You will see the update on ${naturalList(primaryScreens)}${
+          screenNames.length > primaryScreens.length
+            ? `, along with ${screenNames.length - primaryScreens.length} other screen${
+                screenNames.length - primaryScreens.length === 1 ? "" : "s"
+              } where the same action appears`
+            : ""
+        }. Everything else on those screens keeps its existing layout and behaviour.`
+      : "The update applies within the existing product experience; no new screens were added.";
+    const impactParagraph = `${whatToDo} ${
+      removal
+        ? "Any saved links or bookmarks to the removed option should redirect to the standard flow, and old help articles or docs that mention it should be updated."
+        : copyChange
+          ? "Visitors do not need to do anything differently: the action stays in the same place and simply uses the new wording."
+          : "No action is required for existing users, and existing data and permissions continue to work as before."
+    }`;
+    const behindParagraph = `${sentence(changeType)} delivered across ${affectedFiles.length || "the relevant"} file${
+      affectedFiles.length === 1 ? "" : "s"
+    } and ${ctx.stories.length || "the related"} user stor${ctx.stories.length === 1 ? "y" : "ies"}. The test plan covers ${scenariosCount} acceptance scenario${
+      scenariosCount === 1 ? "" : "s"
+    } plus regression checks; before release the team should run those checks and ${
+      removal
+        ? "confirm that old references to the removed option no longer send people to a broken flow."
+        : "watch the affected screens after release to confirm they behave as expected."
+    }`;
     const content = [
-      "# Help articles",
+      articleLead,
       "",
-      ...(ctx.description.trim().toLowerCase() !== ctx.title.trim().toLowerCase()
-        ? [requestSummary, ""]
-        : []),
-      "**What this means for you**",
+      "## What changed",
       "",
-      ...(highlights.length
-        ? highlights.slice(0, 8).map((item) => `- ${item}`)
-        : [`- ${ctx.title}`]),
+      ...changedParagraphs.flatMap((paragraph) => [paragraph, ""]),
+      "## Where you will find it",
       "",
-      "**Where to find it**",
+      whereParagraph,
       "",
-      ...(screenList.length
-        ? screenList.map((screen) => `- ${screen}`)
-        : ["- Existing screens in the product"]),
+      "## What it means for you",
       "",
-      "**What you need to do**",
+      impactParagraph,
       "",
-      `- ${whatToDo}`,
+      "## Behind the scenes",
       "",
-      "# Internal knowledge base",
-      "",
-      `- **Request:** ${ctx.title}`,
-      `- **Change type:** ${changeType}`,
-      `- **Affected screens:** ${screenList.length ? screenList.join(", ") : "None identified"}`,
-      `- **Affected code:** ${affectedFiles.length ? affectedFiles.join(", ") : "None identified"}`,
-      `- **Stories included:** ${
-        ctx.stories.length
-          ? ctx.stories.map((story) => `${story.key} - ${story.title}`).join("; ")
-          : "None"
-      }`,
-      `- **Testing:** ${scenariosCount} acceptance scenario${scenariosCount === 1 ? "" : "s"} planned; run the related tests and regression checks before release.`,
-      "",
-      "**Known issues / watch items**",
-      "",
-      ...(removal
-        ? [
-            "- Any saved links or bookmarks to removed options should redirect to the standard flow and must not create a signed-in session.",
-            "- Update help articles, tests and docs that still reference the removed option.",
-          ]
-        : ["- No specific watch items identified; monitor the affected screen after release."]),
+      behindParagraph,
       "",
     ].join("\n");
     return {
-      summary: `${highlights.length} highlight${highlights.length === 1 ? "" : "s"} - pending release`,
+      summary: `Release article - pending release`,
       content,
       dataJson: JSON.stringify({
         baseSha: ctx.baseSha,

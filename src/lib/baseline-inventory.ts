@@ -729,25 +729,39 @@ export function buildBaselineTestsMarkdown(inventory: RepoInventory): string {
 
 export function buildBaselineReleaseMarkdown(inventory: RepoInventory): string {
   const pageNames = inventory.pages.map((page) => `${page.name} (${page.route})`);
+  const commit = (inventory.sha || "unknown").slice(0, 7);
+  const moduleList = inventory.modules
+    .slice(0, 30)
+    .map((module) => `${module.name} (${module.files} file${module.files === 1 ? "" : "s"})`);
   return [
-    `# Baseline release notes — ${inventory.repo}`,
+    `# Baseline release notes - ${inventory.repo}`,
     "",
-    `## Customer notes`,
+    "## The product as it stands",
     "",
-    `The existing product covers ${inventory.pages.length} screens, ${inventory.apis.length} API route handlers, ${inventory.actions.length} server actions and ${inventory.models.length} data models at commit \`${(inventory.sha || "unknown").slice(0, 7)}\`.`,
+    `At commit \`${commit}\`, the product is a complete as-is baseline covering ${inventory.pages.length} screen${
+      inventory.pages.length === 1 ? "" : "s"
+    }, ${inventory.apis.length} API route handler${inventory.apis.length === 1 ? "" : "s"}, ${
+      inventory.actions.length
+    } server action${inventory.actions.length === 1 ? "" : "s"} and ${inventory.models.length} data model${
+      inventory.models.length === 1 ? "" : "s"
+    }.`,
     "",
-    "Existing screens:",
-    ...(pageNames.length ? pageNames.map((name) => `- ${name}`) : ["- No page routes detected."]),
+    pageNames.length
+      ? `The experience spans ${pageNames.length} page route${pageNames.length === 1 ? "" : "s"}, including ${pageNames.join(", ")}.`
+      : "No page routes were detected in this snapshot.",
     "",
-    "## Technical changelog",
+    `## How it is put together`,
     "",
-    `- Synced ${inventory.pathsCount} files from \`${inventory.repo}\`.`,
-    `- Detected ${inventory.pages.length} page routes, ${inventory.apis.length} API handlers, ${inventory.actions.length} server actions, ${inventory.components.length} components and ${inventory.models.length} Prisma models.`,
-    ...inventory.modules.slice(0, 30).map((module) => `- Module ${module.name}: ${module.files} files.`),
+    `The synced snapshot contains ${inventory.pathsCount} files from \`${inventory.repo}\`. Alongside the interface there are ${
+      inventory.components.length
+    } component${inventory.components.length === 1 ? "" : "s"} and ${inventory.models.length} Prisma model${
+      inventory.models.length === 1 ? "" : "s"}. The main code areas are ${
+      moduleList.length ? moduleList.join(", ") : "not yet grouped into modules"
+    }.`,
     "",
-    "## Internal notes",
+    "## For the team",
     "",
-    "This is the complete as-is baseline used as the starting point for feature requests.",
+    `This is the complete as-is baseline used as the starting point for feature requests. Nothing has shipped from this snapshot yet; it records what already exists at commit \`${commit}\` so future changes can be compared against real screens, APIs, data and behaviour.`,
     "",
   ].join("\n");
 }
