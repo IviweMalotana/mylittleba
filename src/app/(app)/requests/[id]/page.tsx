@@ -275,7 +275,7 @@ export default async function RequestDetail(
 
   return (
     <div className="ws-shell">
-      <WorkspaceHeader activeId={request.id} />
+      <WorkspaceHeader activeId={request.id} compact />
       <div className="ws-chat">
         {repoReady && syncReady && (inProgress || latestFeatureEnvironment?.status === "provisioning") && (
           <AutoRefresh />

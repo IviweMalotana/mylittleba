@@ -11,7 +11,13 @@ import { NAV_LINKS, OUTPUT_LINKS } from "@/components/workspace-nav";
  * the page, with the workspace info dialog right beside it. The sidebar below
  * only holds the feature list.
  */
-export async function WorkspaceHeader({ activeId }: { activeId?: string }) {
+export async function WorkspaceHeader({
+  activeId,
+  compact = false,
+}: {
+  activeId?: string;
+  compact?: boolean;
+}) {
   const user = await requireUser();
   const [company, outputs, aiSettings] = await Promise.all([
     db.company.findUnique({
@@ -29,6 +35,41 @@ export async function WorkspaceHeader({ activeId }: { activeId?: string }) {
   const synced = Boolean(company?.githubDefaultRepo) && syncComplete(outputs);
   const canManageAi = can.manageCompany(user.role);
 
+  const infoDialog = (
+    <WorkspaceInfoDialog
+      workspaceName={company?.name ?? "Workspace"}
+      repoFullName={company?.githubDefaultRepo ?? null}
+      githubConnected={Boolean(company?.githubConnected)}
+      synced={synced}
+      outputs={OUTPUT_LINKS.map((item) => ({
+        ...item,
+        href: `/workspace/outputs/${item.kind}`,
+      }))}
+      navItems={NAV_LINKS}
+      aiSettings={
+        aiSettings ?? {
+          mode: "default",
+          provider: "deepseek",
+          hasKey: false,
+          baseUrl: "",
+          model: "",
+          defaultModel: "deepseek-flash",
+          defaultBaseUrl: "https://api.deepseek.com",
+        }
+      }
+      canManageAi={canManageAi}
+    />
+  );
+
+  if (compact) {
+    return (
+      <div className="ws-workspace-head ws-workspace-head-compact">
+        <span className="ws-workspace-compact-label">{company?.name ?? "Workspace"}</span>
+        {infoDialog}
+      </div>
+    );
+  }
+
   return (
     <div className="ws-workspace-head">
       <div className="ws-workspace-copy">
@@ -45,29 +86,7 @@ export async function WorkspaceHeader({ activeId }: { activeId?: string }) {
               data-tip-pos="bottom"
             />
           </form>
-          <WorkspaceInfoDialog
-        workspaceName={company?.name ?? "Workspace"}
-        repoFullName={company?.githubDefaultRepo ?? null}
-        githubConnected={Boolean(company?.githubConnected)}
-        synced={synced}
-        outputs={OUTPUT_LINKS.map((item) => ({
-          ...item,
-          href: `/workspace/outputs/${item.kind}`,
-        }))}
-        navItems={NAV_LINKS}
-        aiSettings={
-          aiSettings ?? {
-            mode: "default",
-            provider: "deepseek",
-            hasKey: false,
-            baseUrl: "",
-            model: "",
-            defaultModel: "deepseek-flash",
-            defaultBaseUrl: "https://api.deepseek.com",
-          }
-        }
-        canManageAi={canManageAi}
-      />
+          {infoDialog}
         </div>
       </div>
     </div>
