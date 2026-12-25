@@ -799,6 +799,8 @@ model DiscoveryTurn {
   reason         String   @default("") // why this question matters
   options        String   @default("[]") // JSON: suggested answers / trade-offs
   recommendation String   @default("") // recommended option, if any
+  stakeholder    String   @default("") // who this question is directed to / who answered
+  suggestedStakeholders String @default("[]") // JSON: other roles who should weigh in
   createdAt      DateTime @default(now())
 
   @@index([requestId])

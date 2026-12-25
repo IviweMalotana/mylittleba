@@ -91,6 +91,8 @@ export default async function RequestDetail(
           reason: true,
           options: true,
           recommendation: true,
+          stakeholder: true,
+          suggestedStakeholders: true,
           createdAt: true,
         },
       },
@@ -288,13 +290,14 @@ export default async function RequestDetail(
     request.description.replace(/\s+/g, " ").trim() || request.title;
   const discoveryOpen = request.discoveryState !== "confirmed";
   const discoveryTurns = request.discoveryTurns.map((turn) => {
-    let options: string[] = [];
-    try {
-      const parsed = JSON.parse(turn.options || "[]");
-      if (Array.isArray(parsed)) options = parsed.map(String);
-    } catch {
-      options = [];
-    }
+    const parseList = (raw: string) => {
+      try {
+        const parsed = JSON.parse(raw || "[]");
+        return Array.isArray(parsed) ? parsed.map(String) : [];
+      } catch {
+        return [];
+      }
+    };
     return {
       id: turn.id,
       role: turn.role,
@@ -302,8 +305,10 @@ export default async function RequestDetail(
       source: turn.source,
       at: turn.createdAt.toISOString(),
       reason: turn.reason,
-      options,
+      options: parseList(turn.options),
       recommendation: turn.recommendation,
+      stakeholder: turn.stakeholder,
+      suggestedStakeholders: parseList(turn.suggestedStakeholders),
     };
   });
   const inProgress =

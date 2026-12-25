@@ -19,12 +19,15 @@ import { activeModel } from "../ai/text";
 export interface DiscoveryTurnInput {
   role: "agent" | "stakeholder" | "system" | string;
   content: string;
+  stakeholder?: string;
 }
 
 export interface DiscoveryDecision {
   status: "question" | "ready";
   question: string | null;
   reason: string | null;
+  forStakeholder: string | null;
+  suggestedStakeholders: string[];
   options: string[];
   recommendation: string | null;
   summary: string;
@@ -49,6 +52,8 @@ Your job is to turn a rough request into a brief that is confirmed, not assumed.
 
 Rules:
 - Ask ONE question at a time. Never stack two questions in one turn.
+- Address every question to ONE named stakeholder role best placed to answer it (for example Marketing, Finance, Operations, Support, Engineering, Design, Legal/Compliance, Data or Product). Phrase it so it is clearly for that role.
+- Return 2-4 suggestedStakeholders — other roles who should weigh in on this change — so the BA can answer as each of them using chips.
 - Start from the problem, not the proposed solution. If the request is solution-first, ask what problem it solves and how they will know it worked.
 - Ask only what you cannot infer from the request or the answers so far, and only what would change what gets built.
 - Prefer decisions: who the user is, the business outcome, what is in and out of scope, what happens on empty/error/permission paths, the data and rules involved, and how success is measured.
@@ -67,14 +72,16 @@ Reply with JSON only, exactly this shape:
   "status": "question" | "ready",
   "question": string | null,
   "reason": string | null,
+  "forStakeholder": string | null,
+  "suggestedStakeholders": string[],
   "options": string[],
   "recommendation": string | null,
   "summary": string,
   "openItems": string[]
 }
 
-When status is "ready", "question", "reason", "recommendation" and "options" are null/empty and "summary" is the confirmed brief the BRD will be written from.
-When status is "question", "summary" is your current understanding (it may be incomplete), "options" lists 2-4 concrete choices when applicable, "recommendation" names the one you recommend (or null), and "openItems" lists what is still unknown.`;
+When status is "ready", "question", "reason", "forStakeholder", "recommendation" and "options" are null/empty, "suggestedStakeholders" is empty, and "summary" is the confirmed brief the BRD will be written from.
+When status is "question", "summary" is your current understanding (it may be incomplete), "forStakeholder" names the one role the question is directed to, "suggestedStakeholders" lists 2-4 other roles who should weigh in, "options" lists 2-4 concrete choices when applicable, "recommendation" names the one you recommend (or null), and "openItems" lists what is still unknown.`;
 
 export async function nextDiscoveryStep(input: DiscoveryInput): Promise<DiscoveryDecision> {
   const stakeholderTurns = input.turns.filter((t) => t.role === "stakeholder").length;
@@ -85,7 +92,12 @@ export async function nextDiscoveryStep(input: DiscoveryInput): Promise<Discover
 
   const conversation = input.turns
     .filter((t) => t.role !== "system")
-    .map((t) => `${t.role === "agent" ? "MyLittleBA" : "Stakeholder"}: ${t.content}`)
+    .map((t) => {
+      if (t.role === "agent") {
+        return `MyLittleBA${t.stakeholder ? ` (to ${t.stakeholder})` : ""}: ${t.content}`;
+      }
+      return `Stakeholder${t.stakeholder ? ` (${t.stakeholder})` : ""}: ${t.content}`;
+    })
     .join("\n")
     .slice(-9000);
 
@@ -134,6 +146,17 @@ Decide the next step.`;
     const status = parsed.status === "ready" ? "ready" : "question";
     const cleanQuestion = typeof parsed.question === "string" ? parsed.question.trim() : null;
     const reason = typeof parsed.reason === "string" ? parsed.reason.trim() : null;
+    const forStakeholder =
+      typeof parsed.forStakeholder === "string" && parsed.forStakeholder.trim()
+        ? parsed.forStakeholder.trim().slice(0, 80)
+        : null;
+    const suggestedStakeholders = Array.isArray(parsed.suggestedStakeholders)
+      ? parsed.suggestedStakeholders
+          .map(String)
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .slice(0, 4)
+      : [];
     const options = Array.isArray(parsed.options)
       ? parsed.options.map(String).map((s) => s.trim()).filter(Boolean).slice(0, 4)
       : [];
@@ -155,6 +178,8 @@ Decide the next step.`;
         status: "ready",
         question: null,
         reason: null,
+        forStakeholder: null,
+        suggestedStakeholders: [],
         options: [],
         recommendation: null,
         summary: summary || fallbackSummary(input),
@@ -176,6 +201,8 @@ Decide the next step.`;
       status,
       question: status === "question" ? cleanQuestion : null,
       reason: status === "question" ? reason : null,
+      forStakeholder: status === "question" ? forStakeholder || "Stakeholder" : null,
+      suggestedStakeholders: status === "question" ? suggestedStakeholders : [],
       options: status === "question" ? options : [],
       recommendation: status === "question" ? recommendation : null,
       summary: summary || fallbackSummary(input),
@@ -224,6 +251,8 @@ interface Dimension {
   key: string;
   question: string;
   reason: string;
+  stakeholder: string;
+  suggestedStakeholders: string[];
   keywords: string[];
   options: string[];
   recommendation?: string;
@@ -234,6 +263,8 @@ const DIMENSIONS: Dimension[] = [
     key: "users",
     question: "Who is the primary person affected by this, and what are they doing today?",
     reason: "The brief needs a named user and the current workaround.",
+    stakeholder: "Marketing",
+    suggestedStakeholders: ["Product", "Support", "Design"],
     keywords: ["who", "role", "team", "customer", "visitor", "user", "staff", "admin", "finance", "manager"],
     options: ["Customers / visitors", "Internal staff", "Admins / operators"],
   },
@@ -241,6 +272,8 @@ const DIMENSIONS: Dimension[] = [
     key: "outcome",
     question: "What problem should this solve, and how would you notice it worked?",
     reason: "A change without a measurable outcome cannot be accepted or rejected.",
+    stakeholder: "Product",
+    suggestedStakeholders: ["Commercial", "Finance", "Data"],
     keywords: ["problem", "outcome", "why", "goal", "save", "reduce", "faster", "conversion", "revenue", "cost", "because"],
     options: [],
   },
@@ -248,6 +281,8 @@ const DIMENSIONS: Dimension[] = [
     key: "scope",
     question: "What is explicitly in scope here, and what must not change?",
     reason: "Scope boundaries stop the build growing beyond the request.",
+    stakeholder: "Product",
+    suggestedStakeholders: ["Design", "Engineering", "Operations"],
     keywords: ["scope", "only", "include", "exclude", "not change", "keep", "also"],
     options: ["Only this screen / flow", "This screen plus related pages", "All screens that share this pattern"],
   },
@@ -255,6 +290,8 @@ const DIMENSIONS: Dimension[] = [
     key: "states",
     question: "What should happen on the awkward paths: no data, invalid input, or no permission?",
     reason: "Error and empty states belong in the requirements, not the implementation.",
+    stakeholder: "Engineering",
+    suggestedStakeholders: ["Support", "Design", "QA"],
     keywords: ["error", "empty", "invalid", "permission", "denied", "offline", "fail", "missing"],
     options: ["Keep existing behaviour", "Show a clear error message", "Hide or disable the action"],
   },
@@ -262,6 +299,8 @@ const DIMENSIONS: Dimension[] = [
     key: "rules",
     question: "Which data, calculations or permissions decide what this shows or allows?",
     reason: "The rules are where a plausible implementation usually goes wrong.",
+    stakeholder: "Engineering",
+    suggestedStakeholders: ["Data", "Legal / Compliance", "Operations"],
     keywords: ["data", "field", "price", "vat", "calculate", "rule", "access", "permission", "status"],
     options: [],
   },
@@ -269,6 +308,8 @@ const DIMENSIONS: Dimension[] = [
     key: "success",
     question: "How will you confirm this is correct before it goes live?",
     reason: "The acceptance check needs a concrete, observable success condition.",
+    stakeholder: "Data",
+    suggestedStakeholders: ["Product", "Finance", "Support"],
     keywords: ["test", "confirm", "success", "measure", "kpi", "number", "percent", "minutes", "days"],
     options: ["Visible check on the affected screen", "Existing regression checks still pass", "Both"],
   },
@@ -293,6 +334,8 @@ function fallback(input: DiscoveryInput, stakeholderTurns: number): DiscoveryDec
       status: "ready",
       question: null,
       reason: null,
+      forStakeholder: null,
+      suggestedStakeholders: [],
       options: [],
       recommendation: null,
       summary: fallbackSummary(input),
@@ -306,6 +349,8 @@ function fallback(input: DiscoveryInput, stakeholderTurns: number): DiscoveryDec
     status: "question",
     question: next.question,
     reason: next.reason,
+    forStakeholder: next.stakeholder,
+    suggestedStakeholders: next.suggestedStakeholders,
     options: next.options,
     recommendation: next.recommendation ?? null,
     summary: fallbackSummary(input),

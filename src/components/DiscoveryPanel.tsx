@@ -18,6 +18,8 @@ export interface DiscoveryTurnView {
   options?: string[];
   recommendation?: string;
   reason?: string;
+  stakeholder?: string;
+  suggestedStakeholders?: string[];
 }
 
 function SubmitButton({
@@ -49,11 +51,35 @@ export function DiscoveryPanel({
   turns: DiscoveryTurnView[];
 }) {
   const [answer, setAnswer] = useState("");
+  const [answerAs, setAnswerAs] = useState("");
   const [answerState, answerAction] = useFormState<DiscoveryActionState, FormData>(
     answerDiscovery,
     undefined
   );
   const answerRef = useRef<HTMLTextAreaElement>(null);
+
+  const last = turns.length > 0 ? turns[turns.length - 1] : null;
+  const awaitingAnswer = last?.role === "agent" && state !== "ready" && state !== "confirmed";
+  const answered = turns.filter((turn) => turn.role === "stakeholder").length;
+  const questionCount = turns.filter((turn) => turn.role === "agent").length;
+  const ready = state === "ready";
+  const stakeholderChoices = Array.from(
+    new Set(
+      [
+        last?.stakeholder,
+        ...(last?.suggestedStakeholders ?? []),
+        "Marketing",
+        "Finance",
+        "Operations",
+        "Support",
+        "Engineering",
+        "Design",
+        "Legal / Compliance",
+        "Product",
+        "Data",
+      ].filter((value): value is string => Boolean(value && value.trim()))
+    )
+  );
 
   useEffect(() => {
     if (answerState?.saved) {
@@ -62,11 +88,9 @@ export function DiscoveryPanel({
     }
   }, [answerState?.saved]);
 
-  const last = turns.length > 0 ? turns[turns.length - 1] : null;
-  const awaitingAnswer = last?.role === "agent" && state !== "ready" && state !== "confirmed";
-  const answered = turns.filter((turn) => turn.role === "stakeholder").length;
-  const questionCount = turns.filter((turn) => turn.role === "agent").length;
-  const ready = state === "ready";
+  useEffect(() => {
+    setAnswerAs(last?.stakeholder || "");
+  }, [last?.id]);
 
   return (
     <section className="disc-card" aria-label="Discovery interview">
@@ -103,10 +127,14 @@ export function DiscoveryPanel({
               className={`disc-turn ${isAgent ? "disc-turn-agent" : "disc-turn-user"}`}
             >
               <div className="disc-turn-label">
-                {isAgent ? "MyLittleBA" : "You"}
-                {turn.source === "voice" ? " · voice" : ""}
+                {isAgent
+                  ? `MyLittleBA${turn.stakeholder ? ` → ${turn.stakeholder}` : ""}`
+                  : `${turn.stakeholder || "You"}${turn.source === "voice" ? " · voice" : ""}`}
               </div>
               <div className={`disc-bubble ${isAgent ? "disc-bubble-agent" : "disc-bubble-user"}`}>
+                {isAgent && turn.stakeholder && (
+                  <span className="disc-direct-to">To {turn.stakeholder}</span>
+                )}
                 {turn.content}
                 {isAgent && isLatestQuestion && turn.reason && (
                   <p className="disc-reason">Why I’m asking: {turn.reason}</p>
@@ -161,7 +189,25 @@ export function DiscoveryPanel({
       ) : awaitingAnswer ? (
         <form action={answerAction} className="disc-answer-form">
           <input type="hidden" name="requestId" value={requestId} />
-          <label htmlFor={`disc-answer-${requestId}`}>Your answer</label>
+          <input type="hidden" name="stakeholder" value={answerAs || last?.stakeholder || ""} />
+          <div className="disc-stakeholder-picker">
+            <span className="disc-stakeholder-label">Answering as</span>
+            <div className="disc-stakeholder-chips">
+              {stakeholderChoices.map((name) => (
+                <button
+                  key={name}
+                  type="button"
+                  className={`disc-stakeholder-chip${(answerAs || last?.stakeholder) === name ? " active" : ""}`}
+                  onClick={() => setAnswerAs(name)}
+                >
+                  {name}
+                </button>
+              ))}
+            </div>
+          </div>
+          <label htmlFor={`disc-answer-${requestId}`}>
+            {(answerAs || last?.stakeholder || "Stakeholder")}’s answer
+          </label>
           <textarea
             id={`disc-answer-${requestId}`}
             ref={answerRef}

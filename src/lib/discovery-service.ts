@@ -53,7 +53,11 @@ export async function advanceDiscovery(
     title: request.title,
     description: request.description,
     transcript: request.discoveryTranscript,
-    turns: request.discoveryTurns.map((t) => ({ role: t.role, content: t.content })),
+    turns: request.discoveryTurns.map((t) => ({
+      role: t.role,
+      content: t.content,
+      stakeholder: t.stakeholder,
+    })),
     routing: company?.modelRouting ?? null,
     companyContext,
     methodologyPrompt: methodology.promptBlock,
@@ -71,6 +75,8 @@ export async function advanceDiscovery(
           reason: decision.reason ?? "",
           options: JSON.stringify(decision.options ?? []),
           recommendation: decision.recommendation ?? "",
+          stakeholder: decision.forStakeholder ?? "",
+          suggestedStakeholders: JSON.stringify(decision.suggestedStakeholders ?? []),
         },
       }),
       db.request.update({

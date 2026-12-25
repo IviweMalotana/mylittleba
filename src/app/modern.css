@@ -2638,6 +2638,71 @@ textarea.nr-input,
   font-weight: 550;
 }
 
+.disc-direct-to {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 9px;
+  margin-right: 8px;
+  border-radius: 999px;
+  background: #0b0b0b;
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  vertical-align: 1px;
+  white-space: nowrap;
+}
+
+.disc-stakeholder-picker {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.disc-stakeholder-label {
+  padding-top: 7px;
+  color: var(--fg3);
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.disc-stakeholder-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: 1;
+}
+
+.disc-stakeholder-chip {
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: #fff;
+  color: #444;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.disc-stakeholder-chip:hover {
+  border-color: #bfbfb9;
+  background: #f7f7f5;
+}
+
+.disc-stakeholder-chip.active {
+  background: #0b0b0b;
+  border-color: #0b0b0b;
+  color: #fff;
+}
+
 .disc-reason {
   margin: 9px 0 0;
   padding-top: 9px;

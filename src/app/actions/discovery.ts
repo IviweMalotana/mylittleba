@@ -122,8 +122,15 @@ export async function answerDiscovery(
     return { error: "Discovery is closed for this request." };
   }
 
+  const stakeholder = String(formData.get("stakeholder") ?? "").trim().slice(0, 80);
   await db.discoveryTurn.create({
-    data: { requestId, role: "stakeholder", content: answer.slice(0, 8000), source: "text" },
+    data: {
+      requestId,
+      role: "stakeholder",
+      content: answer.slice(0, 8000),
+      source: "text",
+      stakeholder,
+    },
   });
   await logEvent(requestId, "discovery", "Stakeholder answered a clarifying question.");
 
