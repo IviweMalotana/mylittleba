@@ -7,6 +7,8 @@ import { env } from "@/lib/env";
 import { MarkdownView } from "@/components/MarkdownView";
 import { UmlViewer } from "@/components/UmlViewer";
 import { CopyButton } from "@/components/CopyButton";
+import { CopyPromptButton } from "@/components/CopyPromptButton";
+import { CodeProposalFiles } from "@/components/CodeProposalFiles";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { startFeatureQa } from "@/app/actions/feature-qa";
 import { startDemoBuild } from "@/app/actions/demo-build";
@@ -617,6 +619,29 @@ export default async function RequestChangePage(props: {
     changeSummary("release") ? `Release notes: ${changeSummary("release")}` : "",
   ].filter(Boolean);
 
+  const codeProposalFiles = kind === "code"
+    ? codeFiles.map((file) => {
+        const hunks = Array.isArray(file.hunks) ? file.hunks : [];
+        const changedLines = hunks.reduce(
+          (total, hunk) =>
+            total +
+            (hunk.after ?? []).filter((line) => line.added).length +
+            (hunk.before ?? []).filter((line) => line.removed).length,
+          0
+        );
+        const beforeText = hunks
+          .flatMap((hunk) => (hunk.before ?? []).map((line) => line.text ?? ""))
+          .join("\n");
+        return {
+          path: file.path ?? "(unknown)",
+          isNew: file.action === "new",
+          change: file.change || "",
+          changedLines,
+          beforeText,
+          afterText: proposedFileText(file),
+        };
+      })
+    : [];
   const storySections = kind === "stories" && change?.content ? parseStorySections(change.content) : [];
 
   return (
@@ -641,192 +666,79 @@ export default async function RequestChangePage(props: {
       )}
 
       {kind === "code" && (
-        <section className="panel" id="implementation" style={{ marginBottom: 14 }}>
-          <div className="panel-head">
-            <div>
-              <h2>Implement this code proposal</h2>
-              <p className="small muted" style={{ margin: "4px 0 0" }}>
-                Pushes the exact proposed files to a new branch and opens a PR. It never pushes to the default branch and never merges — the PR waits for review and testing.
-              </p>
-            </div>
-          </div>
-          <div className="panel-body stack" style={{ gap: 10 }}>
-            {implementError && (
-              <div className="notice" role="status">
-                {implementError}
-              </div>
-            )}
-            {!codeCanImplement && change && (
-              <p className="small error-text" style={{ margin: 0 }}>
-                This code proposal does not have complete replacement files for every changed path yet. Regenerate the proposal before implementing it.
-              </p>
-            )}
+        <section className="panel" id="implementation" style={{ marginBottom: 12 }}>
+          <div className="panel-body" style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+            {implementError && <span className="small error-text">{implementError}</span>}
             {demoBuildBusy ? (
-              <p className="small" style={{ margin: 0 }}>
-                Pushing code proposal v{codeVersion} to GitHub and opening a PR… This page refreshes automatically.
-              </p>
-            ) : implementationStale ? (
+              <button className="btn small" type="button" disabled>
+                Implementing...
+              </button>
+            ) : implementationReady && demoBuild ? (
+              <a className="btn small" href={demoBuild.prUrl || "#"} target="_blank" rel="noreferrer">
+                Open PR
+              </a>
+            ) : (
               <>
-                <p className="small" style={{ margin: 0 }}>
-                  <strong>Implementation out of date.</strong> The code proposal is now v{codeVersion}, but PR #{demoBuild?.prNumber} implemented v{demoBuild?.codeVersion ?? 0}. Implement the updated proposal to unlock testing again.
-                </p>
-                <form action={startDemoBuild}>
+                {!codeCanImplement && change && (
+                  <span className="small error-text">Regenerate the proposal before implementing.</span>
+                )}
+                {demoBuild?.status === "error" && (
+                  <span className="small error-text">
+                    {demoBuild.error || demoBuild.summary || "Implementation failed."}
+                  </span>
+                )}
+                <form action={startDemoBuild} style={{ display: "inline", margin: 0 }}>
                   <input type="hidden" name="requestId" value={request.id} />
                   <button className="btn small" type="submit" disabled={!codeCanImplement}>
                     Implement
                   </button>
                 </form>
               </>
-            ) : implementationReady && demoBuild ? (
-              <>
-                <div className="row" style={{ gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-                  <span className={`badge${implementationVerified ? " ok" : ""}`}>
-                    {implementationVerified ? "Verified" : "Implemented"}
-                  </span>
-                  <strong className="small">PR #{demoBuild.prNumber}</strong>
-                  <span className="small muted">{prReview?.label ?? "Waiting for PR review"}</span>
-                  {prReview?.checks && (
-                    <span
-                      className="small muted"
-                      style={{ color: prReview.checks.state === "failing" ? "#B42318" : undefined }}
-                    >
-                      {prReview.checks.label}
-                    </span>
-                  )}
-                  {demoBuild.codeVersion > 0 && (
-                    <span className="small muted">Code proposal v{demoBuild.codeVersion}</span>
-                  )}
-                </div>
-                <p className="small" style={{ margin: 0, display: "flex", gap: 12, flexWrap: "wrap" }}>
-                  {demoBuild.prUrl && (
-                    <a href={demoBuild.prUrl} target="_blank" rel="noreferrer">
-                      Open PR #{demoBuild.prNumber} ↗
-                    </a>
-                  )}
-                  {demoBuild.previewUrl && (
-                    <a href={demoBuild.previewUrl} target="_blank" rel="noreferrer">
-                      Open feature preview ↗
-                    </a>
-                  )}
-                </p>
-                <p className="small muted" style={{ margin: 0 }}>
-                  Branch <code>{demoBuild.branch}</code>
-                  {demoBuild.commitSha ? (
-                    <>
-                      {" "}· commit <code>{demoBuild.commitSha.slice(0, 7)}</code>
-                    </>
-                  ) : null}
-                  {" "}·{" "}
-                  {implementationVerified
-                    ? "UX tests passed and PR checks are not failing — ready for human review/merge."
-                    : "waiting for PR review and UX testing."}
-                </p>
-                {prReview?.state === "changes_requested" && (
-                  <p className="small error-text" style={{ margin: 0 }}>
-                    Changes were requested on this PR. Update the code proposal, press Implement again, and re-run UX tests before this can be verified.
-                  </p>
-                )}
-                {prReview?.checks.state === "failing" && (
-                  <p className="small error-text" style={{ margin: 0 }}>
-                    PR checks are failing: {prReview.checks.failing.slice(0, 4).join(", ")}. Fix the PR / proposal before this can be verified.
-                  </p>
-                )}
-                {demoBuild.error && (
-                  <p className="small error-text" style={{ margin: 0 }}>
-                    {demoBuild.error}
-                  </p>
-                )}
-                <div className="row" style={{ gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-                  <Link href={`/requests/${request.id}/changes/tests#qa-run`} className="btn small">
-                    Go to testing
-                  </Link>
-                  <span className="small muted">
-                    {qaRun?.target === "implementation"
-                      ? qaRun.status === "passed"
-                        ? "UX tests passed"
-                        : qaRun.status === "failed"
-                          ? "UX tests failed — review the results"
-                          : qaRun.status === "error"
-                            ? `UX tests error: ${qaRun.error || qaRun.summary}`
-                            : "UX tests running…"
-                      : "UX tests not run yet"}
-                  </span>
-                </div>
-              </>
-            ) : (
-              <>
-                <p className="small muted" style={{ margin: 0 }}>
-                  Not implemented yet. Press <strong>Implement</strong> to push code proposal v{codeVersion} to a branch and open a PR. Testing stays locked until this completes.
-                </p>
-                {demoBuild?.status === "error" && (
-                  <p className="small error-text" style={{ margin: 0 }}>
-                    {demoBuild.error || demoBuild.summary || "Implementation failed."}
-                  </p>
-                )}
-                <form action={startDemoBuild}>
-                  <input type="hidden" name="requestId" value={request.id} />
-                  <button
-                    className="btn small"
-                    type="submit"
-                    disabled={!codeCanImplement || (demoBuildBusy ?? false)}
-                  >
-                    Implement
-                  </button>
-                </form>
-              </>
             )}
-          </div>
-        </section>
-      )}
-
-      {kind === "code" && (
-        <section className="panel ws-jira-handoff" style={{ marginBottom: 8 }}>
-          <div className="panel-head">
-            <h2>Jira handoff</h2>
-          </div>
-          <div className="panel-body">
-            <div className="ws-jira-grid">
-              <div>
-                <span className="ws-ba-label">Development size</span>
-                <strong className="ws-jira-size">{devSize}</strong>
-                <p className="small muted" style={{ margin: "4px 0 0" }}>
+            {developerPrompt && <CopyPromptButton text={developerPrompt} label="Copy prompt for developer" />}
+            <span className="ws-jira-size-wrap" tabIndex={0}>
+              <span className="ws-jira-size-trigger">
+                Jira size: <strong>{devSize}</strong>
+              </span>
+              <span className="ws-jira-size-pop">
+                <div className="ws-jira-pop-grid">
+                  <div>
+                    <span className="ws-ba-label">Development size</span>
+                    <strong>{devSize}</strong>
+                  </div>
+                  <div>
+                    <span className="ws-ba-label">Testing size</span>
+                    <strong>{testSize}</strong>
+                  </div>
+                </div>
+                <p>
                   {codeFiles.length} file{codeFiles.length === 1 ? "" : "s"}
                   {changedLineCount > 0 ? ` · ~${changedLineCount} line${changedLineCount === 1 ? "" : "s"} changed` : ""}
-                </p>
-              </div>
-              <div>
-                <span className="ws-ba-label">Testing size</span>
-                <strong className="ws-jira-size">{testSize}</strong>
-                <p className="small muted" style={{ margin: "4px 0 0" }}>
-                  {acceptanceCriteria.length} acceptance criteria
+                  {" "}· {acceptanceCriteria.length} acceptance criteria
                   {changeSummary("tests") ? ` · ${changeSummary("tests")}` : ""}
                 </p>
-              </div>
-              <div>
-                <span className="ws-ba-label">Dependencies</span>
+                <p className="muted" style={{ marginBottom: 2 }}>Dependencies</p>
                 {dependencyLabels.length > 0 ? (
-                  <ul className="small" style={{ margin: "4px 0 0", paddingLeft: 16 }}>
+                  <ul>
                     {dependencyLabels.slice(0, 8).map((dep) => (
                       <li key={dep} style={{ overflowWrap: "anywhere" }}>{dep}</li>
                     ))}
                   </ul>
                 ) : (
-                  <p className="small muted" style={{ margin: "4px 0 0" }}>None identified</p>
+                  <p className="muted">None identified</p>
                 )}
-              </div>
-              <div>
-                <span className="ws-ba-label">What else is affected</span>
+                <p className="muted" style={{ marginBottom: 2 }}>What else is affected</p>
                 {affectedArtefacts.length > 0 ? (
-                  <ul className="small" style={{ margin: "4px 0 0", paddingLeft: 16 }}>
+                  <ul>
                     {affectedArtefacts.map((item) => (
                       <li key={item}>{item}</li>
                     ))}
                   </ul>
                 ) : (
-                  <p className="small muted" style={{ margin: "4px 0 0" }}>Nothing else identified</p>
+                  <p className="muted">Nothing else identified</p>
                 )}
-              </div>
-            </div>
+              </span>
+            </span>
           </div>
         </section>
       )}
@@ -859,136 +771,8 @@ export default async function RequestChangePage(props: {
                     No matching baseline file paths were found for this request.
                   </p>
                 ) : (
-                  <div className="ws-beforeafter-list">
-                    {codeFiles.map((file, index) => {
-                      const isNew = file.action === "new";
-                      const hunks = Array.isArray(file.hunks) ? file.hunks : [];
-                      const proposedCode = proposedFileText(file);
-                      const changedLines = hunks.reduce(
-                        (total, hunk) =>
-                          total +
-                          (hunk.after ?? []).filter((line) => line.added).length +
-                          (hunk.before ?? []).filter((line) => line.removed).length,
-                        0
-                      );
-                      return (
-                        <details
-                          key={`${file.path ?? index}`}
-                          className="ws-code-file ws-code-file-collapsible"
-                        >
-                          <summary className="ws-code-summary">
-                            <span className="ws-code-chevron" aria-hidden>▸</span>
-                            <span className="ws-code-summary-main">
-                              <span className="ws-code-summary-row">
-                                <span className="mono small ws-code-summary-path">
-                                  {file.path}
-                                </span>
-                                <span className={`badge${isNew ? " ok" : ""}`}>
-                                  {isNew ? "new file" : "update"}
-                                </span>
-                                {changedLines > 0 && (
-                                  <span className="small muted">
-                                    {changedLines} line{changedLines === 1 ? "" : "s"} changed
-                                  </span>
-                                )}
-                              </span>
-                              <span className="ws-code-summary-note">
-                                {file.change || "Update this file for the requested change."}
-                              </span>
-                            </span>
-                            <CopyButton
-                              text={proposedCode}
-                              label="Copy code"
-                              className="btn secondary small ws-code-copy"
-                            />
-                          </summary>
-                          <div className="ws-code-body">
-                            <p className="small muted" style={{ margin: "10px 0" }}>
-                              {file.change || "Update this file for the requested change."}
-                            </p>
-                            {hunks.length > 0 ? (
-                              hunks.map((hunk, hunkIndex) => (
-                                <div key={hunkIndex} className="ws-code-hunk">
-                                  <div className="ws-code-pane">
-                                    <span className="ws-ba-label">Before · existing baseline code</span>
-                                    <pre className="ws-code-block">
-                                      {(hunk.before ?? []).map((line, i) => (
-                                        <span
-                                          key={i}
-                                          className={line.removed ? "ws-code-line removed" : "ws-code-line"}
-                                        >
-                                          <span className="ws-code-num">{line.line ?? i + 1}</span>
-                                          <span className="ws-code-text">{line.text}</span>
-                                        </span>
-                                      ))}
-                                    </pre>
-                                  </div>
-                                  <div className="ws-code-pane">
-                                    <span className="ws-ba-label">After · proposed code</span>
-                                    <pre className="ws-code-block ws-code-after">
-                                      {(hunk.after ?? []).length > 0 ? (
-                                        (hunk.after ?? []).map((line, i) => (
-                                          <span
-                                            key={i}
-                                            className={line.added ? "ws-code-line added" : "ws-code-line"}
-                                          >
-                                            <span className="ws-code-num">{line.line ?? i + 1}</span>
-                                            <span className="ws-code-text">{line.text}</span>
-                                          </span>
-                                        ))
-                                      ) : (
-                                        <span className="ws-code-line">
-                                          <span className="ws-code-text muted">
-                                            (block removed)
-                                          </span>
-                                        </span>
-                                      )}
-                                    </pre>
-                                  </div>
-                                </div>
-                              ))
-                            ) : (
-                              <div className="ws-beforeafter-row">
-                                <div className="ws-ba-side">
-                                  <span className="ws-ba-label">Before</span>
-                                  <p className="small muted" style={{ margin: 0 }}>
-                                    {isNew
-                                      ? "File does not exist in the baseline snapshot."
-                                      : `Existing file in the baseline snapshot${sourceSha ? ` (${sourceSha.slice(0, 7)})` : ""}.`}
-                                  </p>
-                                </div>
-                                <div className="ws-ba-arrow" aria-hidden>→</div>
-                                <div className="ws-ba-side ws-ba-after">
-                                  <span className="ws-ba-label">After · {isNew ? "new file" : "update"}</span>
-                                  <p className="small" style={{ margin: 0 }}>
-                                    {file.change || "Update this file for the requested change."}
-                                  </p>
-                                </div>
-                              </div>
-                            )}
-                          </div>
-                        </details>
-                      );
-                    })}
-                  </div>
+                  <CodeProposalFiles files={codeProposalFiles} />
                 )}
-              </div>
-            </section>
-          )}
-
-          {kind === "code" && developerPrompt && (
-            <section className="panel" id="developer-prompt">
-              <div className="panel-head">
-                <div>
-                  <h2>Prompt for developer</h2>
-                  <p className="small muted" style={{ margin: "4px 0 0" }}>
-                    Copy this into your coding agent to apply the proposed change.
-                  </p>
-                </div>
-                <CopyButton text={developerPrompt} label="Copy prompt" className="btn small" />
-              </div>
-              <div className="panel-body">
-                <pre className="ws-dev-prompt">{developerPrompt}</pre>
               </div>
             </section>
           )}
