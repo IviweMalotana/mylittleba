@@ -1177,12 +1177,12 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
         ),
       ])
     );
-    let affected = visualOnlyChange ? [] : ctx.baselineDiagrams
-      .filter(
-        (diagram) =>
-          touchesDataModel ||
-          !/data model|class model|\berd\b/i.test(`${diagram.label} ${diagram.source.slice(0, 240)}`)
-      )
+    const nonDataBaselines = ctx.baselineDiagrams.filter(
+      (diagram) =>
+        touchesDataModel ||
+        !/data model|class model|\berd\b/i.test(`${diagram.label} ${diagram.source.slice(0, 240)}`)
+    );
+    let affected = nonDataBaselines
       .map((diagram) => ({
         diagram,
         score: scoreText(`${diagram.label} ${diagram.kind ?? ""} ${diagram.source}`, umlKeywords),
@@ -1191,6 +1191,36 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
       .sort((a, b) => b.score - a.score)
       .slice(0, 3)
       .map((item) => item.diagram);
+    // Copy/visual-only changes still touch real runtime behaviour and screens;
+    // never emit "0 affected diagrams" just because no data model changed.
+    if (affected.length === 0) {
+      const routeHints = Array.from(
+        new Set(
+          [
+            ...ctx.proposedScreens.map((screen) => screen.route || ""),
+            ...ctx.affectedStates.map((state) => state.route || ""),
+          ].filter(Boolean)
+        )
+      );
+      affected = nonDataBaselines
+        .map((diagram) => {
+          let score = 0;
+          const haystack = `${diagram.label} ${diagram.source}`;
+          for (const route of routeHints) {
+            if (route === "/") continue;
+            if (haystack.includes(route)) score += 6;
+          }
+          const labelText = `${diagram.label} ${diagram.kind ?? ""}`.toLowerCase();
+          if (/sequence/.test(labelText)) score += 4;
+          else if (/component/.test(labelText)) score += 3;
+          else if (/use case|usecase/.test(labelText)) score += 2;
+          else if (/api/.test(labelText)) score += 1;
+          return { diagram, score };
+        })
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 2)
+        .map((item) => item.diagram);
+    }
     const addsNewThing =
       /\b(add|new|create)\b/.test(requestText) &&
       /\b(page|feature|model|entity|table|database|api|section|flow|wishlist|wish list)\b/.test(requestText);
@@ -1279,7 +1309,7 @@ function featureBundleData(ctx: BundleContext, kind: FeatureChangeKind): {
         Boolean(pair.after?.source?.trim()) &&
         pair.after!.source.trim() !== pair.before.source.trim()
     );
-    if (!visualOnlyChange && affected.length > 0 && pairs.length === 0) {
+    if (affected.length > 0 && pairs.length === 0) {
       return couldNotGenerate(
         "UMLs",
         "Updated diagrams could not be generated for the affected baseline diagrams."
