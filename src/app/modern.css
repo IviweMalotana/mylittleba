@@ -2179,6 +2179,88 @@ textarea.nr-input,
   border-radius: var(--radius-lg);
 }
 
+/* Workspace title: override the high-specificity global input rule */
+.ws-workspace-title-row {
+  flex: 1;
+  min-width: 0;
+}
+
+.ws-workspace-rename {
+  max-width: 100%;
+  flex: 0 1 auto;
+}
+
+.ws-workspace-rename input.ws-workspace-name:not([type="hidden"]) {
+  field-sizing: content;
+  width: auto;
+  min-width: 6ch;
+  max-width: min(860px, calc(100vw - 160px));
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  font-size: clamp(30px, 4vw, 46px);
+  font-weight: 750;
+  letter-spacing: -0.055em;
+  line-height: 1.05;
+}
+
+.ws-workspace-rename input.ws-workspace-name:not([type="hidden"]):focus {
+  outline: none;
+  box-shadow: none !important;
+}
+
+.ws-workspace-rename input.ws-workspace-name:not([type="hidden"]):hover {
+  border: 0 !important;
+}
+
+/* Test run results: scan-friendly cards rather than raw bullet walls */
+#qa-run .panel-body > ul {
+  list-style: none;
+  padding-left: 0 !important;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+#qa-run .panel-body > ul > li {
+  padding: 11px 14px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: #fafaf8;
+  margin: 0;
+  line-height: 1.5;
+}
+
+#qa-run .panel-body > div > ul {
+  list-style: none;
+  padding-left: 0 !important;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+#qa-run .panel-body > div > ul > li {
+  padding: 11px 14px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: #fafaf8;
+  margin: 0;
+  line-height: 1.5;
+}
+
+#qa-run .panel-body img {
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 6px;
+  background: #fff;
+}
+
+#qa-run .panel-body > p {
+  line-height: 1.55;
+}
+
 /* ====================================================================== */
 /* Responsive                                                             */
 /* ====================================================================== */
@@ -2274,9 +2356,9 @@ textarea.nr-input,
     align-items: center;
   }
 
-  .ws-workspace-name,
-  input.ws-workspace-name {
+  .ws-workspace-rename input.ws-workspace-name:not([type="hidden"]) {
     font-size: clamp(28px, 8vw, 38px);
+    max-width: calc(100vw - 120px);
   }
 
   .nr-chat {
