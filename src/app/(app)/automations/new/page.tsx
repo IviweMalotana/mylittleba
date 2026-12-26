@@ -54,7 +54,7 @@ export default async function NewAutomationPage(props: {
           <div>
             <p className="eyebrow">Process-to-Agent Architect</p>
             <h1>New blueprint</h1>
-            <p className="small muted" style={{ margin: "8px 0 0", maxWidth: 780 }}>
+            <p className="small muted pa-new-head" style={{ margin: "8px 0 0" }}>
               Give the architect real evidence: event traces are strongest, then system exports and documents,
               then screen recordings with OCR + transcript, then interviews. Video-only steps are marked lower
               confidence and the agent asks blocking questions instead of inventing a process.
@@ -73,7 +73,7 @@ export default async function NewAutomationPage(props: {
         {!canRun ? (
           <div className="notice">Your role cannot create automation blueprints.</div>
         ) : (
-          <form action={createProcessBlueprintAction} className="panel ba-form">
+          <form action={createProcessBlueprintAction} className="panel ba-form pa-new-form">
             <div className="panel-body stack" style={{ gap: 14 }}>
               <div className="ba-grid-2">
                 <label>

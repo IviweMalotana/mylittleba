@@ -91,7 +91,7 @@ export default async function AutomationsPage(props: {
             )}
           </div>
         ) : (
-          <div className="ba-feature-list">
+          <div className="ba-feature-list pa-blueprint-list">
             {latest.map((row) => {
               const blueprint = parseJson<Record<string, unknown>>(row.blueprintJson, {});
               const process = (blueprint.process ?? {}) as Record<string, unknown>;
@@ -129,8 +129,18 @@ export default async function AutomationsPage(props: {
                     </Link>
                     <p className="small muted ba-feature-desc">
                       {row.summary || "No summary yet."}
-                      {steps > 0 ? ` · ${steps} process steps` : ""}
-                      {questions > 0 ? ` · ${questions} questions (${blocking} blocking)` : ""}
+                      {row.status !== "ready" &&
+                      row.status !== "approved" &&
+                      row.status !== "rejected" &&
+                      steps > 0
+                        ? ` · ${steps} process steps`
+                        : ""}
+                      {row.status !== "ready" &&
+                      row.status !== "approved" &&
+                      row.status !== "rejected" &&
+                      questions > 0
+                        ? ` · ${questions} questions (${blocking} blocking)`
+                        : ""}
                     </p>
                     {row.request && (
                       <p className="small muted" style={{ margin: "4px 0 0" }}>

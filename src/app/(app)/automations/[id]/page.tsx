@@ -161,7 +161,7 @@ export default async function ProcessBlueprintPage(props: {
                 aria-label="BA decision note"
               />
               <button className="btn small" type="submit" name="decision" value="approved">
-                {row.status === "approved" ? "Re-approve blueprint" : "Approve blueprint"}
+                {row.status === "approved" ? "Update decision" : "Approve blueprint"}
               </button>
               <button className="btn secondary small" type="submit" name="decision" value="rejected">
                 Reject
@@ -180,8 +180,8 @@ export default async function ProcessBlueprintPage(props: {
         <nav className="ba-nav ws-feature-nav" aria-label="Blueprint sections">
           <a href="#summary">Summary</a>
           <a href="#process">Process graph</a>
-          <a href="#agent">Agent blueprint</a>
           <a href="#questions">Questions ({questions.length})</a>
+          <a href="#agent">Agent blueprint</a>
           <a href="#evals">Evals &amp; rollout</a>
           <a href="#impact">Impact &amp; repair</a>
         </nav>

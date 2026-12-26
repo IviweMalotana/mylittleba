@@ -440,6 +440,13 @@ pre {
   gap: 20px;
 }
 
+/* Single-column grids must be able to shrink below their content's
+   min-content width, otherwise long badges / code lines push the track wider
+   than the panel and cause horizontal scroll on mobile. */
+.stack {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .two-col {
   gap: 32px;
 }
@@ -3519,6 +3526,72 @@ textarea.nr-input,
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+  min-width: 0;
+}
+
+.pa-chip-row .badge {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+  line-height: 1.35;
+}
+
+.pa-new-head {
+  max-width: 760px;
+}
+
+.pa-new-form {
+  max-width: 880px;
+}
+
+.pa-blueprint-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 500px), 1fr));
+  gap: 12px;
+  align-items: start;
+}
+
+.ba-feature-row {
+  min-width: 0;
+}
+
+.pa-json,
+.ws-feature-page .ws-dev-prompt {
+  max-width: 900px;
+}
+
+.pa-step-meta,
+.pa-repair-list {
+  min-width: 0;
+}
+
+.ws-feature-page .panel-head > div {
+  min-width: 0;
+}
+
+@media (max-width: 860px) {
+  .ba-nav {
+    top: 68px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    border-radius: 18px;
+    padding: 8px;
+    scrollbar-width: none;
+  }
+
+  .ba-nav::-webkit-scrollbar {
+    display: none;
+  }
+
+  .ba-nav a {
+    flex: 0 0 auto;
+  }
+
+  .pa-new-form {
+    max-width: none;
+  }
 }
 
 .pa-step-list {
