@@ -1,5 +1,3 @@
-import Link from "next/link";
-import type { ReactNode } from "react";
 import { requireUser } from "@/lib/guards";
 import { db } from "@/lib/db";
 import { can } from "@/lib/auth";
@@ -16,11 +14,9 @@ import { NAV_LINKS, OUTPUT_LINKS } from "@/components/workspace-nav";
 export async function WorkspaceHeader({
   activeId,
   compact = false,
-  actions,
 }: {
   activeId?: string;
   compact?: boolean;
-  actions?: ReactNode;
 }) {
   const user = await requireUser();
   const [company, outputs, aiSettings] = await Promise.all([
@@ -65,19 +61,11 @@ export async function WorkspaceHeader({
     />
   );
 
-  const prioritiesLink = (
-    <Link href="/priorities" className="ws-priorities-link" data-tip="Priorities & all features">
-      Priorities
-    </Link>
-  );
-
   if (compact) {
     return (
       <div className="ws-workspace-head ws-workspace-head-compact">
         <span className="ws-workspace-compact-label">{company?.name ?? "Workspace"}</span>
         {infoDialog}
-        {prioritiesLink}
-        {actions}
       </div>
     );
   }
@@ -99,8 +87,6 @@ export async function WorkspaceHeader({
             />
           </form>
           {infoDialog}
-          {prioritiesLink}
-          {actions}
         </div>
       </div>
     </div>

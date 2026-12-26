@@ -5,8 +5,6 @@ import { db } from "@/lib/db";
 import { can } from "@/lib/auth";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { RequestOutputsDialog, type RequestOutputItem } from "@/components/RequestOutputsDialog";
-import { NewRequestChat } from "@/components/NewRequestChat";
-import { features } from "@/lib/env";
 import {
   parseBusinessCase,
   parseChangePack,
@@ -14,9 +12,9 @@ import {
   uatSummary,
 } from "@/lib/artefacts";
 import { BA_PLAN_KIND, parseBaWorkspace } from "@/lib/ba-workspace";
-import { WorkspaceSidebar } from "@/components/WorkspaceSidebar";
 import { WorkspaceHeader } from "@/components/WorkspaceHeader";
 import { DiscoveryPanel } from "@/components/DiscoveryPanel";
+import { OUTPUT_GROUP_ORDER, OUTPUT_GROUPS, outputGroupForKind } from "@/lib/output-groups";
 import { enqueueGenerateKind } from "@/lib/queue";
 import { decideBrd, retryProposal } from "@/app/actions/requests";
 import { startProposal } from "@/lib/proposal";
@@ -441,6 +439,30 @@ export default async function RequestDetail(
                     return items;
                   })(),
                 ];
+  const [latestBuild, latestQaRun] = await Promise.all([
+    db.demoBuild
+      .findFirst({
+        where: { requestId: request.id, companyId: user.companyId },
+        orderBy: { createdAt: "desc" },
+        select: {
+          status: true,
+          prNumber: true,
+          prUrl: true,
+          previewUrl: true,
+          summary: true,
+          error: true,
+        },
+      })
+      .catch(() => null),
+    db.featureQaRun
+      .findFirst({
+        where: { requestId: request.id, companyId: user.companyId, target: "implementation" },
+        orderBy: { createdAt: "desc" },
+        select: { status: true, summary: true },
+      })
+      .catch(() => null),
+  ]);
+
   const outputsLockedReason =
     discoveryOpen
       ? "Complete and confirm the discovery brief first, then MyLittleBA will generate the change pack and BA outputs."
@@ -450,187 +472,321 @@ export default async function RequestDetail(
           : "Outputs are still generating. Open Outputs again once generation finishes."
         : undefined;
 
+  const featureTitle =
+    request.title.length > 96
+      ? `${request.title.slice(0, 94).trimEnd()}…`
+      : request.title;
+  const featureState = discoveryOpen
+    ? "Discovery"
+    : failed
+      ? "Failed"
+      : missing.length === 0
+        ? "Outputs ready"
+        : inProgress
+          ? "Generating"
+          : "In progress";
+  const outputByKind = (kind: string) => outputItems.find((item) => item.kind === kind);
+
   return (
     <div className="ws-shell">
-      <WorkspaceHeader
-        activeId={request.id}
-        compact
-        actions={
-          <RequestOutputsDialog
-            requestId={request.id}
-            requestTitle={requestQuery}
-            outputs={outputItems}
-            featureUrl={featureEnvironment?.url ?? null}
-            baselineUrl={baselineUrl}
-            featureStatus={latestFeatureEnvironment?.status ?? null}
-            canDecide={canDecideProposal}
-            canRevise={canRun}
-            initialError={reviseError}
-            lockedReason={outputsLockedReason}
-          />
-        }
-      />
-      <div className="ws-chat">
+      <WorkspaceHeader activeId={request.id} compact />
+      <div className="ws-feature-page">
+        <div className="row" style={{ marginBottom: 8 }}>
+          <Link href="/dashboard" className="small muted">
+            ← Workspace
+          </Link>
+        </div>
+
+        <header className="ws-feature-head">
+          <div className="ws-feature-head-main">
+            <div className="ws-feature-topline">
+              <span className={`badge${!discoveryOpen && missing.length === 0 && !failed ? " ok" : failed ? " bug" : ""}`}>
+                {featureState}
+              </span>
+              {latestBuild?.prNumber && <span className="badge">PR #{latestBuild.prNumber}</span>}
+              {latestQaRun?.status && <span className="badge">UX tests: {latestQaRun.status}</span>}
+            </div>
+            <h1 className="ws-feature-title">{featureTitle}</h1>
+          </div>
+          <div className="ws-feature-actions">
+            <RequestOutputsDialog
+              requestId={request.id}
+              requestTitle={requestQuery}
+              outputs={outputItems}
+              featureUrl={featureEnvironment?.url ?? null}
+              baselineUrl={baselineUrl}
+              featureStatus={latestFeatureEnvironment?.status ?? null}
+              canDecide={canDecideProposal}
+              canRevise={canRun}
+              initialError={reviseError}
+              lockedReason={outputsLockedReason}
+            />
+          </div>
+        </header>
+
+        <nav className="ba-nav ws-feature-nav" aria-label="Feature sections">
+          <a href="#conversation">Conversation</a>
+          <a href="#outputs">Outputs</a>
+          <a href="#build">Build &amp; verify</a>
+          <a href="#launch">Launch readiness</a>
+        </nav>
+
         {repoReady && syncReady && (inProgress || latestFeatureEnvironment?.status === "provisioning") && (
           <AutoRefresh />
         )}
-        <WorkspaceSidebar activeId={request.id} />
-        <main className="ws-chat-main">
-          <div className="ws-request-composer">
-            <NewRequestChat
-              compact
-              defaultRepo={company?.githubDefaultRepo ?? request.repoFullName ?? null}
-              deepgramEnabled={features.deepgram}
-            />
+
+        {/* Conversation */}
+        <section className="panel ws-feature-section" id="conversation">
+          <div className="panel-head">
+            <div>
+              <h2>Conversation</h2>
+              <p>The original request, discovery answers and current generation status.</p>
+            </div>
           </div>
-
-          {(request.status === "READY_FOR_DEV" || request.status === "REJECTED") && (
-            <div className="notice" style={{ marginBottom: 14 }}>
-              {request.status === "READY_FOR_DEV"
-                ? "Approved by a BA — ready for development. MyLittleBA has not written code, pushed a branch or opened a pull request."
-                : "Rejected by a BA. The proposed changes are kept for reference and no work will proceed."}
-            </div>
-          )}
-
-          {!repoReady ? (
-            <div className="notice ws-chat-lock">
-              <strong>Connect GitHub and select a repository in the Workspace first.</strong>
-              <div style={{ marginTop: 12 }}>
-                <Link href="/dashboard" className="btn small">
-                  Open Workspace
-                </Link>
+          <div className="panel-body stack">
+            {!repoReady ? (
+              <div className="notice ws-chat-lock">
+                <strong>Connect GitHub and select a repository in the Workspace first.</strong>
+                <div style={{ marginTop: 12 }}>
+                  <Link href="/dashboard" className="btn small">Open Workspace</Link>
+                </div>
               </div>
-            </div>
-          ) : !syncReady ? (
-            <div className="notice ws-chat-lock">
-              <strong>Sync the workspace first.</strong>
-              <div style={{ marginTop: 12 }}>
-                <Link href="/dashboard" className="btn small">
-                  Open Workspace
-                </Link>
+            ) : !syncReady ? (
+              <div className="notice ws-chat-lock">
+                <strong>Sync the workspace first.</strong>
+                <div style={{ marginTop: 12 }}>
+                  <Link href="/dashboard" className="btn small">Open Workspace</Link>
+                </div>
               </div>
-            </div>
-          ) : discoveryOpen ? (
-            <DiscoveryPanel
-              requestId={request.id}
-              requestText={requestQuery}
-              state={request.discoveryState}
-              brief={request.discoveryBrief}
-              turns={discoveryTurns}
-            />
-          ) : failed && missing.length > 0 ? (
-            <section className="panel">
-              <div className="panel-body stack" style={{ gap: 10 }}>
-                <strong>Proposed changes could not be generated.</strong>
-                {errorEvent && (
-                  <p className="small error-text" style={{ margin: 0 }}>
-                    {errorEvent.message}
-                  </p>
+            ) : discoveryOpen ? (
+              <DiscoveryPanel
+                requestId={request.id}
+                requestText={requestQuery}
+                state={request.discoveryState}
+                brief={request.discoveryBrief}
+                turns={discoveryTurns}
+              />
+            ) : (
+              <>
+                <div className="disc-turn disc-turn-user disc-turn-first">
+                  <div className="disc-turn-label">Original request</div>
+                  <div className="disc-bubble disc-bubble-request">{requestQuery}</div>
+                </div>
+                {request.discoveryBrief.trim() && (
+                  <details className="ws-feature-brief">
+                    <summary>Confirmed discovery brief</summary>
+                    <p>{request.discoveryBrief}</p>
+                  </details>
                 )}
-                {canRun && (
-                  <form action={retryProposal}>
-                    <input type="hidden" name="requestId" value={request.id} />
-                    <button className="btn small" type="submit">
-                      Retry generation
-                    </button>
-                  </form>
-                )}
-              </div>
-            </section>
-          ) : inProgress ? (
-            <section className="panel ws-generating" aria-live="polite">
-              <div className="panel-body">
-                <div className="row" style={{ gap: 12, alignItems: "center" }}>
-                  <span className="ws-spinner" aria-hidden />
-                  <div style={{ minWidth: 0, flex: 1 }}>
-                    <strong style={{ fontWeight: 600 }}>Generating proposed changes…</strong>
-                    <p className="small muted" style={{ margin: "2px 0 0" }}>
-                      {stageCopy(request.status)}
-                      {latestEvent?.message ? ` · ${latestEvent.message}` : ""}
-                    </p>
+                {(request.status === "READY_FOR_DEV" || request.status === "REJECTED") && (
+                  <div className="notice">
+                    {request.status === "READY_FOR_DEV"
+                      ? "Approved by a BA — ready for development."
+                      : "Rejected by a BA. The proposed changes are kept for reference and no work will proceed."}
                   </div>
-                  <span className="small muted">{progressPercent}%</span>
-                </div>
-                <div
-                  role="progressbar"
-                  aria-valuenow={progressPercent}
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  className="ws-progress-track"
-                >
-                  <span style={{ width: `${progressPercent}%` }} />
-                </div>
-                <ol className="ws-stage-list">
-                  {pipelineStages.map((stage) => (
-                    <li key={stage.key} className={`ws-stage-item ${stage.state}`}>
-                      <span className="ws-stage-dot" aria-hidden />
-                      <span className="ws-stage-copy">
-                        <strong>{stage.label}</strong>
-                        <small>{stage.detail}</small>
-                      </span>
-                      <span className="ws-stage-state">
-                        {stage.state === "done" ? "Done" : stage.state === "active" ? "In progress" : "Pending"}
-                      </span>
-                    </li>
-                  ))}
-                </ol>
-              </div>
-            </section>
-          ) : awaitingBrdApproval && request.brd ? (
-            <section className="panel" style={{ marginBottom: 14 }}>
-              <div className="panel-head">
-                <h2>Brief awaiting approval</h2>
-              </div>
-              <div className="panel-body stack" style={{ gap: 10 }}>
-                <p className="small" style={{ margin: 0, whiteSpace: "pre-wrap" }}>
-                  {request.brd.narrative}
-                </p>
-                {briefCriteria.length > 0 && (
-                  <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>
-                    {briefCriteria.map((criterion, index) => (
-                      <li key={index}>{criterion}</li>
-                    ))}
-                  </ul>
                 )}
-                {canRun && (
-                  <form action={decideBrd} className="stack" style={{ gap: 8 }}>
-                    <input type="hidden" name="requestId" value={request.id} />
-                    <textarea
-                      name="note"
-                      rows={2}
-                      placeholder="Optional note for the approval record"
-                      className="form-input"
-                      aria-label="Approval note"
-                    />
-                    <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-                      <button className="btn small" type="submit" name="decision" value="ACCEPTED">
-                        Approve brief
-                      </button>
-                      <button className="btn secondary small" type="submit" name="decision" value="REJECTED">
-                        Reject brief
-                      </button>
+                {failed && missing.length > 0 ? (
+                  <div className="notice">
+                    <strong>Proposed changes could not be generated.</strong>
+                    {errorEvent && (
+                      <p className="small error-text" style={{ margin: "6px 0 0" }}>{errorEvent.message}</p>
+                    )}
+                    {canRun && (
+                      <form action={retryProposal} style={{ marginTop: 10 }}>
+                        <input type="hidden" name="requestId" value={request.id} />
+                        <button className="btn small" type="submit">Retry generation</button>
+                      </form>
+                    )}
+                  </div>
+                ) : inProgress ? (
+                  <div className="ws-generating" aria-live="polite">
+                    <div className="panel-body">
+                      <div className="row" style={{ gap: 12, alignItems: "center" }}>
+                        <span className="ws-spinner" aria-hidden />
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <strong style={{ fontWeight: 600 }}>Generating proposed changes…</strong>
+                          <p className="small muted" style={{ margin: "2px 0 0" }}>
+                            {stageCopy(request.status)}
+                            {latestEvent?.message ? ` · ${latestEvent.message}` : ""}
+                          </p>
+                        </div>
+                        <span className="small muted">{progressPercent}%</span>
+                      </div>
+                      <div role="progressbar" aria-valuenow={progressPercent} aria-valuemin={0} aria-valuemax={100} className="ws-progress-track">
+                        <span style={{ width: `${progressPercent}%` }} />
+                      </div>
+                      <ol className="ws-stage-list">
+                        {pipelineStages.map((stage) => (
+                          <li key={stage.key} className={`ws-stage-item ${stage.state}`}>
+                            <span className="ws-stage-dot" aria-hidden />
+                            <span className="ws-stage-copy">
+                              <strong>{stage.label}</strong>
+                              <small>{stage.detail}</small>
+                            </span>
+                            <span className="ws-stage-state">
+                              {stage.state === "done" ? "Done" : stage.state === "active" ? "In progress" : "Pending"}
+                            </span>
+                          </li>
+                        ))}
+                      </ol>
                     </div>
-                  </form>
-                )}
+                  </div>
+                ) : awaitingBrdApproval && request.brd ? (
+                  <div className="notice">
+                    <strong>Brief awaiting approval</strong>
+                    <p className="small" style={{ margin: "6px 0", whiteSpace: "pre-wrap" }}>{request.brd.narrative}</p>
+                    {canRun && (
+                      <form action={decideBrd} className="stack" style={{ gap: 8 }}>
+                        <input type="hidden" name="requestId" value={request.id} />
+                        <textarea name="note" rows={2} placeholder="Optional note for the approval record" className="form-input" aria-label="Approval note" />
+                        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                          <button className="btn small" type="submit" name="decision" value="ACCEPTED">Approve brief</button>
+                          <button className="btn secondary small" type="submit" name="decision" value="REJECTED">Reject brief</button>
+                        </div>
+                      </form>
+                    )}
+                  </div>
+                ) : missing.length === 0 ? (
+                  <>
+                    {fallbackMode && (
+                      <div className="notice" role="status">
+                        <strong>Draft — deterministic fallback.</strong> Some outputs were derived without model review. Verify each statement before sharing or implementing.
+                      </div>
+                    )}
+                    {reviseError && <div className="notice" role="alert">{reviseError}</div>}
+                    <div className="notice">
+                      <strong>Brief confirmed and change pack generated.</strong> Review the grouped outputs below, or use the Outputs button.
+                    </div>
+                  </>
+                ) : null}
+              </>
+            )}
+          </div>
+        </section>
+
+        {/* Outputs */}
+        <section className="panel ws-feature-section" id="outputs">
+          <div className="panel-head">
+            <div>
+              <h2>Outputs</h2>
+              <p>Grouped by the decision each output supports.</p>
+            </div>
+          </div>
+          <div className="panel-body">
+            {outputsLockedReason && (
+              <div className="notice" style={{ marginBottom: 14 }}>{outputsLockedReason}</div>
+            )}
+            <div className="ws-outputs-groups">
+              {OUTPUT_GROUP_ORDER.map((group) => {
+                const groupItems = outputItems.filter((item) => outputGroupForKind(item.kind) === group);
+                if (groupItems.length === 0) return null;
+                return (
+                  <section key={group} className="ws-outputs-group">
+                    <div className="ws-outputs-group-head">
+                      <strong>{OUTPUT_GROUPS[group].label}</strong>
+                      <span>{OUTPUT_GROUPS[group].hint}</span>
+                    </div>
+                    <div className="ws-output-card-grid">
+                      {groupItems.map((item) => {
+                        const clickable = item.kind.startsWith("ba-") || !outputsLockedReason;
+                        return (
+                          <div key={item.kind} className="ws-output-card">
+                            <div className="ws-output-card-main">
+                              <strong>{item.label}</strong>
+                              <p>{item.summary}</p>
+                            </div>
+                            {clickable && item.hasChanges ? (
+                              <Link href={item.href} className="btn secondary small">Open</Link>
+                            ) : (
+                              <span className="badge">{outputsLockedReason ? "Locked" : item.emptyMessage || "Not ready"}</span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </section>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+
+        {/* Build & verify */}
+        <section className="panel ws-feature-section" id="build">
+          <div className="panel-head">
+            <div>
+              <h2>Build &amp; verify</h2>
+              <p>Implementation, PR status and the verification that proves it works.</p>
+            </div>
+          </div>
+          <div className="panel-body">
+            <div className="ws-feature-cards">
+              <div className="ws-feature-card">
+                <strong>Code changes &amp; PR</strong>
+                <p>
+                  {latestBuild?.status === "pushed" && latestBuild.prNumber
+                    ? `Pushed to PR #${latestBuild.prNumber} on a branch. Waiting for review.`
+                    : latestBuild?.status === "error"
+                      ? latestBuild.error || "Implementation failed."
+                      : outputByKind("code")?.summary || "Code proposal not generated yet."}
+                </p>
+                <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                  <Link href={`/requests/${request.id}/changes/code`} className="btn secondary small">Open code proposal</Link>
+                  {latestBuild?.prUrl && <a href={latestBuild.prUrl} target="_blank" rel="noreferrer" className="btn secondary small">Open PR ↗</a>}
+                  {latestBuild?.previewUrl && <a href={latestBuild.previewUrl} target="_blank" rel="noreferrer" className="btn secondary small">Open preview ↗</a>}
+                </div>
               </div>
-            </section>
-          ) : missing.length === 0 ? (
-            <>
-              {fallbackMode && (
-                <div className="notice" role="status" style={{ marginBottom: 14 }}>
-                  <strong>Draft — deterministic fallback.</strong> No AI provider is configured (or the model failed), so
-                  these outputs are derived from the request text and baseline without model review. Treat them as a
-                  starting point and verify every statement before sharing or approving.
-                </div>
-              )}
-              {reviseError && (
-                <div className="notice" role="alert" style={{ marginBottom: 14 }}>
-                  {reviseError}
-                </div>
-              )}
-            </>
-          ) : null}
-        </main>
+              <div className="ws-feature-card">
+                <strong>Automated UX tests</strong>
+                <p>
+                  {latestQaRun
+                    ? latestQaRun.summary || `Latest run: ${latestQaRun.status}.`
+                    : "Run tests unlocks after the code proposal is implemented and pushed to a PR."}
+                </p>
+                <Link href={`/requests/${request.id}/changes/tests`} className="btn secondary small">Open tests</Link>
+              </div>
+              <div className="ws-feature-card">
+                <strong>UAT pack</strong>
+                <p>{outputByKind("ba-uat")?.summary || "Not generated yet."}</p>
+                <Link href={`/requests/${request.id}/ba/uat`} className="btn secondary small">Open UAT pack</Link>
+              </div>
+              <div className="ws-feature-card">
+                <strong>Bugs &amp; risks</strong>
+                <p>{outputByKind("bugs")?.summary || "Not generated yet."}</p>
+                <Link href={`/requests/${request.id}/changes/bugs`} className="btn secondary small">Open bugs &amp; risks</Link>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Launch readiness */}
+        <section className="panel ws-feature-section" id="launch">
+          <div className="panel-head">
+            <div>
+              <h2>Launch readiness</h2>
+              <p>Release communication, compliance, measurement and adoption.</p>
+            </div>
+          </div>
+          <div className="panel-body">
+            <div className="ws-feature-cards">
+              {[
+                { kind: "release", label: "Release notes", href: `/requests/${request.id}/changes/release` },
+                { kind: "ba-compliance", label: "Compliance & risk", href: `/requests/${request.id}/ba/compliance` },
+                { kind: "ba-measurement", label: "Measurement plan", href: `/requests/${request.id}/ba/measurement` },
+                { kind: "ba-adoption", label: "Change & adoption", href: `/requests/${request.id}/ba/adoption` },
+              ].map((item) => {
+                const output = outputByKind(item.kind);
+                return (
+                  <div key={item.kind} className="ws-feature-card">
+                    <strong>{item.label}</strong>
+                    <p>{output?.summary || "Not generated yet."}</p>
+                    <Link href={item.href} className="btn secondary small">Open {item.label.toLowerCase()}</Link>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </section>
       </div>
     </div>
   );

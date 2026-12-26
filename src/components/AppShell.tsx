@@ -8,7 +8,10 @@ import { NotificationBell, type BellNotification } from "@/components/Notificati
 
 const NAV: ReadonlyArray<{ href: string; label: string }> = [
   { href: "/dashboard", label: "Home" },
-  { href: "/design", label: "Design" },
+  { href: "/priorities", label: "Priorities" },
+  { href: "/inbox", label: "Inbox" },
+  { href: "/delivery", label: "Delivery" },
+  { href: "/library", label: "Library" },
   { href: "/activity", label: "Activity" },
   { href: "/settings", label: "Settings" },
 ];

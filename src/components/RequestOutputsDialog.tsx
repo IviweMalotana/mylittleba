@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import { decideProposal, reviseRequestProposal } from "@/app/actions/requests";
 import { classifyIntake } from "@/lib/intake";
+import { OUTPUT_GROUP_ORDER, OUTPUT_GROUPS, outputGroupForKind } from "@/lib/output-groups";
 
 export interface RequestOutputItem {
   kind: string;
@@ -194,38 +195,54 @@ export function RequestOutputsDialog({
               </form>
             )}
 
-            <ul className="knowledge-list ws-change-list ws-outputs-list" hidden={Boolean(lockedReason)}>
-              {outputs.map((item) => (
-                <li key={item.kind}>
-                  <div className="ws-change-row">
-                    <div style={{ minWidth: 0, flex: 1 }}>
-                      <strong style={{ fontWeight: 550 }}>{item.label}</strong>
-                      <p className="small muted" style={{ margin: "2px 0 0" }}>
-                        {item.summary}
-                      </p>
-                    </div>
-                    <div className="ws-change-actions">
-                      {item.hasChanges ? (
-                        <>
-                          {item.version !== null && (
-                            <span className="small muted">v{item.version}</span>
-                          )}
-                          <Link
-                            href={item.href}
-                            className="btn small"
-                            onClick={() => setOpen(false)}
-                          >
-                            View change
-                          </Link>
-                        </>
-                      ) : (
-                        <span className="small muted">{item.emptyMessage || "No changes"}</span>
-                      )}
-                    </div>
-                  </div>
-                </li>
-              ))}
-            </ul>
+            {!lockedReason && (
+              <div className="ws-outputs-groups">
+                {OUTPUT_GROUP_ORDER.map((group) => {
+                  const items = outputs.filter((item) => outputGroupForKind(item.kind) === group);
+                  if (items.length === 0) return null;
+                  return (
+                    <section key={group} className="ws-outputs-group">
+                      <div className="ws-outputs-group-head">
+                        <strong>{OUTPUT_GROUPS[group].label}</strong>
+                        <span>{OUTPUT_GROUPS[group].hint}</span>
+                      </div>
+                      <ul className="knowledge-list ws-change-list ws-outputs-list">
+                        {items.map((item) => (
+                                        <li key={item.kind}>
+                                          <div className="ws-change-row">
+                                            <div style={{ minWidth: 0, flex: 1 }}>
+                                              <strong style={{ fontWeight: 550 }}>{item.label}</strong>
+                                              <p className="small muted" style={{ margin: "2px 0 0" }}>
+                                                {item.summary}
+                                              </p>
+                                            </div>
+                                            <div className="ws-change-actions">
+                                              {item.hasChanges ? (
+                                                <>
+                                                  {item.version !== null && (
+                                                    <span className="small muted">v{item.version}</span>
+                                                  )}
+                                                  <Link
+                                                    href={item.href}
+                                                    className="btn small"
+                                                    onClick={() => setOpen(false)}
+                                                  >
+                                                    View change
+                                                  </Link>
+                                                </>
+                                              ) : (
+                                                <span className="small muted">{item.emptyMessage || "No changes"}</span>
+                                              )}
+                                            </div>
+                                          </div>
+                                        </li>
+                                      ))}
+                      </ul>
+                    </section>
+                  );
+                })}
+              </div>
+            )}
 
             {canDecide && (
               <form

@@ -99,7 +99,7 @@ export default async function BaOutputPage(props: {
     <div className="ws-change-detail">
       <div className="row" style={{ marginBottom: 12 }}>
         <Link href={`/requests/${request.id}`} className="small muted">
-          ← Back to request
+          ← Back to feature
         </Link>
       </div>
       <header className="page-head" style={{ marginBottom: 20 }}>

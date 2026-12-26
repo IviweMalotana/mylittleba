@@ -654,7 +654,7 @@ export default async function RequestChangePage(props: {
       {(qaBusy || demoBuildBusy) && <AutoRefresh intervalMs={2500} />}
       <div className="row" style={{ marginBottom: 12 }}>
         <Link href={`/requests/${request.id}`} className="small muted">
-          {"←"} Back to workspace
+          {"←"} Back to feature
         </Link>
       </div>
 

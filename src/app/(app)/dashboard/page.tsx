@@ -1,8 +1,9 @@
+import Link from "next/link";
 import { requireUser } from "@/lib/guards";
+import { countAttention } from "@/lib/attention";
 import { db } from "@/lib/db";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { NewRequestChat } from "@/components/NewRequestChat";
-import { WorkspaceSidebar } from "@/components/WorkspaceSidebar";
 import { WorkspaceHeader } from "@/components/WorkspaceHeader";
 import { features } from "@/lib/env";
 import { ensureReposBackfilled, listCompanyRepos } from "@/lib/repos";
@@ -40,9 +41,21 @@ export default async function Workspace(
     });
   }
 
-  const [repos, outputs] = await Promise.all([
+  const [repos, outputs, requests, attentionCount] = await Promise.all([
     listCompanyRepos(user.companyId),
     listWorkspaceOutputs(user.companyId),
+    db.request.findMany({
+      where: { companyId: user.companyId },
+      orderBy: { updatedAt: "desc" },
+      select: {
+        id: true,
+        title: true,
+        status: true,
+        updatedAt: true,
+        productDecision: { select: { decision: true } },
+      },
+    }),
+    countAttention(user.companyId).catch(() => 0),
   ]);
   const names = repos.map((repo) => repo.fullName);
   const activeRepo =
@@ -91,10 +104,9 @@ export default async function Workspace(
   return (
     <div className="ws-shell">
       <WorkspaceHeader />
-      <div className="ws-chat">
+      <div className="ws-home">
       {stage === "sync" && syncRunning && <AutoRefresh intervalMs={2500} />}
-      <WorkspaceSidebar />
-      <main className="ws-chat-main">
+      <main className="ws-home-main">
         {stage !== "ready" && (
           <div className="ws-chat-head">
             <p className="eyebrow" style={{ margin: 0 }}>{eyebrow}</p>
@@ -223,11 +235,91 @@ export default async function Workspace(
         )}
 
         {stage === "ready" && (
-          <NewRequestChat
-            defaultRepo={activeRepo}
-            deepgramEnabled={features.deepgram}
-            initialMessage={initialMessage}
-          />
+          <>
+            <div className="ws-home-composer">
+              <NewRequestChat
+                defaultRepo={activeRepo}
+                deepgramEnabled={features.deepgram}
+                initialMessage={initialMessage}
+              />
+            </div>
+            <div className="ws-home-grid">
+              <section className="panel ws-home-card">
+                <div className="panel-head">
+                  <div>
+                    <h2>Roadmap snapshot</h2>
+                    <p>Where the workspace's features sit today.</p>
+                  </div>
+                  <Link href="/priorities" className="btn secondary small">Open priorities</Link>
+                </div>
+                <div className="panel-body ws-home-stats">
+                  {[
+                    ["NOW", requests.filter((r) => r.productDecision?.decision === "NOW").length],
+                    ["NEXT", requests.filter((r) => r.productDecision?.decision === "NEXT").length],
+                    ["Needs review", requests.filter((r) => !r.productDecision || r.productDecision.decision === "REVIEW").length],
+                    ["Total features", requests.length],
+                  ].map(([label, value]) => (
+                    <div key={String(label)} className="ws-home-stat">
+                      <span>{label}</span>
+                      <strong>{value}</strong>
+                    </div>
+                  ))}
+                </div>
+              </section>
+              <section className="panel ws-home-card">
+                <div className="panel-head">
+                  <div>
+                    <h2>Needs attention</h2>
+                    <p>Work waiting on a person.</p>
+                  </div>
+                  <Link href="/inbox" className="btn secondary small">Open inbox</Link>
+                </div>
+                <div className="panel-body">
+                  <div className="ws-home-stat ws-home-stat-wide">
+                    <span>Requests waiting</span>
+                    <strong>{attentionCount}</strong>
+                  </div>
+                  <div className="row" style={{ gap: 8, marginTop: 12, flexWrap: "wrap" }}>
+                    <Link href="/delivery" className="btn secondary small">Delivery board</Link>
+                    <Link href="/library" className="btn secondary small">Library &amp; baseline</Link>
+                  </div>
+                </div>
+              </section>
+              <section className="panel ws-home-card ws-home-recent">
+                <div className="panel-head">
+                  <div>
+                    <h2>Recent features</h2>
+                    <p>Open a feature to continue discovery or review its outputs.</p>
+                  </div>
+                  <Link href="/priorities" className="btn secondary small">All features</Link>
+                </div>
+                <div className="panel-body">
+                  {requests.length === 0 ? (
+                    <p className="small muted" style={{ margin: 0 }}>No features yet ? start one with the composer above.</p>
+                  ) : (
+                    <div className="ws-home-feature-list">
+                      {requests.slice(0, 6).map((feature) => (
+                        <Link key={feature.id} href={`/requests/${feature.id}`} className="ws-home-feature">
+                          <span className="ws-home-feature-title">{feature.title}</span>
+                          <span className="badge">
+                            {feature.productDecision?.decision === "NOW"
+                              ? "NOW"
+                              : feature.productDecision?.decision === "NEXT"
+                                ? "NEXT"
+                                : feature.productDecision?.decision === "LATER"
+                                  ? "LATER"
+                                  : feature.productDecision?.decision === "NO"
+                                    ? "NO"
+                                    : "Needs review"}
+                          </span>
+                        </Link>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </section>
+            </div>
+          </>
         )}
       </main>
       </div>
