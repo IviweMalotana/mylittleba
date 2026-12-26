@@ -1248,6 +1248,10 @@ details {
   margin-top: 0;
 }
 
+.ws-request-composer {
+  margin: 0 0 16px;
+}
+
 .ws-chat-lock {
   margin-top: 0;
 }

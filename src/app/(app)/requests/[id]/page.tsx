@@ -5,6 +5,8 @@ import { db } from "@/lib/db";
 import { can } from "@/lib/auth";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { RequestOutputsDialog, type RequestOutputItem } from "@/components/RequestOutputsDialog";
+import { NewRequestChat } from "@/components/NewRequestChat";
+import { features } from "@/lib/env";
 import {
   parseBusinessCase,
   parseChangePack,
@@ -85,6 +87,7 @@ export default async function RequestDetail(
       id: true,
       title: true,
       description: true,
+      repoFullName: true,
       status: true,
       discoveryState: true,
       discoveryBrief: true,
@@ -336,9 +339,12 @@ export default async function RequestDetail(
         )}
         <WorkspaceSidebar activeId={request.id} />
         <main className="ws-chat-main">
-          <div className="ws-chat-head">
-            <p className="eyebrow" style={{ margin: 0 }}>Feature</p>
-            <h1 className="ws-chat-title">{requestQuery}</h1>
+          <div className="ws-request-composer">
+            <NewRequestChat
+              compact
+              defaultRepo={company?.githubDefaultRepo ?? request.repoFullName ?? null}
+              deepgramEnabled={features.deepgram}
+            />
           </div>
 
           {(request.status === "READY_FOR_DEV" || request.status === "REJECTED") && (
