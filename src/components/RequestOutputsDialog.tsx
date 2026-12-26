@@ -25,6 +25,7 @@ export function RequestOutputsDialog({
   canDecide,
   canRevise,
   initialError,
+  lockedReason,
 }: {
   requestId: string;
   requestTitle: string;
@@ -35,6 +36,7 @@ export function RequestOutputsDialog({
   canDecide: boolean;
   canRevise: boolean;
   initialError?: string | null;
+  lockedReason?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -75,7 +77,7 @@ export function RequestOutputsDialog({
         data-tip="Open all generated outputs"
       >
         Outputs
-        <span className="ws-outputs-menu-count">{outputs.length}</span>
+        {!lockedReason && <span className="ws-outputs-menu-count">{outputs.length}</span>}
       </button>
 
       {open && (
@@ -104,6 +106,12 @@ export function RequestOutputsDialog({
                 Close
               </button>
             </div>
+
+            {lockedReason && (
+              <div className="notice" role="status">
+                <strong>Outputs are not ready yet.</strong> {lockedReason}
+              </div>
+            )}
 
             <div className="ws-outputs-top">
               {baselineUrl && (
@@ -186,7 +194,7 @@ export function RequestOutputsDialog({
               </form>
             )}
 
-            <ul className="knowledge-list ws-change-list ws-outputs-list">
+            <ul className="knowledge-list ws-change-list ws-outputs-list" hidden={Boolean(lockedReason)}>
               {outputs.map((item) => (
                 <li key={item.kind}>
                   <div className="ws-change-row">

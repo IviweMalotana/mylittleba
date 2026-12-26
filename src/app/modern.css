@@ -2879,6 +2879,20 @@ textarea.nr-input,
 .ws-outputs-menu-btn {
   cursor: pointer;
   gap: 7px;
+  height: 40px;
+  padding: 0 16px;
+  border-color: #0b0b0b;
+  background: #0b0b0b;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  box-shadow: 0 6px 16px rgba(11, 11, 11, 0.16);
+}
+
+.ws-outputs-menu-btn:hover {
+  background: #262626;
+  border-color: #262626;
+  color: #fff;
 }
 
 .ws-outputs-menu-count {
@@ -2889,7 +2903,7 @@ textarea.nr-input,
   height: 20px;
   padding: 0 6px;
   border-radius: 999px;
-  background: #0b0b0b;
+  background: rgba(255, 255, 255, 0.18);
   color: #fff;
   font-size: 11px;
   font-weight: 700;
@@ -2905,6 +2919,12 @@ textarea.nr-input,
   height: 40px;
   padding: 0 16px;
   font-size: 13px;
+}
+
+.ws-priorities-link.ws-outputs-menu-btn:hover {
+  background: #262626;
+  border-color: #262626;
+  color: #fff;
 }
 
 .ws-outputs-bar {

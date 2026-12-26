@@ -441,7 +441,14 @@ export default async function RequestDetail(
                     return items;
                   })(),
                 ];
-  const showOutputsDialog = request.discoveryState === "confirmed" && missing.length === 0;
+  const outputsLockedReason =
+    discoveryOpen
+      ? "Complete and confirm the discovery brief first, then MyLittleBA will generate the change pack and BA outputs."
+      : missing.length > 0
+        ? failed
+          ? "Generation failed. Retry from the request page and outputs will appear here when ready."
+          : "Outputs are still generating. Open Outputs again once generation finishes."
+        : undefined;
 
   return (
     <div className="ws-shell">
@@ -449,19 +456,18 @@ export default async function RequestDetail(
         activeId={request.id}
         compact
         actions={
-          showOutputsDialog ? (
-            <RequestOutputsDialog
-              requestId={request.id}
-              requestTitle={requestQuery}
-              outputs={outputItems}
-              featureUrl={featureEnvironment?.url ?? null}
-              baselineUrl={baselineUrl}
-              featureStatus={latestFeatureEnvironment?.status ?? null}
-              canDecide={canDecideProposal}
-              canRevise={canRun}
-              initialError={reviseError}
-            />
-          ) : undefined
+          <RequestOutputsDialog
+            requestId={request.id}
+            requestTitle={requestQuery}
+            outputs={outputItems}
+            featureUrl={featureEnvironment?.url ?? null}
+            baselineUrl={baselineUrl}
+            featureStatus={latestFeatureEnvironment?.status ?? null}
+            canDecide={canDecideProposal}
+            canRevise={canRun}
+            initialError={reviseError}
+            lockedReason={outputsLockedReason}
+          />
         }
       />
       <div className="ws-chat">
