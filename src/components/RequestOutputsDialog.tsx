@@ -74,13 +74,6 @@ export function RequestOutputsDialog({
             <h2>{outputs.length} outputs ready</h2>
             <p>Code, design, UMLs, stories, tests, release notes and risks.</p>
           </div>
-          <Link
-            href={`/requests/${requestId}/ba`}
-            className="btn secondary ws-ba-link"
-            data-tip="Business case, prioritisation, measurement, compliance, adoption and UAT"
-          >
-            BA workspace
-          </Link>
           <button
             type="button"
             className="btn ws-outputs-btn"

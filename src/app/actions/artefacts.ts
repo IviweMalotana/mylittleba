@@ -167,6 +167,9 @@ export async function generateBusinessCaseAction(formData: FormData): Promise<vo
     model: result.model,
   });
   revalidatePath(`/requests/${requestId}`);
+  revalidatePath(`/requests/${requestId}/ba/business-case`);
+  revalidatePath(`/requests/${requestId}/ba/uat`);
+  revalidatePath(`/requests/${requestId}/ba/adoption`);
 }
 
 function optionsFromText(value: string, current: BusinessCaseOption[]): BusinessCaseOption[] {
@@ -241,6 +244,9 @@ export async function saveBusinessCaseAction(
     data: { payload: JSON.stringify(next), status: "ready" },
   });
   revalidatePath(`/requests/${requestId}`);
+  revalidatePath(`/requests/${requestId}/ba/business-case`);
+  revalidatePath(`/requests/${requestId}/ba/uat`);
+  revalidatePath(`/requests/${requestId}/ba/adoption`);
   return { saved: true };
 }
 
@@ -294,6 +300,9 @@ export async function generateUatPackAction(formData: FormData): Promise<void> {
     model: result.model,
   });
   revalidatePath(`/requests/${requestId}`);
+  revalidatePath(`/requests/${requestId}/ba/business-case`);
+  revalidatePath(`/requests/${requestId}/ba/uat`);
+  revalidatePath(`/requests/${requestId}/ba/adoption`);
 }
 
 const uatStatuses = ["pending", "passed", "failed", "blocked"] as const;
@@ -343,6 +352,9 @@ export async function saveUatScenarioAction(formData: FormData): Promise<void> {
     },
   });
   revalidatePath(`/requests/${requestId}`);
+  revalidatePath(`/requests/${requestId}/ba/business-case`);
+  revalidatePath(`/requests/${requestId}/ba/uat`);
+  revalidatePath(`/requests/${requestId}/ba/adoption`);
 }
 
 const severities = ["low", "medium", "high", "critical"] as const;
@@ -394,6 +406,9 @@ export async function addDefectAction(
     },
   });
   revalidatePath(`/requests/${requestId}`);
+  revalidatePath(`/requests/${requestId}/ba/business-case`);
+  revalidatePath(`/requests/${requestId}/ba/uat`);
+  revalidatePath(`/requests/${requestId}/ba/adoption`);
   return { saved: true };
 }
 
@@ -421,6 +436,9 @@ export async function updateDefectAction(formData: FormData): Promise<void> {
     },
   });
   revalidatePath(`/requests/${requestId}`);
+  revalidatePath(`/requests/${requestId}/ba/business-case`);
+  revalidatePath(`/requests/${requestId}/ba/uat`);
+  revalidatePath(`/requests/${requestId}/ba/adoption`);
 }
 
 export async function generateChangePackAction(formData: FormData): Promise<void> {
@@ -448,6 +466,9 @@ export async function generateChangePackAction(formData: FormData): Promise<void
     model: result.model,
   });
   revalidatePath(`/requests/${requestId}`);
+  revalidatePath(`/requests/${requestId}/ba/business-case`);
+  revalidatePath(`/requests/${requestId}/ba/uat`);
+  revalidatePath(`/requests/${requestId}/ba/adoption`);
 }
 
 export async function saveChangePackAction(
@@ -499,5 +520,8 @@ export async function saveChangePackAction(
     data: { payload: JSON.stringify(next), status: "ready" },
   });
   revalidatePath(`/requests/${requestId}`);
+  revalidatePath(`/requests/${requestId}/ba/business-case`);
+  revalidatePath(`/requests/${requestId}/ba/uat`);
+  revalidatePath(`/requests/${requestId}/ba/adoption`);
   return { saved: true };
 }

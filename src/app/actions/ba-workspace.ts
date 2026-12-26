@@ -54,8 +54,12 @@ export async function generateBaWorkspaceAction(formData: FormData): Promise<voi
     () => generateBaWorkspace(seed)
   );
   await savePlan(requestId, user.companyId, result.payload, result.model);
-  revalidatePath(`/requests/${requestId}/ba`);
-  redirect(`/requests/${requestId}/ba#measurement`);
+  const allowed = ["business-case", "measurement", "compliance", "adoption", "systems", "uat"];
+  const rawKind = String(formData.get("returnKind") ?? "measurement");
+  const kind = allowed.includes(rawKind) ? rawKind : "measurement";
+  revalidatePath(`/requests/${requestId}`);
+  revalidatePath(`/requests/${requestId}/ba/${kind}`);
+  redirect(`/requests/${requestId}/ba/${kind}`);
 }
 
 export async function updateBaItemAction(formData: FormData): Promise<void> {
@@ -104,8 +108,12 @@ export async function updateBaItemAction(formData: FormData): Promise<void> {
   }
 
   await savePlan(requestId, user.companyId, next, plan.row.model || "manual");
-  revalidatePath(`/requests/${requestId}/ba`);
-  redirect(`/requests/${requestId}/ba#${section || "measurement"}`);
+  const kind = ["measurement", "compliance", "adoption", "systems"].includes(section)
+    ? section
+    : "measurement";
+  revalidatePath(`/requests/${requestId}`);
+  revalidatePath(`/requests/${requestId}/ba/${kind}`);
+  redirect(`/requests/${requestId}/ba/${kind}`);
 }
 
 export async function savePrioritisationAction(formData: FormData): Promise<void> {
@@ -161,8 +169,8 @@ export async function savePrioritisationAction(formData: FormData): Promise<void
       validatedAt: new Date(),
     },
   });
-  revalidatePath(`/requests/${requestId}/ba`);
+  revalidatePath("/priorities");
   revalidatePath(`/requests/${requestId}`);
   revalidatePath("/delivery");
-  redirect(`/requests/${requestId}/ba#prioritisation`);
+  redirect("/priorities");
 }

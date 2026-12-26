@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { requireUser } from "@/lib/guards";
 import { db } from "@/lib/db";
 import { can } from "@/lib/auth";
@@ -61,11 +62,18 @@ export async function WorkspaceHeader({
     />
   );
 
+  const prioritiesLink = (
+    <Link href="/priorities" className="ws-priorities-link" data-tip="Priorities & all features">
+      Priorities
+    </Link>
+  );
+
   if (compact) {
     return (
       <div className="ws-workspace-head ws-workspace-head-compact">
         <span className="ws-workspace-compact-label">{company?.name ?? "Workspace"}</span>
         {infoDialog}
+        {prioritiesLink}
       </div>
     );
   }
@@ -87,6 +95,7 @@ export async function WorkspaceHeader({
             />
           </form>
           {infoDialog}
+          {prioritiesLink}
         </div>
       </div>
     </div>
