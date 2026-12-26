@@ -72,7 +72,7 @@ export function RequestOutputsDialog({
         <div className="ws-outputs-bar">
           <div className="ws-ready-copy">
             <h2>{outputs.length} outputs ready</h2>
-            <p>Code, design, UMLs, stories, tests, release notes and risks.</p>
+            <p>Change pack plus business case, measurement, compliance, adoption, systems and UAT.</p>
           </div>
           <button
             type="button"
