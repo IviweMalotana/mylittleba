@@ -1263,15 +1263,15 @@ details {
 .nr-chat {
   display: flex;
   flex-direction: column;
-  gap: 20px;
-  padding: 34px;
+  gap: 14px;
+  padding: 22px;
   border: 1px solid var(--border);
   border-radius: var(--radius-xl);
   background:
     radial-gradient(1200px 300px at 100% 0%, rgba(11, 11, 11, 0.035), transparent 60%),
     #fff;
   box-shadow: var(--shadow-sm);
-  min-height: 420px;
+  min-height: 0;
 }
 
 .nr-chat.compact {
@@ -2874,6 +2874,25 @@ textarea.nr-input,
   font-weight: 650;
   white-space: nowrap;
   transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.ws-outputs-menu-btn {
+  cursor: pointer;
+  gap: 7px;
+}
+
+.ws-outputs-menu-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #0b0b0b;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
 }
 
 .ws-priorities-link:hover {

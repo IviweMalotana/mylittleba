@@ -330,9 +330,140 @@ export default async function RequestDetail(
       activeKinds.size > 0 ||
       (missing.length > 0 && !failed && !awaitingBrdApproval));
 
+  const outputItems: RequestOutputItem[] = [
+                  ...displayKinds.map((kind) => {
+                    const change = byKind.get(kind);
+                    let hasChanges = Boolean(change);
+                    let emptyMessage = activeKinds.has(kind) ? "Generating..." : "No changes";
+                    if (change) {
+                      if (change.summary === "Could not generate") {
+                        hasChanges = false;
+                        emptyMessage = "No changes for this request";
+                      } else if (kind === "uml") {
+                        try {
+                          const data = JSON.parse(change.dataJson || "{}") as { pairs?: unknown };
+                          if (!Array.isArray(data.pairs) || data.pairs.length === 0) {
+                            hasChanges = false;
+                            emptyMessage = "No UML changes for this request";
+                          }
+                        } catch {
+                          hasChanges = false;
+                          emptyMessage = "No UML changes for this request";
+                        }
+                      }
+                    }
+                    return {
+                      kind,
+                      label: featureChangeKindLabel(kind),
+                      summary: change?.summary || CHANGE_DESCRIPTIONS[kind] || "",
+                      version: change?.version ?? null,
+                      href: `/requests/${request.id}/changes/${kind}`,
+                      hasChanges,
+                      emptyMessage,
+                    };
+                  }),
+                  ...(() => {
+                    const artefactByKind = new Map(request.artefacts.map((a) => [a.kind, a]));
+                    const businessCase = parseBusinessCase(artefactByKind.get("business-case")?.payload);
+                    const uatPack = parseUatPack(artefactByKind.get("uat-pack")?.payload);
+                    const uat = uatSummary(uatPack);
+                    const changePack = parseChangePack(artefactByKind.get("change-pack")?.payload);
+                    const baPlan = parseBaWorkspace(artefactByKind.get(BA_PLAN_KIND)?.payload);
+                    const cleared = baPlan?.compliance.filter((item) => item.status === "cleared").length ?? 0;
+                    const items: RequestOutputItem[] = [
+                      {
+                        kind: "ba-business-case",
+                        label: "Business case",
+                        summary: businessCase
+                          ? `${businessCase.options.length} option${businessCase.options.length === 1 ? "" : "s"} · recommendation ready`
+                          : "Not generated yet — open to create",
+                        version: null,
+                        href: `/requests/${request.id}/ba/business-case`,
+                        hasChanges: true,
+                      },
+                      {
+                        kind: "ba-measurement",
+                        label: "Measurement plan",
+                        summary: baPlan
+                          ? `${baPlan.measurement.length} success measure${baPlan.measurement.length === 1 ? "" : "s"} · baseline, target and owner`
+                          : "Not generated yet — open to create",
+                        version: null,
+                        href: `/requests/${request.id}/ba/measurement`,
+                        hasChanges: true,
+                      },
+                      {
+                        kind: "ba-compliance",
+                        label: "Compliance & risk",
+                        summary: baPlan
+                          ? `${baPlan.compliance.length} checks · ${cleared} cleared`
+                          : "Not generated yet — open to create",
+                        version: null,
+                        href: `/requests/${request.id}/ba/compliance`,
+                        hasChanges: true,
+                      },
+                      {
+                        kind: "ba-adoption",
+                        label: "Change & adoption",
+                        summary:
+                          changePack || baPlan
+                            ? [
+                                changePack ? "Guide, training, comms, FAQ" : "",
+                                baPlan ? `${baPlan.adoption.length} audience${baPlan.adoption.length === 1 ? "" : "s"}` : "",
+                              ]
+                                .filter(Boolean)
+                                .join(" · ")
+                            : "Not generated yet — open to create",
+                        version: null,
+                        href: `/requests/${request.id}/ba/adoption`,
+                        hasChanges: true,
+                      },
+                      {
+                        kind: "ba-systems",
+                        label: "Systems & process",
+                        summary: baPlan
+                          ? `${baPlan.systems.length} system${baPlan.systems.length === 1 ? "" : "s"} · data, owners and failure impact`
+                          : "Not generated yet — open to create",
+                        version: null,
+                        href: `/requests/${request.id}/ba/systems`,
+                        hasChanges: true,
+                      },
+                      {
+                        kind: "ba-uat",
+                        label: "UAT pack",
+                        summary: uatPack
+                          ? `${uat.total} scenario${uat.total === 1 ? "" : "s"} · ${uat.passed} passed · ${uat.failed} failed`
+                          : "Not generated yet — open to create",
+                        version: null,
+                        href: `/requests/${request.id}/ba/uat`,
+                        hasChanges: true,
+                      },
+                    ];
+                    return items;
+                  })(),
+                ];
+  const showOutputsDialog = request.discoveryState === "confirmed" && missing.length === 0;
+
   return (
     <div className="ws-shell">
-      <WorkspaceHeader activeId={request.id} compact />
+      <WorkspaceHeader
+        activeId={request.id}
+        compact
+        actions={
+          showOutputsDialog ? (
+            <RequestOutputsDialog
+              requestId={request.id}
+              requestTitle={requestQuery}
+              outputs={outputItems}
+              featureUrl={featureEnvironment?.url ?? null}
+              baselineUrl={baselineUrl}
+              featureStatus={latestFeatureEnvironment?.status ?? null}
+              canDecide={canDecideProposal}
+              canRevise={canRun}
+              initialError={reviseError}
+            />
+          ) : undefined
+        }
+      />
       <div className="ws-chat">
         {repoReady && syncReady && (inProgress || latestFeatureEnvironment?.status === "provisioning") && (
           <AutoRefresh />
@@ -491,127 +622,6 @@ export default async function RequestDetail(
                   {reviseError}
                 </div>
               )}
-              <RequestOutputsDialog
-                requestId={request.id}
-                requestTitle={requestQuery}
-                outputs={[
-                  ...displayKinds.map((kind) => {
-                    const change = byKind.get(kind);
-                    let hasChanges = Boolean(change);
-                    let emptyMessage = activeKinds.has(kind) ? "Generating..." : "No changes";
-                    if (change) {
-                      if (change.summary === "Could not generate") {
-                        hasChanges = false;
-                        emptyMessage = "No changes for this request";
-                      } else if (kind === "uml") {
-                        try {
-                          const data = JSON.parse(change.dataJson || "{}") as { pairs?: unknown };
-                          if (!Array.isArray(data.pairs) || data.pairs.length === 0) {
-                            hasChanges = false;
-                            emptyMessage = "No UML changes for this request";
-                          }
-                        } catch {
-                          hasChanges = false;
-                          emptyMessage = "No UML changes for this request";
-                        }
-                      }
-                    }
-                    return {
-                      kind,
-                      label: featureChangeKindLabel(kind),
-                      summary: change?.summary || CHANGE_DESCRIPTIONS[kind] || "",
-                      version: change?.version ?? null,
-                      href: `/requests/${request.id}/changes/${kind}`,
-                      hasChanges,
-                      emptyMessage,
-                    };
-                  }),
-                  ...(() => {
-                    const artefactByKind = new Map(request.artefacts.map((a) => [a.kind, a]));
-                    const businessCase = parseBusinessCase(artefactByKind.get("business-case")?.payload);
-                    const uatPack = parseUatPack(artefactByKind.get("uat-pack")?.payload);
-                    const uat = uatSummary(uatPack);
-                    const changePack = parseChangePack(artefactByKind.get("change-pack")?.payload);
-                    const baPlan = parseBaWorkspace(artefactByKind.get(BA_PLAN_KIND)?.payload);
-                    const cleared = baPlan?.compliance.filter((item) => item.status === "cleared").length ?? 0;
-                    const items: RequestOutputItem[] = [
-                      {
-                        kind: "ba-business-case",
-                        label: "Business case",
-                        summary: businessCase
-                          ? `${businessCase.options.length} option${businessCase.options.length === 1 ? "" : "s"} · recommendation ready`
-                          : "Not generated yet — open to create",
-                        version: null,
-                        href: `/requests/${request.id}/ba/business-case`,
-                        hasChanges: true,
-                      },
-                      {
-                        kind: "ba-measurement",
-                        label: "Measurement plan",
-                        summary: baPlan
-                          ? `${baPlan.measurement.length} success measure${baPlan.measurement.length === 1 ? "" : "s"} · baseline, target and owner`
-                          : "Not generated yet — open to create",
-                        version: null,
-                        href: `/requests/${request.id}/ba/measurement`,
-                        hasChanges: true,
-                      },
-                      {
-                        kind: "ba-compliance",
-                        label: "Compliance & risk",
-                        summary: baPlan
-                          ? `${baPlan.compliance.length} checks · ${cleared} cleared`
-                          : "Not generated yet — open to create",
-                        version: null,
-                        href: `/requests/${request.id}/ba/compliance`,
-                        hasChanges: true,
-                      },
-                      {
-                        kind: "ba-adoption",
-                        label: "Change & adoption",
-                        summary:
-                          changePack || baPlan
-                            ? [
-                                changePack ? "Guide, training, comms, FAQ" : "",
-                                baPlan ? `${baPlan.adoption.length} audience${baPlan.adoption.length === 1 ? "" : "s"}` : "",
-                              ]
-                                .filter(Boolean)
-                                .join(" · ")
-                            : "Not generated yet — open to create",
-                        version: null,
-                        href: `/requests/${request.id}/ba/adoption`,
-                        hasChanges: true,
-                      },
-                      {
-                        kind: "ba-systems",
-                        label: "Systems & process",
-                        summary: baPlan
-                          ? `${baPlan.systems.length} system${baPlan.systems.length === 1 ? "" : "s"} · data, owners and failure impact`
-                          : "Not generated yet — open to create",
-                        version: null,
-                        href: `/requests/${request.id}/ba/systems`,
-                        hasChanges: true,
-                      },
-                      {
-                        kind: "ba-uat",
-                        label: "UAT pack",
-                        summary: uatPack
-                          ? `${uat.total} scenario${uat.total === 1 ? "" : "s"} · ${uat.passed} passed · ${uat.failed} failed`
-                          : "Not generated yet — open to create",
-                        version: null,
-                        href: `/requests/${request.id}/ba/uat`,
-                        hasChanges: true,
-                      },
-                    ];
-                    return items;
-                  })(),
-                ]}
-                featureUrl={featureEnvironment?.url ?? null}
-                baselineUrl={baselineUrl}
-                featureStatus={latestFeatureEnvironment?.status ?? null}
-                canDecide={canDecideProposal}
-                canRevise={canRun}
-                initialError={reviseError}
-              />
             </>
           ) : null}
         </main>

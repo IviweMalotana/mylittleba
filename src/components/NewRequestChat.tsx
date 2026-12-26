@@ -227,28 +227,6 @@ export function NewRequestChat({
 
   return (
     <div className={`nr-chat${compact ? " compact" : ""}`}>
-      {!compact && (
-        <div className="nr-hero">
-          <span
-            className="nr-ba"
-            tabIndex={0}
-            aria-label="What are we changing? Tell me the feature or bug in your own words. I'll check code, design, UMLs, stories, tests, release notes and bugs, then we'll refine it together before anything changes."
-            data-tip="Your always-on senior BA. Describe a change and review the full pack before anything ships."
-            data-tip-pos="bottom"
-          >
-            BA
-          </span>
-          <div className="nr-hero-copy">
-            <p className="nr-kicker">MyLittleBA · AI Business Analyst</p>
-            <h1>What are we changing?</h1>
-            <p className="nr-sub">
-              Describe a change in your own words. We&apos;ll prepare the code, design, diagrams,
-              stories, tests and release notes before anything ships.
-            </p>
-          </div>
-        </div>
-      )}
-
       <form action="/api/requests" method="post" className="nr-form">
         <input type="hidden" name="title" value={title} />
         {defaultRepo && <input type="hidden" name="repoFullName" value={defaultRepo} />}

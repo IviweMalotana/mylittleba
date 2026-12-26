@@ -68,26 +68,15 @@ export function RequestOutputsDialog({
 
   return (
     <>
-      <div className="ws-outputs-launch">
-        <div className="ws-outputs-bar">
-          <div className="ws-ready-copy">
-            <h2>{outputs.length} outputs ready</h2>
-            <p>Change pack plus business case, measurement, compliance, adoption, systems and UAT.</p>
-          </div>
-          <button
-            type="button"
-            className="btn ws-outputs-btn"
-            onClick={() => setOpen(true)}
-            data-tip="Open all generated outputs"
-          >
-            Outputs
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-              <path d="M5 12h14" />
-              <path d="m13 6 6 6-6 6" />
-            </svg>
-          </button>
-        </div>
-      </div>
+      <button
+        type="button"
+        className="ws-priorities-link ws-outputs-menu-btn"
+        onClick={() => setOpen(true)}
+        data-tip="Open all generated outputs"
+      >
+        Outputs
+        <span className="ws-outputs-menu-count">{outputs.length}</span>
+      </button>
 
       {open && (
         <div
