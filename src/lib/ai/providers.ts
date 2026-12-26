@@ -56,6 +56,7 @@ const deepseek: AiProvider = {
       system: req.system ?? "",
       user: req.user,
       maxTokens: req.maxTokens,
+      json: true,
     });
     return extractJson(text) as T;
   },

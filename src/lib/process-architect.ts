@@ -198,37 +198,61 @@ export function validateProcessBlueprint(raw: unknown): ProcessBlueprintData {
   return data;
 }
 
+// The full blueprint is a large JSON document. Asking for all of it in one
+// completion regularly overruns the provider timeout or is cut off mid-object,
+// so it is generated as two smaller calls in parallel and merged. Both calls
+// use the same role prompt; the "assemble" instruction narrows the output.
+const STAGE_A_INSTRUCTION = `ASSEMBLY STEP 1 OF 2
+Return ONE valid JSON object with ONLY these top-level keys, using the exact field shapes defined above:
+- "mode": "full_blueprint"
+- "capture_summary"
+- "process" (steps, edges, variants, exceptions, baseline — at most 12 steps)
+- "open_questions" (at most 5, ordered by impact)
+- "impact_model"
+- "confidence" (number 0-1)
+- "human_decisions_needed"
+Do not include "agent_blueprint" in this reply. Keep every string concise and the JSON compact.`;
+
+const STAGE_B_INSTRUCTION = `ASSEMBLY STEP 2 OF 2
+Return ONE valid JSON object with ONLY the top-level key "agent_blueprint", using the exact field shapes defined above
+(name, goal, trigger, scope_in, scope_out, tools, workflow, connections, agent_instructions, input_schema,
+output_schema, policy_rules, approval_gates, evals, rollout, monitoring, repair_loop, do_not_automate).
+Do not include any other top-level keys. Keep the workflow to 12 blocks or fewer, include at least one
+"must not act" eval, and keep every string concise so the JSON stays compact.`;
+
 export async function generateProcessBlueprint(
   input: ProcessCaptureInput,
   routing: string | null | undefined
 ): Promise<{ blueprint: ProcessBlueprintData; model: string }> {
   const user = buildProcessUserMessage(input, "full_blueprint");
-  let lastError: unknown = null;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      const raw = await runAgentJson<Record<string, unknown>>({
-        role: "process_architect",
-        routing: routing ?? null,
-        req: {
-          system: PROCESS_ARCHITECT_SYSTEM_PROMPT,
-          user:
-            attempt === 0
-              ? user
-              : `${user}\n\nIMPORTANT: your previous reply was invalid: ${String((lastError as Error)?.message ?? "invalid JSON")}. Return valid JSON only matching the full_blueprint schema.`,
-          jsonShape: "Process-to-Agent Architect full blueprint",
-          // A large but bounded budget: the text layer retries a truncated
-          // answer with a bigger one. Keeping the first call under the 120s
-          // provider timeout matters more than an open-ended budget.
-          maxTokens: 8000,
-        },
-      });
-      const blueprint = validateProcessBlueprint(raw);
-      return { blueprint, model: pickModel("process_architect", routing).model };
-    } catch (err) {
-      lastError = err;
-    }
+  const runStage = (instruction: string, shape: string) =>
+    runAgentJson<Record<string, unknown>>({
+      role: "process_architect",
+      routing: routing ?? null,
+      req: {
+        system: `${PROCESS_ARCHITECT_SYSTEM_PROMPT}\n\n${instruction}`,
+        user,
+        jsonShape: shape,
+        maxTokens: 5000,
+      },
+    });
+
+  const [stageA, stageB] = await Promise.all([
+    runStage(STAGE_A_INSTRUCTION, "Process-to-Agent Architect process graph, questions and impact model"),
+    runStage(STAGE_B_INSTRUCTION, "Process-to-Agent Architect agent blueprint"),
+  ]);
+
+  if (!stageB.agent_blueprint || typeof stageB.agent_blueprint !== "object") {
+    throw new Error("Agent blueprint step returned no agent_blueprint.");
   }
-  throw lastError instanceof Error ? lastError : new Error("Could not generate a valid process blueprint.");
+  const merged: Record<string, unknown> = {
+    ...stageA,
+    mode: "full_blueprint",
+    open_questions: Array.isArray(stageA.open_questions) ? stageA.open_questions : [],
+    agent_blueprint: stageB.agent_blueprint,
+  };
+  const blueprint = validateProcessBlueprint(merged);
+  return { blueprint, model: pickModel("process_architect", routing).model };
 }
 
 export async function askNextProcessQuestion(

@@ -133,6 +133,7 @@ async function deepSeekText(args: {
   system: string;
   user: string;
   maxTokens?: number;
+  json?: boolean;
 }): Promise<string> {
   const ctx = currentAiUsage();
   const workspaceConfig = ctx?.companyId
@@ -156,17 +157,21 @@ async function deepSeekText(args: {
 
   let lastFinish = "unknown";
   let bestText = "";
+  let jsonMode = Boolean(args.json);
   for (const maxTokens of tokenBudgets(args.maxTokens ?? 2000)) {
-    const payload = JSON.stringify({
-      model: config.model,
-      temperature: 0.2,
-      max_tokens: maxTokens,
-      stream: false,
-      messages: [
-        { role: "system", content: args.system },
-        { role: "user", content: args.user },
-      ],
-    });
+    const buildPayload = (withJsonMode: boolean) =>
+      JSON.stringify({
+        model: config.model,
+        temperature: 0.2,
+        max_tokens: maxTokens,
+        stream: false,
+        ...(withJsonMode ? { response_format: { type: "json_object" } } : {}),
+        messages: [
+          { role: "system", content: args.system },
+          { role: "user", content: args.user },
+        ],
+      });
+    let payload = buildPayload(jsonMode);
 
     let choice: { message?: { content?: string }; finish_reason?: string };
     try {
@@ -203,6 +208,50 @@ async function deepSeekText(args: {
         return data.choices?.[0] ?? {};
       });
     } catch (error) {
+      const message = String((error as Error)?.message ?? error);
+      // Some models/endpoints do not support response_format. Fall back once to
+      // prompt-only JSON instead of failing the whole call.
+      if (jsonMode && message.includes("response_format")) {
+        jsonMode = false;
+        payload = buildPayload(false);
+        try {
+          const res = await postJson(
+            config.baseUrl,
+            "/chat/completions",
+            { authorization: `Bearer ${config.apiKey}` },
+            payload
+          );
+          if (res.status === 200) {
+            const data = JSON.parse(res.body) as {
+              choices?: { message?: { content?: string }; finish_reason?: string }[];
+              usage?: {
+                prompt_tokens?: number;
+                completion_tokens?: number;
+                total_tokens?: number;
+                prompt_cache_hit_tokens?: number;
+              };
+            };
+            if (data.usage) {
+              await recordAiUsage({
+                model: config.model,
+                promptTokens: data.usage.prompt_tokens,
+                completionTokens: data.usage.completion_tokens,
+                cachedTokens: data.usage.prompt_cache_hit_tokens,
+                customKey: config.source === "custom",
+              });
+            }
+            const choice = data.choices?.[0] ?? {};
+            const text = (choice.message?.content ?? "").trim();
+            lastFinish = choice.finish_reason ?? "unknown";
+            if (text && lastFinish !== "length") return text;
+            if (text && !bestText) bestText = text;
+            if (lastFinish !== "length") break;
+            continue;
+          }
+        } catch {
+          // Fall through and report the original error below.
+        }
+      }
       // A model that rejects the larger budget is not worth retrying: stop the
       // ladder and report the truncation that caused it.
       if (lastFinish === "length") break;
@@ -226,7 +275,7 @@ async function deepSeekText(args: {
 /** Run a completion on DeepSeek. Kept for the provider adapter's call shape. */
 export async function completeOn(
   _provider: "deepseek",
-  args: { system: string; user: string; maxTokens?: number }
+  args: { system: string; user: string; maxTokens?: number; json?: boolean }
 ): Promise<string> {
   return deepSeekText(args);
 }
@@ -236,6 +285,7 @@ export async function completeText(args: {
   system: string;
   user: string;
   maxTokens?: number;
+  json?: boolean;
 }): Promise<string> {
   return deepSeekText(args);
 }
@@ -245,7 +295,7 @@ export async function completeText(args: {
  * we still extract the first {...} block defensively.
  */
 export async function completeJson(
-  args: { system: string; user: string; maxTokens?: number }
+  args: { system: string; user: string; maxTokens?: number; json?: boolean }
 ): Promise<Record<string, unknown>> {
   let budget = args.maxTokens ?? 2000;
   let lastError: unknown = null;
@@ -258,7 +308,7 @@ export async function completeJson(
       attempt === 0
         ? args.user
         : `${args.user}\n\nIMPORTANT: your previous reply was cut off or was not valid JSON. Reply again with one COMPLETE, valid, compact JSON object matching the exact shape. Keep every string under 25 words, no markdown fences, no commentary.`;
-    const text = await completeText({ ...args, user, maxTokens: budget });
+    const text = await completeText({ ...args, user, maxTokens: budget, json: true });
     try {
       return extractJson(text);
     } catch (err) {
