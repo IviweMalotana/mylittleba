@@ -28,6 +28,7 @@ import { runBuilder } from "./builder";
 import { diagramNotes, runDiagramSuite } from "./diagrams";
 import { runPrototype } from "./prototype";
 import { generateFeatureChanges } from "../feature-changes";
+import { generateBaOutputs } from "../ba-autogen";
 import { runStories } from "./stories";
 import { waitForBranchChecks } from "./ci";
 import { runAcceptance, runBugFix, runRegression } from "./tester";
@@ -441,6 +442,23 @@ export async function runAfterApproval(
               "warn"
             );
           }
+        }
+        try {
+          await logEvent(requestId, "changes", "Generating business case, UAT pack, change & adoption pack and BA plan.");
+          const ba = await generateBaOutputs(requestId, request.companyId);
+          await logEvent(
+            requestId,
+            "changes",
+            `BA outputs ready: ${ba.generated.length} generated${ba.skipped.length ? `, ${ba.skipped.length} kept existing` : ""}.`
+          );
+        } catch (err) {
+          await logEvent(
+            requestId,
+            "changes",
+            `BA outputs could not be generated: ${(err as Error).message}`,
+            undefined,
+            "warn"
+          );
         }
         await setStatus(requestId, "AWAITING_TEAM_VALIDATION");
         return;
