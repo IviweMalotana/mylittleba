@@ -2,9 +2,11 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { db } from "@/lib/db";
 import { requireUser } from "@/lib/guards";
 import { can } from "@/lib/auth";
+import { withAiUsage } from "@/lib/ai/usage";
 import {
   askNextProcessQuestion,
   generateProcessBlueprint,
@@ -44,6 +46,84 @@ async function companyRouting(companyId: string) {
   return company?.modelRouting ?? null;
 }
 
+function safeRevalidate(path: string) {
+  try {
+    revalidatePath(path);
+  } catch {
+    // Revalidation is best-effort from a background step; the page is dynamic.
+  }
+}
+
+/**
+ * Generate a blueprint after the HTTP response has been sent. The full
+ * blueprint can take a minute or more on a large capture bundle, so the page
+ * must not hold the request open (browser navigation or deploys can abort it).
+ */
+async function runBlueprintInBackground(args: {
+  rowId: string;
+  companyId: string;
+  requestId: string | null;
+  actorId: string;
+  capture: ProcessCaptureInput;
+  title: string;
+  processName: string;
+}) {
+  try {
+    const routing = await companyRouting(args.companyId);
+    const result = await withAiUsage(
+      { companyId: args.companyId, requestId: args.requestId, actorId: args.actorId },
+      () => generateProcessBlueprint(args.capture, routing)
+    );
+    const process = result.blueprint.process as Record<string, unknown>;
+    const steps = Array.isArray(process?.steps) ? process.steps.length : 0;
+    const questions = Array.isArray(result.blueprint.open_questions)
+      ? result.blueprint.open_questions.length
+      : 0;
+    const conf = Number(result.blueprint.confidence ?? 0);
+    await db.processBlueprint.update({
+      where: { id: args.rowId },
+      data: {
+        status: "ready",
+        blueprintJson: JSON.stringify(result.blueprint),
+        model: result.model,
+        processName:
+          String(
+            (result.blueprint.capture_summary as Record<string, unknown> | undefined)?.process_name ?? ""
+          ) ||
+          args.processName ||
+          args.title,
+        summary: `${steps} step${steps === 1 ? "" : "s"} · ${questions} open question${questions === 1 ? "" : "s"} · confidence ${Math.round(conf * 100)}%`,
+        error: "",
+      },
+    });
+    if (args.requestId) {
+      await db.pipelineEvent
+        .create({
+          data: {
+            requestId: args.requestId,
+            stage: "process_architecture",
+            level: "info",
+            message: `Process-to-Agent blueprint created: ${args.title}`,
+          },
+        })
+        .catch(() => null);
+    }
+  } catch (err) {
+    await db.processBlueprint
+      .update({
+        where: { id: args.rowId },
+        data: {
+          status: "error",
+          error: (err as Error).message.slice(0, 1000),
+          summary: "Blueprint generation failed.",
+        },
+      })
+      .catch(() => null);
+  }
+  safeRevalidate("/automations");
+  safeRevalidate(`/automations/${args.rowId}`);
+}
+
 export async function createProcessBlueprintAction(formData: FormData): Promise<void> {
   const user = await requireUser();
   if (!can.runPipeline(user.role)) redirect("/automations?error=forbidden");
@@ -70,49 +150,26 @@ export async function createProcessBlueprintAction(formData: FormData): Promise<
       title,
       processName: processName || title,
       mode: "full_blueprint",
-      status: "draft",
+      status: "generating",
       captureJson: JSON.stringify(capture),
       summary: "Generating blueprint…",
     },
   });
   await db.processBlueprint.update({ where: { id: row.id }, data: { lineageId: row.id } });
 
-  try {
-    const result = await generateProcessBlueprint(capture, await companyRouting(user.companyId));
-    const process = result.blueprint.process as Record<string, unknown>;
-    const steps = Array.isArray(process?.steps) ? process.steps.length : 0;
-    const questions = Array.isArray(result.blueprint.open_questions) ? result.blueprint.open_questions.length : 0;
-    const conf = Number(result.blueprint.confidence ?? 0);
-    await db.processBlueprint.update({
-      where: { id: row.id },
-      data: {
-        status: "ready",
-        blueprintJson: JSON.stringify(result.blueprint),
-        model: result.model,
-        processName:
-          String((result.blueprint.capture_summary as Record<string, unknown> | undefined)?.process_name ?? "") ||
-          processName ||
-          title,
-        summary: `${steps} step${steps === 1 ? "" : "s"} · ${questions} open question${questions === 1 ? "" : "s"} · confidence ${Math.round(conf * 100)}%`,
-        error: "",
-      },
-    });
-    await db.pipelineEvent
-      .create({
-        data: {
-          requestId: requestId ?? "",
-          stage: "process_architecture",
-          level: "info",
-          message: `Process-to-Agent blueprint created: ${title}`,
-        },
-      })
-      .catch(() => null);
-  } catch (err) {
-    await db.processBlueprint.update({
-      where: { id: row.id },
-      data: { status: "error", error: (err as Error).message.slice(0, 1000), summary: "Blueprint generation failed." },
-    });
-  }
+  const args = {
+    rowId: row.id,
+    companyId: user.companyId,
+    requestId,
+    actorId: user.id,
+    capture,
+    title,
+    processName,
+  };
+  after(async () => {
+    await runBlueprintInBackground(args);
+  });
+
   revalidatePath("/automations");
   redirect(`/automations/${row.id}`);
 }
@@ -133,49 +190,39 @@ export async function regenerateProcessBlueprintAction(formData: FormData): Prom
   });
   const capture = captureFromForm(formData, previous);
   if (capture.captureBundle.length < 20) redirect(`/automations/${id}?error=capture`);
+  const lineageId = row.lineageId || row.id;
   const maxVersion = await db.processBlueprint.aggregate({
-    where: { companyId: user.companyId, lineageId: row.lineageId || row.id },
+    where: { companyId: user.companyId, lineageId },
     _max: { version: true },
   });
   const next = await db.processBlueprint.create({
     data: {
       companyId: user.companyId,
       requestId: row.requestId,
-      lineageId: row.lineageId || row.id,
+      lineageId,
       title: row.title,
       processName: row.processName,
       mode: "full_blueprint",
-      status: "draft",
+      status: "generating",
       version: (maxVersion._max.version ?? row.version) + 1,
       captureJson: JSON.stringify(capture),
       summary: "Generating blueprint…",
     },
   });
-  try {
-    const result = await generateProcessBlueprint(capture, await companyRouting(user.companyId));
-    const process = result.blueprint.process as Record<string, unknown>;
-    const steps = Array.isArray(process?.steps) ? process.steps.length : 0;
-    const questions = Array.isArray(result.blueprint.open_questions) ? result.blueprint.open_questions.length : 0;
-    const conf = Number(result.blueprint.confidence ?? 0);
-    await db.processBlueprint.update({
-      where: { id: next.id },
-      data: {
-        status: "ready",
-        blueprintJson: JSON.stringify(result.blueprint),
-        model: result.model,
-        processName:
-          String((result.blueprint.capture_summary as Record<string, unknown> | undefined)?.process_name ?? "") ||
-          row.processName,
-        summary: `${steps} step${steps === 1 ? "" : "s"} · ${questions} open question${questions === 1 ? "" : "s"} · confidence ${Math.round(conf * 100)}%`,
-        error: "",
-      },
-    });
-  } catch (err) {
-    await db.processBlueprint.update({
-      where: { id: next.id },
-      data: { status: "error", error: (err as Error).message.slice(0, 1000), summary: "Blueprint generation failed." },
-    });
-  }
+
+  const args = {
+    rowId: next.id,
+    companyId: user.companyId,
+    requestId: row.requestId,
+    actorId: user.id,
+    capture,
+    title: row.title,
+    processName: row.processName,
+  };
+  after(async () => {
+    await runBlueprintInBackground(args);
+  });
+
   revalidatePath("/automations");
   redirect(`/automations/${next.id}`);
 }
@@ -195,10 +242,14 @@ export async function askNextBlueprintQuestionAction(formData: FormData): Promis
     existingArtefacts: "",
   });
   try {
-    const result = await askNextProcessQuestion(capture, await companyRouting(user.companyId));
+    const routing = await companyRouting(user.companyId);
+    const result = await withAiUsage(
+      { companyId: user.companyId, requestId: row.requestId, actorId: user.id },
+      () => askNextProcessQuestion(capture, routing)
+    );
     await db.processBlueprint.update({
       where: { id: row.id },
-      data: { questionJson: JSON.stringify(result.question), mode: "next_question", model: result.model },
+      data: { questionJson: JSON.stringify(result.question), mode: "next_question", model: result.model, error: "" },
     });
   } catch (err) {
     await db.processBlueprint.update({

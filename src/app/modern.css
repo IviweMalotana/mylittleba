@@ -3608,6 +3608,35 @@ textarea.nr-input,
   overflow-wrap: anywhere;
 }
 
+.pa-generating {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pa-refresh-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pa-refresh-note::before {
+  content: "";
+  width: 11px;
+  height: 11px;
+  border: 2px solid #c9c9c4;
+  border-top-color: #0b0b0b;
+  border-radius: 999px;
+  animation: pa-spin 0.9s linear infinite;
+}
+
+@keyframes pa-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .pa-pending-question {
   padding: 16px;
   border: 1px solid #d9d9d4;

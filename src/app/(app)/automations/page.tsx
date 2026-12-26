@@ -106,7 +106,19 @@ export default async function AutomationsPage(props: {
                   <div className="ba-feature-main">
                     <div className="ba-feature-top">
                       <span className={`badge${statusTone(row.status) === "ok" ? " ok" : statusTone(row.status) === "bug" ? " bug" : ""}`}>
-                        {row.status === "ready" ? "Ready for BA review" : row.status === "error" ? "Failed" : row.status}
+                        {row.status === "ready"
+                          ? "Ready for BA review"
+                          : row.status === "approved"
+                            ? "Approved by BA"
+                            : row.status === "rejected"
+                              ? "Rejected by BA"
+                              : row.status === "error"
+                                ? "Failed"
+                                : row.status === "generating"
+                                  ? "Generating…"
+                                  : row.status === "draft"
+                                    ? "Generation interrupted"
+                                    : row.status}
                       </span>
                       <span className="badge">v{row.version}</span>
                       {confidence !== null && <span className="badge status">Confidence {confidence}%</span>}

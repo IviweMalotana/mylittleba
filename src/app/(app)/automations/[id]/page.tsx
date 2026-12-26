@@ -4,6 +4,7 @@ import { requireUser } from "@/lib/guards";
 import { db } from "@/lib/db";
 import { can } from "@/lib/auth";
 import { WorkspaceHeader } from "@/components/WorkspaceHeader";
+import { BlueprintAutoRefresh } from "@/components/BlueprintAutoRefresh";
 import {
   answerBlueprintQuestionAction,
   approveProcessBlueprintAction,
@@ -43,6 +44,8 @@ function statusLabel(status: string): string {
   if (status === "approved") return "Approved by BA";
   if (status === "rejected") return "Rejected by BA";
   if (status === "error") return "Generation failed";
+  if (status === "generating") return "Generating blueprint…";
+  if (status === "draft") return "Generation interrupted";
   return status;
 }
 
@@ -100,7 +103,7 @@ export default async function ProcessBlueprintPage(props: {
         <header className="ws-feature-head">
           <div className="ws-feature-head-main">
             <div className="ws-feature-topline">
-              <span className={`badge${row.status === "approved" ? " ok" : row.status === "error" || row.status === "rejected" ? " bug" : ""}`}>
+              <span className={`badge${row.status === "approved" ? " ok" : row.status === "error" || row.status === "rejected" ? " bug" : row.status === "generating" ? " status" : ""}`}>
                 {statusLabel(row.status)}
               </span>
               <span className="badge">v{row.version}</span>
@@ -122,13 +125,29 @@ export default async function ProcessBlueprintPage(props: {
         {search?.error === "capture" && (
           <div className="notice">Add a capture bundle before regenerating.</div>
         )}
+        {row.status === "generating" && (
+          <div className="notice pa-generating" role="status">
+            <strong>Generating blueprint…</strong>{" "}
+            <span className="small muted">
+              The architect is reconstructing the process from the capture bundle. You can leave this page — it
+              keeps working in the background.
+            </span>{" "}
+            <BlueprintAutoRefresh />
+          </div>
+        )}
+        {row.status === "draft" && (
+          <div className="notice" role="status">
+            <strong>Generation was interrupted.</strong> Use “Regenerate as new version” below to try again with the
+            same capture bundle.
+          </div>
+        )}
         {row.error && (
           <div className="notice" role="alert">
             <strong>Generation error:</strong> {row.error}
           </div>
         )}
 
-        {canRun && row.status !== "error" && (
+        {canRun && (row.status === "ready" || row.status === "approved" || row.status === "rejected") && (
           <form action={approveProcessBlueprintAction} className="panel ba-form">
             <div className="panel-body row" style={{ gap: 10, flexWrap: "wrap", alignItems: "center" }}>
               <input type="hidden" name="id" value={row.id} />

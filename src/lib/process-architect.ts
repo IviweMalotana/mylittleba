@@ -1,4 +1,4 @@
-import { runAgentJson, activeModel, aiReady } from "./ai/providers";
+import { runAgentJson, pickModel } from "./ai/providers";
 
 export const PROCESS_ARCHITECT_SYSTEM_PROMPT = `You are MyLittleBA's Process-to-Agent Architect.
 
@@ -202,9 +202,6 @@ export async function generateProcessBlueprint(
   input: ProcessCaptureInput,
   routing: string | null | undefined
 ): Promise<{ blueprint: ProcessBlueprintData; model: string }> {
-  if (!aiReady()) {
-    throw new Error("No AI provider is configured. Add a workspace AI key or DEEPSEEK_API_KEY before generating a process blueprint.");
-  }
   const user = buildProcessUserMessage(input, "full_blueprint");
   let lastError: unknown = null;
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -219,11 +216,14 @@ export async function generateProcessBlueprint(
               ? user
               : `${user}\n\nIMPORTANT: your previous reply was invalid: ${String((lastError as Error)?.message ?? "invalid JSON")}. Return valid JSON only matching the full_blueprint schema.`,
           jsonShape: "Process-to-Agent Architect full blueprint",
-          maxTokens: 12000,
+          // A large but bounded budget: the text layer retries a truncated
+          // answer with a bigger one. Keeping the first call under the 120s
+          // provider timeout matters more than an open-ended budget.
+          maxTokens: 8000,
         },
       });
       const blueprint = validateProcessBlueprint(raw);
-      return { blueprint, model: activeModel() };
+      return { blueprint, model: pickModel("process_architect", routing).model };
     } catch (err) {
       lastError = err;
     }
@@ -235,9 +235,6 @@ export async function askNextProcessQuestion(
   input: ProcessCaptureInput,
   routing: string | null | undefined
 ): Promise<{ question: NextProcessQuestion; model: string }> {
-  if (!aiReady()) {
-    throw new Error("No AI provider is configured. Add a workspace AI key or DEEPSEEK_API_KEY first.");
-  }
   const user = buildProcessUserMessage(input, "next_question");
   const raw = await runAgentJson<Record<string, unknown>>({
     role: "process_architect",
@@ -246,8 +243,8 @@ export async function askNextProcessQuestion(
       system: PROCESS_ARCHITECT_SYSTEM_PROMPT,
       user,
       jsonShape: "Process-to-Agent next_question JSON",
-      maxTokens: 2500,
+      maxTokens: 2000,
     },
   });
-  return { question: raw as NextProcessQuestion, model: activeModel() };
+  return { question: raw as NextProcessQuestion, model: pickModel("process_architect", routing).model };
 }
