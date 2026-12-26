@@ -784,6 +784,11 @@ export default async function RequestDetail(
                   </div>
                 );
               })}
+              <div className="ws-feature-card">
+                <strong>Process → Agent blueprint</strong>
+                <p>Turn captures, SOPs and sample cases into a reviewable process graph and safe agent blueprint.</p>
+                <Link href={`/automations/new?requestId=${request.id}`} className="btn secondary small">Design automation</Link>
+              </div>
             </div>
           </div>
         </section>

@@ -113,7 +113,8 @@ export type AgentRole =
   | "release"
   | "docs"
   | "impact"
-  | "questions";
+  | "questions"
+  | "process_architect";
 
 export const AGENT_ROLES: AgentRole[] = [
   "ba",
@@ -128,6 +129,7 @@ export const AGENT_ROLES: AgentRole[] = [
   "docs",
   "impact",
   "questions",
+  "process_architect",
 ];
 
 export type ClarifyingQuestionState = "open" | "answered" | "dismissed";

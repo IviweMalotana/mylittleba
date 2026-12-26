@@ -12,6 +12,7 @@ const NAV: ReadonlyArray<{ href: string; label: string }> = [
   { href: "/inbox", label: "Inbox" },
   { href: "/delivery", label: "Delivery" },
   { href: "/library", label: "Library" },
+  { href: "/automations", label: "Automations" },
   { href: "/activity", label: "Activity" },
   { href: "/settings", label: "Settings" },
 ];
