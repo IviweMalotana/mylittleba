@@ -106,9 +106,29 @@ runs the agent pipeline.
   job completion also raise notifications. A workspace has one GitHub repo,
   one Jira site and one Figma file — Settings is the connections hub and has
   no separate Repositories panel.
-- The shell is Home, Design, Activity, Settings (plus Admin for platform
-  admins). Keep it bare; other surfaces stay reachable from workspace,
-  request and settings links.
+- The shell is Home, Priorities, Inbox, Delivery, Library, Automations,
+  Activity, Settings (plus Admin for platform admins). Keep it bare; other
+  surfaces stay reachable from workspace, request and settings links. Home
+  (`/dashboard`) carries the new-change composer plus a Roadmap snapshot /
+  Needs attention / Recent features overview; `/library` is the workspace
+  baseline hub (design truth, requirements, knowledge, sync settings); a
+  feature page (`/requests/[id]`) is a lifecycle page: Conversation → Outputs
+  (grouped Decide / Define / Build & verify / Launch & measure, defined in
+  `src/lib/output-groups.ts`) → Build & verify → Launch readiness. The
+  generic composer lives only on Home.
+- Process-to-Agent Architect (`/automations`, `/automations/new`,
+  `/automations/[id]`, `src/lib/process-architect.ts`,
+  `src/app/actions/process-architect.ts`, model `ProcessBlueprint`, role
+  `process_architect`): turns a capture bundle into a process graph, agent
+  blueprint, open questions, evals, rollout, monitoring and repair loop. The
+  full blueprint is generated in two parallel DeepSeek JSON-mode stages
+  (graph/questions/impact + agent blueprint) after the response returns via
+  `after()`, so the detail page shows "Generating…" and auto-refreshes. The
+  `next_question` mode asks one blocking question at a time; answers are stored
+  as clarifications on the capture and the next regeneration becomes a new
+  version in the same lineage. BA approval records a decision only — it never
+  deploys, creates tickets or touches production. Blueprints can link to a
+  feature (`requestId`), and the feature page has a "Design automation" link.
 - `/admin` is the platform back office (users, sign-ups, core-loop counts, system
   checks, security events and AI cost). It is gated on
   `User.isPlatformAdmin` or an email in `PLATFORM_ADMIN_EMAILS`; company roles
