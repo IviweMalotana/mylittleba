@@ -277,7 +277,7 @@ export default async function DeliveryPage(
           <p className="muted small">No requests in delivery yet.</p>
         ) : (
           <div style={{ overflowX: "auto" }}>
-            <table className="audit-table">
+            <table className="audit-table delivery-table">
               <thead>
                 <tr>
                   <th>Request</th>

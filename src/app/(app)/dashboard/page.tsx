@@ -274,14 +274,20 @@ export default async function Workspace(
                   </div>
                   <Link href="/inbox" className="btn secondary small">Open inbox</Link>
                 </div>
-                <div className="panel-body">
-                  <div className="ws-home-stat ws-home-stat-wide">
+                <div className="panel-body ws-home-attention">
+                  <div className="ws-home-stat">
                     <span>Requests waiting</span>
                     <strong>{attentionCount}</strong>
                   </div>
-                  <div className="row" style={{ gap: 8, marginTop: 12, flexWrap: "wrap" }}>
-                    <Link href="/delivery" className="btn secondary small">Delivery board</Link>
-                    <Link href="/library" className="btn secondary small">Library &amp; baseline</Link>
+                  <div className="ws-home-attention-links">
+                    <Link href="/delivery" className="ws-home-attention-link">
+                      <span>Delivery board</span>
+                      <span aria-hidden="true">→</span>
+                    </Link>
+                    <Link href="/library" className="ws-home-attention-link">
+                      <span>Library &amp; baseline</span>
+                      <span aria-hidden="true">→</span>
+                    </Link>
                   </div>
                 </div>
               </section>
