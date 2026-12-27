@@ -3141,6 +3141,10 @@ textarea.nr-input,
   gap: 18px;
 }
 
+.ws-home-grid > * {
+  min-width: 0;
+}
+
 .ws-home-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -3532,7 +3536,7 @@ textarea.nr-input,
   .ws-home-grid,
   .ws-feature-cards,
   .ws-output-card-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .ba-library-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
