@@ -3545,7 +3545,7 @@ textarea.nr-input,
   max-width: 880px;
 }
 
-.pa-blueprint-list {
+.ba-feature-list.pa-blueprint-list {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 500px), 1fr));
   gap: 12px;
@@ -3556,9 +3556,18 @@ textarea.nr-input,
   min-width: 0;
 }
 
-.pa-json,
-.ws-feature-page .ws-dev-prompt {
-  max-width: 900px;
+/* Sticky wrapper is separate from the scrolling nav pill: an element with
+   overflow-x:auto cannot stick to the viewport itself on mobile. */
+.ws-feature-nav-sticky {
+  position: sticky;
+  top: 76px;
+  z-index: 20;
+}
+
+.ws-feature-nav-sticky .ba-nav {
+  position: static;
+  top: auto;
+  margin: 0;
 }
 
 .pa-step-meta,
@@ -3571,8 +3580,11 @@ textarea.nr-input,
 }
 
 @media (max-width: 860px) {
-  .ba-nav {
+  .ws-feature-nav-sticky {
     top: 68px;
+  }
+
+  .ba-nav {
     flex-wrap: nowrap;
     overflow-x: auto;
     overscroll-behavior-x: contain;

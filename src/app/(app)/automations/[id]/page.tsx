@@ -177,14 +177,16 @@ export default async function ProcessBlueprintPage(props: {
           </form>
         )}
 
-        <nav className="ba-nav ws-feature-nav" aria-label="Blueprint sections">
-          <a href="#summary">Summary</a>
-          <a href="#process">Process graph</a>
-          <a href="#questions">Questions ({questions.length})</a>
-          <a href="#agent">Agent blueprint</a>
-          <a href="#evals">Evals &amp; rollout</a>
-          <a href="#impact">Impact &amp; repair</a>
-        </nav>
+        <div className="ws-feature-nav-sticky">
+          <nav className="ba-nav ws-feature-nav" aria-label="Blueprint sections">
+            <a href="#summary">Summary</a>
+            <a href="#process">Process graph</a>
+            <a href="#questions">Questions ({questions.length})</a>
+            <a href="#agent">Agent blueprint</a>
+            <a href="#evals">Evals &amp; rollout</a>
+            <a href="#impact">Impact &amp; repair</a>
+          </nav>
+        </div>
 
         {/* Summary */}
         <section className="panel ws-feature-section" id="summary">
