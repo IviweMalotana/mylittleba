@@ -3253,7 +3253,7 @@ textarea.nr-input,
   display: flex;
   flex-direction: column;
   gap: 12px;
-  max-height: calc(100vh - 106px);
+  max-height: calc(100vh - 220px);
   min-width: 0;
 }
 
@@ -3297,8 +3297,24 @@ textarea.nr-input,
   display: flex;
   flex-direction: column;
   gap: 4px;
-  max-height: 172px;
+  max-height: 220px;
   overflow-y: auto;
+}
+
+.ws-alert-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.ws-alert-body {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg3);
+  font-size: 11px;
+  font-weight: 450;
 }
 
 .ws-alert {
@@ -3437,10 +3453,10 @@ a.ws-alert:hover,
   border-radius: 24px;
   background: #fff;
   box-shadow: var(--shadow-sm);
-  min-height: 560px;
-  max-height: calc(100vh - 80px);
+  min-height: 520px;
+  max-height: calc(100vh - 220px);
   position: sticky;
-  top: 80px;
+  top: 84px;
   min-width: 0;
 }
 

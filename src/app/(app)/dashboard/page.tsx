@@ -113,7 +113,7 @@ export default async function Workspace(props: {
         where: { companyId: user.companyId, readAt: null },
         orderBy: { createdAt: "desc" },
         take: 8,
-        select: { id: true, title: true, href: true },
+        select: { id: true, title: true, body: true, href: true },
       })
       .catch(() => []),
   ]);
@@ -367,12 +367,18 @@ export default async function Workspace(props: {
                       {item.href ? (
                         <Link href={item.href} className="ws-alert-link">
                           <span className="ws-alert-dot" aria-hidden />
-                          <span className="ws-alert-title">{item.title}</span>
+                          <span className="ws-alert-text">
+                            <span className="ws-alert-title">{item.title}</span>
+                            {item.body && <span className="ws-alert-body">{item.body}</span>}
+                          </span>
                         </Link>
                       ) : (
                         <span className="ws-alert-link">
                           <span className="ws-alert-dot" aria-hidden />
-                          <span className="ws-alert-title">{item.title}</span>
+                          <span className="ws-alert-text">
+                            <span className="ws-alert-title">{item.title}</span>
+                            {item.body && <span className="ws-alert-body">{item.body}</span>}
+                          </span>
                         </span>
                       )}
                       <form action={markNotificationRead}>
