@@ -12,7 +12,6 @@ export const OUTPUT_LINKS: Array<{ kind: string; label: string; icon: WorkspaceI
 
 export const NAV_LINKS: Array<{ href: string; label: string; icon: WorkspaceIconName }> = [
   { href: "/settings", label: "Settings", icon: "settings" },
-  { href: "/inbox", label: "Inbox", icon: "inbox" },
   { href: "/activity", label: "Activity", icon: "activity" },
   { href: "/delivery", label: "Delivery", icon: "delivery" },
   { href: "/requirements", label: "Requirements", icon: "requirements" },

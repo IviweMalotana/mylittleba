@@ -125,8 +125,7 @@ model Company {
   baselineDemos      BaselineDemo[]
   previewEnvironments PreviewEnvironment[]
   notifications      Notification[]
-  repoPreviews       RepoPreview[]
-  processBlueprints  ProcessBlueprint[]
+  repoPreviews       RepoPreview[]
 }
 
 // ---------------------------------------------------------------------------
@@ -527,8 +526,7 @@ model Request {
   featureDemos        FeatureDemo[]
   featureQaRuns       FeatureQaRun[]
   demoBuilds          DemoBuild[]
-  previewEnvironments PreviewEnvironment[]
-  processBlueprints   ProcessBlueprint[]
+  previewEnvironments PreviewEnvironment[]
 
   @@index([companyId])
   @@index([status])
@@ -997,36 +995,6 @@ model AgentRun {
 
 // Strict company assets the UX/copy agents must read: prototypes, screenshots,
 // components, design rules, copy rules, brand docs and reference documents.
-// Process-to-Agent Architect: capture bundle -> reviewed process graph + agent blueprint.
-model ProcessBlueprint {
-  id             String    @id @default(cuid())
-  companyId      String
-  company        Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  requestId      String?
-  request        Request?  @relation(fields: [requestId], references: [id], onDelete: SetNull)
-  lineageId      String    @default("")
-  title          String
-  processName    String    @default("")
-  mode           String    @default("full_blueprint") // full_blueprint | next_question
-  status         String    @default("draft") // draft | questions | ready | approved | rejected | error
-  version        Int       @default(1)
-  captureJson    String    @default("{}")
-  blueprintJson  String    @default("{}")
-  questionJson   String    @default("{}")
-  summary        String    @default("")
-  model          String    @default("")
-  error          String    @default("")
-  approvalNote   String    @default("")
-  approvedById   String?
-  approvedAt     DateTime?
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
-
-  @@index([companyId, createdAt])
-  @@index([companyId, lineageId])
-  @@index([companyId, requestId])
-}
-
 model CompanyAsset {
   id          String   @id @default(cuid())
   companyId   String

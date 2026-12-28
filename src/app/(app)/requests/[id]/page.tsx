@@ -764,10 +764,6 @@ export default async function RequestDetail(
                   </div>
                 );
               })}
-              <div className="ws-feature-card">
-                <strong>Process → Agent blueprint</strong>
-                <Link href={`/automations/new?requestId=${request.id}`} className="btn secondary small">Design automation</Link>
-              </div>
             </div>
           </div>
         </section>

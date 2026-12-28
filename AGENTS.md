@@ -78,7 +78,7 @@ runs the agent pipeline.
   planner and release prompts.
 - `/share/[token]` is a public, login-free stakeholder view. The token is the
   credential: validate expiry/revocation, keep internal pipeline data out, and
-  never log the token. `/inbox` and the nav count share `src/lib/attention.ts`.
+  never log the token. The Home Needs attention list and the nav count share `src/lib/attention.ts`.
   `/onboarding` is the first-run setup guide; registration redirects there.
 - MyLittleBA is free: there is no billing, plan, checkout or payment state. Do
   not reintroduce plan limits or paywall prompts.
@@ -106,36 +106,23 @@ runs the agent pipeline.
   job completion also raise notifications. A workspace has one GitHub repo,
   one Jira site and one Figma file — Settings is the connections hub and has
   no separate Repositories panel.
-- The shell is Home, Priorities, Inbox, Delivery, Library, Automations,
-  Activity, Settings (plus Admin for platform admins). Keep it bare; other
-  surfaces stay reachable from workspace, request and settings links. Home
-  (`/dashboard`) carries the new-change composer plus a Roadmap snapshot /
-  Needs attention / Recent features overview; `/library` is the workspace
-  baseline hub (design truth, requirements, knowledge, sync settings); a
-  feature page (`/requests/[id]`) is a lifecycle page: Conversation → Outputs
-  (grouped Decide / Define / Build & verify / Launch & measure, defined in
-  `src/lib/output-groups.ts`) → Build & verify → Launch readiness. The
-  generic composer lives only on Home.
+- The shell is Home, Priorities, Delivery, Activity (plus Admin for platform
+  admins). Settings lives in the workspace info popup next to the workspace
+  name, alongside baseline outputs and the AI key. There are no separate Inbox,
+  Library or Automations pages. Home (`/dashboard`) is the workspace chat: a
+  scrollable feature list plus Needs attention (waiting requests and unread
+  notifications, cleared with the mark-handled action) on the left, and the
+  selected feature's conversation as speech bubbles on the right, with grouped
+  selectable output pill bubbles that open each output and a chat composer for
+  new changes at the bottom. A feature page (`/requests/[id]`) is a lifecycle
+  page: Conversation (with outputs as chat bubbles) -> Build & verify -> Launch
+  readiness. Grouping metadata lives in `src/lib/output-groups.ts`.
 - UI copy stays minimal: no explanatory/hero paragraphs, hints or duplicate
-  sub-text on pages — labels, statuses and data only. Chat composers use a
+  sub-text on pages ? labels, statuses and data only. Chat composers use a
   rounded bubble input (Enter sends, Shift+Enter newline, auto-growing); the
-  sender's message is delivered as a wrapping bubble, and a feature
-  conversation shows the original request as a user bubble with outputs as
-  grouped selectable pill bubbles inside the chat (the Outputs dialog stays
+  sender's message is delivered as a wrapping bubble, and feature conversations
+  show outputs as grouped selectable pill bubbles (the Outputs dialog stays
   reachable from the feature header).
-- Process-to-Agent Architect (`/automations`, `/automations/new`,
-  `/automations/[id]`, `src/lib/process-architect.ts`,
-  `src/app/actions/process-architect.ts`, model `ProcessBlueprint`, role
-  `process_architect`): turns a capture bundle into a process graph, agent
-  blueprint, open questions, evals, rollout, monitoring and repair loop. The
-  full blueprint is generated in two parallel DeepSeek JSON-mode stages
-  (graph/questions/impact + agent blueprint) after the response returns via
-  `after()`, so the detail page shows "Generating…" and auto-refreshes. The
-  `next_question` mode asks one blocking question at a time; answers are stored
-  as clarifications on the capture and the next regeneration becomes a new
-  version in the same lineage. BA approval records a decision only — it never
-  deploys, creates tickets or touches production. Blueprints can link to a
-  feature (`requestId`), and the feature page has a "Design automation" link.
 - `/admin` is the platform back office (users, sign-ups, core-loop counts, system
   checks, security events and AI cost). It is gated on
   `User.isPlatformAdmin` or an email in `PLATFORM_ADMIN_EMAILS`; company roles

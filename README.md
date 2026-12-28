@@ -36,7 +36,6 @@ and shows its sources — while the BA keeps every decision.
 | **Plans the delivery** | Thirteen specialist handoffs (UX, copy, frontend, backend, DevOps, QA, release, docs) with explicit dependencies, validated by the BA. |
 | **Files the work** | A product ticket and delivery tickets in Jira, under the existing epic. |
 | **Keeps the trail** | Requirements, decisions, diagrams, tickets and the handover pack stay linked to the request that caused them. |
-| **Designs automations** | The Process-to-Agent Architect turns a capture bundle (event traces, recordings, SOPs, interviews, sample cases) into a reviewable process graph, a safe agent blueprint, blocking questions, evals, rollout and a repair loop — for BA approval only, never auto-deployed. |
 
 ## See it
 
