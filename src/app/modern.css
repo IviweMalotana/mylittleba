@@ -2664,8 +2664,8 @@ textarea.nr-input,
 }
 
 .disc-bubble-request {
-  background: #f1f1ef;
-  color: #222;
+  background: #0b0b0b;
+  color: #fff;
   border-bottom-right-radius: 6px;
 }
 
@@ -3871,6 +3871,14 @@ textarea.nr-input,
 /* Chat thread on a feature page + selectable output bubbles */
 .ws-chat-thread {
   gap: 12px;
+}
+
+.ws-feature-section .disc-card {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
 }
 
 .ws-chat-outputs {
