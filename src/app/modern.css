@@ -3315,13 +3315,22 @@ textarea.nr-input,
   display: flex;
   align-items: flex-start;
   gap: 8px;
+  width: 100%;
   padding: 8px;
+  border: 0;
   border-radius: 10px;
+  background: transparent;
   color: #222;
+  font-family: inherit;
   font-size: 12.5px;
   font-weight: 500;
   line-height: 1.35;
+  text-align: left;
   min-width: 0;
+}
+
+button.ws-alert {
+  cursor: pointer;
 }
 
 a.ws-alert:hover,
@@ -3405,15 +3414,21 @@ a.ws-alert:hover,
 
 .ws-home-feature-item {
   display: block;
+  width: 100%;
   padding: 8px 10px;
+  border: 0;
   border-radius: 10px;
+  background: transparent;
   color: #222;
+  font-family: inherit;
   font-size: 13px;
   font-weight: 500;
   line-height: 1.35;
+  text-align: left;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  cursor: pointer;
 }
 
 .ws-home-feature-item:hover {

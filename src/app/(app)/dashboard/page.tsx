@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { requireUser } from "@/lib/guards";
 import { listAttention } from "@/lib/attention";
 import { db } from "@/lib/db";
@@ -17,7 +16,7 @@ import {
 } from "@/lib/sync";
 import { OUTPUT_GROUP_ORDER, OUTPUT_GROUPS, outputGroupForKind } from "@/lib/output-groups";
 import { featureChangeKindLabel } from "@/lib/feature-changes";
-import { markNotificationRead } from "@/app/actions/notifications";
+import { WorkspaceChat, type ChatFeature, type ChatOutputItem } from "@/components/WorkspaceChat";
 
 export const dynamic = "force-dynamic";
 
@@ -79,6 +78,21 @@ export default async function Workspace(props: {
       select: {
         id: true,
         title: true,
+        description: true,
+        discoveryState: true,
+        discoveryTurns: {
+          orderBy: { createdAt: "asc" },
+          select: {
+            id: true,
+            role: true,
+            content: true,
+            reason: true,
+            options: true,
+            recommendation: true,
+          },
+        },
+        featureChanges: { select: { kind: true, summary: true } },
+        artefacts: { select: { kind: true } },
       },
     }),
     listAttention(user.companyId).catch(() => []),
@@ -136,61 +150,49 @@ export default async function Workspace(props: {
           : "What are we changing?";
 
   const ready = stage === "ready";
-  const selectedId =
-    searchParams?.feature && requests.some((row) => row.id === searchParams.feature)
+  const chatFeatures: ChatFeature[] = requests.map((row) => {
+    const changeByKind = new Map(row.featureChanges.map((item) => [item.kind, item]));
+    const outputs: ChatOutputItem[] = [
+      ...CHANGE_KINDS.map((kind) => {
+        const change = changeByKind.get(kind);
+        return {
+          kind,
+          label: featureChangeKindLabel(kind),
+          href: `/requests/${row.id}/changes/${kind}`,
+          available: Boolean(change) && change?.summary !== "Could not generate",
+        };
+      }),
+      ...BA_OUTPUTS.map((item) => ({
+        kind: item.kind,
+        label: item.label,
+        href: `/requests/${row.id}${item.href}`,
+        available: true,
+      })),
+    ];
+    return {
+      id: row.id,
+      title: row.title,
+      description: row.description.replace(/\s+/g, " ").trim() || row.title,
+      discoveryState: row.discoveryState,
+      turns: row.discoveryTurns.map((turn) => ({
+        id: turn.id,
+        role: turn.role,
+        content: turn.content,
+        reason: turn.reason ?? "",
+        options: parseList(turn.options),
+        recommendation: turn.recommendation ?? "",
+      })),
+      outputGroups: OUTPUT_GROUP_ORDER.map((group) => ({
+        key: group,
+        label: OUTPUT_GROUPS[group].label,
+        items: outputs.filter((item) => outputGroupForKind(item.kind) === group),
+      })).filter((group) => group.items.length > 0),
+    };
+  });
+  const initialFeatureId =
+    searchParams?.feature && chatFeatures.some((row) => row.id === searchParams.feature)
       ? searchParams.feature
-      : requests[0]?.id ?? null;
-
-  const selected =
-    ready && selectedId
-      ? await db.request.findFirst({
-          where: { id: selectedId, companyId: user.companyId },
-          select: {
-            id: true,
-            title: true,
-            description: true,
-            status: true,
-            discoveryState: true,
-            discoveryBrief: true,
-            discoveryTurns: {
-              orderBy: { createdAt: "asc" },
-              select: {
-                id: true,
-                role: true,
-                content: true,
-                reason: true,
-                options: true,
-                recommendation: true,
-                stakeholder: true,
-                createdAt: true,
-              },
-            },
-            featureChanges: { select: { kind: true, summary: true } },
-            artefacts: { select: { kind: true } },
-          },
-        })
-      : null;
-
-  const changeByKind = new Map((selected?.featureChanges ?? []).map((item) => [item.kind, item]));
-  const outputItems = selected
-    ? [
-        ...CHANGE_KINDS.map((kind) => {
-          const change = changeByKind.get(kind);
-          return {
-            kind,
-            label: featureChangeKindLabel(kind),
-            href: `/requests/${selected.id}/changes/${kind}`,
-            available: Boolean(change) && change?.summary !== "Could not generate",
-          };
-        }),
-        ...BA_OUTPUTS.map((item) => ({
-          kind: item.kind,
-          label: item.label,
-          href: `/requests/${selected.id}${item.href}`,
-          available: true,
-        })),
-      ]
-    : [];
+      : chatFeatures[0]?.id ?? null;
 
   const errorMessage =
     searchParams?.error ??
@@ -316,186 +318,21 @@ export default async function Workspace(props: {
     <div className="ws-shell">
       <WorkspaceHeader />
       {ready ? (
-        <div className="ws-home ws-home-ready">
-          <aside className="ws-home-side">
-            {(alerts.length > 0 || unreadNotifications.length > 0) && (
-              <section className="ws-home-side-card" aria-label="Needs attention">
-                <div className="ws-home-side-head">
-                  <strong>Needs attention</strong>
-                  <span>{alerts.length + unreadNotifications.length}</span>
-                </div>
-                <div className="ws-home-alerts">
-                  {alerts.map((row) => (
-                    <Link
-                      key={`req-${row.id}`}
-                      href={`/dashboard?feature=${row.id}`}
-                      className="ws-alert"
-                      title={row.title}
-                    >
-                      <span className="ws-alert-dot" aria-hidden />
-                      <span className="ws-alert-text">
-                        <span className="ws-alert-title">{row.title}</span>
-                      </span>
-                    </Link>
-                  ))}
-                  {unreadNotifications.map((item) => (
-                    <div key={item.id} className="ws-alert">
-                      {item.href ? (
-                        <Link href={item.href} className="ws-alert-link">
-                          <span className="ws-alert-dot" aria-hidden />
-                          <span className="ws-alert-text">
-                            <span className="ws-alert-title">{item.title}</span>
-                            {item.body && <span className="ws-alert-body">{item.body}</span>}
-                          </span>
-                        </Link>
-                      ) : (
-                        <span className="ws-alert-link">
-                          <span className="ws-alert-dot" aria-hidden />
-                          <span className="ws-alert-text">
-                            <span className="ws-alert-title">{item.title}</span>
-                            {item.body && <span className="ws-alert-body">{item.body}</span>}
-                          </span>
-                        </span>
-                      )}
-                      <form action={markNotificationRead}>
-                        <input type="hidden" name="id" value={item.id} />
-                        <button className="ws-alert-done" type="submit" title="Mark handled" aria-label="Mark handled">
-                          ✓
-                        </button>
-                      </form>
-                    </div>
-                  ))}
-                </div>
-              </section>
-            )}
-
-            <section className="ws-home-side-card grow" aria-label="Features">
-              <div className="ws-home-side-head">
-                <strong>Features</strong>
-                <span>{requests.length}</span>
-              </div>
-              <div className="ws-home-feature-scroll">
-                {requests.length === 0 ? (
-                  <p className="small muted" style={{ margin: "0 8px" }}>No features yet.</p>
-                ) : (
-                  requests.map((row) => (
-                    <Link
-                      key={row.id}
-                      href={`/dashboard?feature=${row.id}`}
-                      className={`ws-home-feature-item${selected?.id === row.id ? " active" : ""}`}
-                      title={row.title}
-                    >
-                      <span className="ws-home-feature-title">{row.title}</span>
-                    </Link>
-                  ))
-                )}
-              </div>
-            </section>
-          </aside>
-
-          <main className="ws-home-main ws-home-chat">
-            {errorMessage && (
-              <p className="error" style={{ margin: 0 }}>
-                {errorMessage}
-              </p>
-            )}
-            {selected ? (
-              <>
-                <div className="ws-home-chat-head">
-                  <div className="ws-home-chat-head-inner">
-                    <div className="ws-home-chat-title">{selected.title}</div>
-                    <Link href={`/requests/${selected.id}`} className="btn secondary small">
-                      Open feature
-                    </Link>
-                  </div>
-                </div>
-                <div className="ws-home-chat-scroll disc-thread ws-chat-thread">
-                  <div className="disc-turn disc-turn-user disc-turn-first">
-                    <div className="disc-bubble disc-bubble-request">
-                      {selected.description.replace(/\s+/g, " ").trim() || selected.title}
-                    </div>
-                  </div>
-                  {selected.discoveryTurns.map((turn) => {
-                    const isAgent = turn.role === "agent";
-                    const options = parseList(turn.options);
-                    return (
-                      <div
-                        key={turn.id}
-                        className={`disc-turn ${isAgent ? "disc-turn-agent" : "disc-turn-user"}`}
-                      >
-                        <div className={`disc-bubble ${isAgent ? "disc-bubble-agent" : "disc-bubble-user"}`}>
-                          {turn.content}
-                          {isAgent && turn.reason && (
-                            <p className="disc-reason">{turn.reason}</p>
-                          )}
-                          {isAgent && options.length > 0 && (
-                            <div className="disc-option-list" style={{ marginTop: 10 }}>
-                              {options.map((option, index) => (
-                                <span
-                                  key={`${turn.id}-${index}`}
-                                  className={`disc-option${turn.recommendation === option ? " recommended" : ""}`}
-                                >
-                                  {option}
-                                </span>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                  {selected.discoveryState !== "confirmed" && (
-                    <Link href={`/requests/${selected.id}`} className="btn small" style={{ alignSelf: "flex-start" }}>
-                      Continue conversation
-                    </Link>
-                  )}
-                  <div className="disc-turn disc-turn-agent ws-chat-outputs">
-                    <div className="disc-bubble disc-bubble-agent ws-chat-output-bubble">
-                      <div className="ws-outputs-groups">
-                        {OUTPUT_GROUP_ORDER.map((group) => {
-                          const groupItems = outputItems.filter((item) => outputGroupForKind(item.kind) === group);
-                          if (groupItems.length === 0) return null;
-                          return (
-                            <div key={group} className="ws-chat-group">
-                              <span className="ws-chat-group-label">{OUTPUT_GROUPS[group].label}</span>
-                              <div className="ws-chat-pills">
-                                {groupItems.map((item) =>
-                                  item.available ? (
-                                    <Link key={item.kind} href={item.href} className="ws-output-pill">
-                                      {item.label}
-                                    </Link>
-                                  ) : (
-                                    <span
-                                      key={item.kind}
-                                      className="ws-output-pill disabled"
-                                      aria-disabled="true"
-                                    >
-                                      {item.label}
-                                    </span>
-                                  )
-                                )}
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </>
-            ) : (
-              <div className="ws-home-chat-empty" />
-            )}
-            <div className="ws-home-composer">
-              <NewRequestChat
-                defaultRepo={activeRepo}
-                deepgramEnabled={features.deepgram}
-                initialMessage={initialMessage}
-                compact
-              />
-            </div>
-          </main>
-        </div>
+        <WorkspaceChat
+          features={chatFeatures}
+          alertRequests={alerts.map((row) => ({ id: row.id, title: row.title }))}
+          notifications={unreadNotifications.map((item) => ({
+            id: item.id,
+            title: item.title,
+            body: item.body,
+            href: item.href,
+          }))}
+          initialFeatureId={initialFeatureId}
+          defaultRepo={activeRepo}
+          deepgramEnabled={features.deepgram}
+          initialMessage={initialMessage}
+          errorMessage={errorMessage}
+        />
       ) : (
         <div className="ws-home">
           {stage === "sync" && syncRunning && <AutoRefresh intervalMs={2500} />}
