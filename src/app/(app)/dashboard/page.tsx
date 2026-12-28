@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/guards";
-import { attentionKind, listAttention } from "@/lib/attention";
+import { listAttention } from "@/lib/attention";
 import { db } from "@/lib/db";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { NewRequestChat } from "@/components/NewRequestChat";
@@ -21,15 +21,6 @@ import { markNotificationRead } from "@/app/actions/notifications";
 
 export const dynamic = "force-dynamic";
 
-const ATTENTION_LABEL: Record<string, string> = {
-  failed: "Failed",
-  changes_requested: "Changes",
-  approval: "Approval",
-  acceptance: "Acceptance",
-  questions: "Questions",
-  discovery: "Confirm brief",
-};
-
 const CHANGE_KINDS = ["code", "design", "uml", "stories", "tests", "release", "bugs"] as const;
 
 const BA_OUTPUTS: Array<{ kind: string; label: string; href: string }> = [
@@ -49,20 +40,6 @@ function parseList(raw: string | null | undefined): string[] {
   } catch {
     return [];
   }
-}
-
-function featureBadge(row: {
-  status: string;
-  discoveryState: string;
-  productDecision: { decision: string } | null;
-}): string {
-  const decision = row.productDecision?.decision;
-  if (decision === "NOW" || decision === "NEXT" || decision === "LATER" || decision === "NO") {
-    return decision;
-  }
-  if (row.discoveryState !== "confirmed") return "Discovery";
-  if (row.status === "FAILED") return "Failed";
-  return "Review";
 }
 
 export default async function Workspace(props: {
@@ -102,9 +79,6 @@ export default async function Workspace(props: {
       select: {
         id: true,
         title: true,
-        status: true,
-        discoveryState: true,
-        productDecision: { select: { decision: true } },
       },
     }),
     listAttention(user.companyId).catch(() => []),
@@ -348,7 +322,7 @@ export default async function Workspace(props: {
               <section className="ws-home-side-card" aria-label="Needs attention">
                 <div className="ws-home-side-head">
                   <strong>Needs attention</strong>
-                  <span className="badge bug">{alerts.length + unreadNotifications.length}</span>
+                  <span>{alerts.length + unreadNotifications.length}</span>
                 </div>
                 <div className="ws-home-alerts">
                   {alerts.map((row) => (
@@ -356,10 +330,12 @@ export default async function Workspace(props: {
                       key={`req-${row.id}`}
                       href={`/dashboard?feature=${row.id}`}
                       className="ws-alert"
+                      title={row.title}
                     >
                       <span className="ws-alert-dot" aria-hidden />
-                      <span className="ws-alert-title">{row.title}</span>
-                      <span className="badge">{ATTENTION_LABEL[attentionKind(row) ?? ""] ?? "Open"}</span>
+                      <span className="ws-alert-text">
+                        <span className="ws-alert-title">{row.title}</span>
+                      </span>
                     </Link>
                   ))}
                   {unreadNotifications.map((item) => (
@@ -396,20 +372,20 @@ export default async function Workspace(props: {
             <section className="ws-home-side-card grow" aria-label="Features">
               <div className="ws-home-side-head">
                 <strong>Features</strong>
-                <span className="badge">{requests.length}</span>
+                <span>{requests.length}</span>
               </div>
               <div className="ws-home-feature-scroll">
                 {requests.length === 0 ? (
-                  <p className="small muted" style={{ margin: 0 }}>No features yet.</p>
+                  <p className="small muted" style={{ margin: "0 8px" }}>No features yet.</p>
                 ) : (
                   requests.map((row) => (
                     <Link
                       key={row.id}
                       href={`/dashboard?feature=${row.id}`}
                       className={`ws-home-feature-item${selected?.id === row.id ? " active" : ""}`}
+                      title={row.title}
                     >
                       <span className="ws-home-feature-title">{row.title}</span>
-                      <span className="badge">{featureBadge(row)}</span>
                     </Link>
                   ))
                 )}
@@ -426,10 +402,12 @@ export default async function Workspace(props: {
             {selected ? (
               <>
                 <div className="ws-home-chat-head">
-                  <div className="ws-home-chat-title">{selected.title}</div>
-                  <Link href={`/requests/${selected.id}`} className="btn secondary small">
-                    Open feature
-                  </Link>
+                  <div className="ws-home-chat-head-inner">
+                    <div className="ws-home-chat-title">{selected.title}</div>
+                    <Link href={`/requests/${selected.id}`} className="btn secondary small">
+                      Open feature
+                    </Link>
+                  </div>
                 </div>
                 <div className="ws-home-chat-scroll disc-thread ws-chat-thread">
                   <div className="disc-turn disc-turn-user disc-turn-first">
