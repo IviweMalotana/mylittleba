@@ -538,10 +538,7 @@ export default async function RequestDetail(
         {/* Conversation */}
         <section className="panel ws-feature-section" id="conversation">
           <div className="panel-head">
-            <div>
-              <h2>Conversation</h2>
-              <p>The original request, discovery answers and current generation status.</p>
-            </div>
+            <h2>Conversation</h2>
           </div>
           <div className="panel-body stack">
             {!repoReady ? (
@@ -568,16 +565,17 @@ export default async function RequestDetail(
               />
             ) : (
               <>
-                <div className="disc-turn disc-turn-user disc-turn-first">
-                  <div className="disc-turn-label">Original request</div>
-                  <div className="disc-bubble disc-bubble-request">{requestQuery}</div>
+                <div className="disc-thread ws-chat-thread">
+                  <div className="disc-turn disc-turn-user disc-turn-first">
+                    <div className="disc-bubble disc-bubble-request">{requestQuery}</div>
+                  </div>
+                  {request.discoveryBrief.trim() && (
+                    <details className="ws-feature-brief">
+                      <summary>Confirmed brief</summary>
+                      <p>{request.discoveryBrief}</p>
+                    </details>
+                  )}
                 </div>
-                {request.discoveryBrief.trim() && (
-                  <details className="ws-feature-brief">
-                    <summary>Confirmed discovery brief</summary>
-                    <p>{request.discoveryBrief}</p>
-                  </details>
-                )}
                 {(request.status === "READY_FOR_DEV" || request.status === "REJECTED") && (
                   <div className="notice">
                     {request.status === "READY_FOR_DEV"
@@ -650,74 +648,59 @@ export default async function RequestDetail(
                   <>
                     {fallbackMode && (
                       <div className="notice" role="status">
-                        <strong>Draft — deterministic fallback.</strong> Some outputs were derived without model review. Verify each statement before sharing or implementing.
+                        <strong>Draft — deterministic fallback.</strong> Verify each statement before sharing or implementing.
                       </div>
                     )}
                     {reviseError && <div className="notice" role="alert">{reviseError}</div>}
-                    <div className="notice">
-                      <strong>Brief confirmed and change pack generated.</strong> Review the grouped outputs below, or use the Outputs button.
-                    </div>
                   </>
                 ) : null}
-              </>
-            )}
-          </div>
-        </section>
 
-        {/* Outputs */}
-        <section className="panel ws-feature-section" id="outputs">
-          <div className="panel-head">
-            <div>
-              <h2>Outputs</h2>
-              <p>Grouped by the decision each output supports.</p>
-            </div>
-          </div>
-          <div className="panel-body">
-            {outputsLockedReason && (
-              <div className="notice" style={{ marginBottom: 14 }}>{outputsLockedReason}</div>
-            )}
-            <div className="ws-outputs-groups">
-              {OUTPUT_GROUP_ORDER.map((group) => {
-                const groupItems = outputItems.filter((item) => outputGroupForKind(item.kind) === group);
-                if (groupItems.length === 0) return null;
-                return (
-                  <section key={group} className="ws-outputs-group">
-                    <div className="ws-outputs-group-head">
-                      <strong>{OUTPUT_GROUPS[group].label}</strong>
-                      <span>{OUTPUT_GROUPS[group].hint}</span>
-                    </div>
-                    <div className="ws-output-card-grid">
-                      {groupItems.map((item) => {
-                        const clickable = item.kind.startsWith("ba-") || !outputsLockedReason;
+                <div className="disc-turn disc-turn-agent ws-chat-outputs" id="outputs">
+                  <div className="disc-bubble disc-bubble-agent ws-chat-output-bubble">
+                    <div className="ws-outputs-groups">
+                      {OUTPUT_GROUP_ORDER.map((group) => {
+                        const groupItems = outputItems.filter((item) => outputGroupForKind(item.kind) === group);
+                        if (groupItems.length === 0) return null;
                         return (
-                          <div key={item.kind} className="ws-output-card">
-                            <div className="ws-output-card-main">
-                              <strong>{item.label}</strong>
-                              <p>{item.summary}</p>
+                          <div key={group} className="ws-chat-group">
+                            <span className="ws-chat-group-label">{OUTPUT_GROUPS[group].label}</span>
+                            <div className="ws-chat-pills">
+                              {groupItems.map((item) => {
+                                const clickable = item.kind.startsWith("ba-") || !outputsLockedReason;
+                                if (clickable && item.hasChanges) {
+                                  return (
+                                    <Link key={item.kind} href={item.href} className="ws-output-pill">
+                                      {item.label}
+                                    </Link>
+                                  );
+                                }
+                                return (
+                                  <span
+                                    key={item.kind}
+                                    className="ws-output-pill disabled"
+                                    aria-disabled="true"
+                                    title={outputsLockedReason || item.emptyMessage || "Not ready"}
+                                  >
+                                    {item.label}
+                                  </span>
+                                );
+                              })}
                             </div>
-                            {clickable && item.hasChanges ? (
-                              <Link href={item.href} className="btn secondary small">Open</Link>
-                            ) : (
-                              <span className="badge">{outputsLockedReason ? "Locked" : item.emptyMessage || "Not ready"}</span>
-                            )}
                           </div>
                         );
                       })}
                     </div>
-                  </section>
-                );
-              })}
-            </div>
+                  </div>
+                </div>
+              </>
+            )}
           </div>
         </section>
 
         {/* Build & verify */}
         <section className="panel ws-feature-section" id="build">
           <div className="panel-head">
-            <div>
-              <h2>Build &amp; verify</h2>
-              <p>Implementation, PR status and the verification that proves it works.</p>
-            </div>
+            <h2>Build &amp; verify</h2>
           </div>
           <div className="panel-body">
             <div className="ws-feature-cards">
@@ -762,10 +745,7 @@ export default async function RequestDetail(
         {/* Launch readiness */}
         <section className="panel ws-feature-section" id="launch">
           <div className="panel-head">
-            <div>
-              <h2>Launch readiness</h2>
-              <p>Release communication, compliance, measurement and adoption.</p>
-            </div>
+            <h2>Launch readiness</h2>
           </div>
           <div className="panel-body">
             <div className="ws-feature-cards">
@@ -786,7 +766,6 @@ export default async function RequestDetail(
               })}
               <div className="ws-feature-card">
                 <strong>Process → Agent blueprint</strong>
-                <p>Turn captures, SOPs and sample cases into a reviewable process graph and safe agent blueprint.</p>
                 <Link href={`/automations/new?requestId=${request.id}`} className="btn secondary small">Design automation</Link>
               </div>
             </div>

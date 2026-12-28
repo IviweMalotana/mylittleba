@@ -37,6 +37,28 @@ function SubmitButton({
   );
 }
 
+function SendArrowButton({ disabled }: { disabled: boolean }) {
+  const { pending } = useFormStatus();
+  return (
+    <button
+      className="disc-send"
+      type="submit"
+      disabled={disabled || pending}
+      aria-label={pending ? "Sending answer" : "Send answer"}
+      title="Send answer"
+    >
+      {pending ? (
+        <span className="disc-send-wait" aria-hidden>···</span>
+      ) : (
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <path d="M12 19V5" />
+          <path d="M5 12l7-7 7 7" />
+        </svg>
+      )}
+    </button>
+  );
+}
+
 export function DiscoveryPanel({
   requestId,
   requestText,
@@ -89,20 +111,20 @@ export function DiscoveryPanel({
   }, [answerState?.saved]);
 
   useEffect(() => {
+    const el = answerRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
+  }, [answer]);
+
+  useEffect(() => {
     setAnswerAs(last?.stakeholder || "");
   }, [last?.id]);
 
   return (
     <section className="disc-card" aria-label="Discovery interview">
       <header className="disc-head">
-        <div>
-          <p className="disc-kicker">Discovery interview</p>
-          <h2>{ready ? "Brief ready to confirm" : "Let’s pin down the problem first"}</h2>
-          <p className="disc-sub">
-            MyLittleBA asks one sharp question at a time and will not generate the change pack
-            until the problem, scope and success check are clear.
-          </p>
-        </div>
+        <h2>{ready ? "Brief ready to confirm" : "Let’s pin down the problem first"}</h2>
         <div className="disc-progress" aria-label={`${answered} answers, ${questionCount} questions`}>
           <span className="disc-progress-count">{answered}</span>
           <span>answer{answered === 1 ? "" : "s"}</span>
@@ -169,20 +191,19 @@ export function DiscoveryPanel({
             </div>
           );
         })}
+
+        {ready && (
+          <div className="disc-turn disc-turn-agent">
+            <div className="disc-turn-label">MyLittleBA · confirmed understanding</div>
+            <div className="disc-bubble disc-bubble-agent disc-bubble-brief">{brief}</div>
+          </div>
+        )}
       </div>
 
       {ready ? (
         <div className="disc-confirm">
-          <div className="disc-brief">
-            <p className="disc-kicker">Confirmed understanding</p>
-            <p className="disc-brief-text">{brief}</p>
-          </div>
           <form action={confirmDiscovery} className="disc-confirm-actions">
             <input type="hidden" name="requestId" value={requestId} />
-            <p className="disc-hint">
-              Nothing has been generated yet. Confirm the brief to draft requirements and the
-              full change pack.
-            </p>
             <SubmitButton className="btn">Confirm brief &amp; generate change pack</SubmitButton>
           </form>
         </div>
@@ -205,40 +226,35 @@ export function DiscoveryPanel({
               ))}
             </div>
           </div>
-          <label htmlFor={`disc-answer-${requestId}`}>
-            {(answerAs || last?.stakeholder || "Stakeholder")}’s answer
-          </label>
-          <textarea
-            id={`disc-answer-${requestId}`}
-            ref={answerRef}
-            name="answer"
-            value={answer}
-            onChange={(event) => setAnswer(event.target.value)}
-            placeholder="Answer in your own words. If you don’t know, say so and tell me who would."
-            rows={3}
-            className="form-input"
-            required
-          />
+          <div className="disc-composer">
+            <textarea
+              id={`disc-answer-${requestId}`}
+              ref={answerRef}
+              name="answer"
+              value={answer}
+              onChange={(event) => setAnswer(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  if (answer.trim()) event.currentTarget.form?.requestSubmit();
+                }
+              }}
+              placeholder={`${answerAs || last?.stakeholder || "Stakeholder"}’s answer…`}
+              rows={1}
+              aria-label={`${answerAs || last?.stakeholder || "Stakeholder"}’s answer`}
+              required
+            />
+            <SendArrowButton disabled={!answer.trim()} />
+          </div>
           {answerState?.error && (
             <p className="small error-text" role="alert" style={{ margin: 0 }}>
               {answerState.error}
             </p>
           )}
-          <div className="disc-answer-actions">
-            <span className="disc-hint">
-              One question at a time · answer {Math.min(answered + 1, 6)} of up to 6
-            </span>
-            <SubmitButton className="btn">Send answer</SubmitButton>
-          </div>
         </form>
       ) : (
         <form action={askNextQuestion} className="disc-answer-form">
           <input type="hidden" name="requestId" value={requestId} />
-          <p className="disc-hint">
-            {turns.length === 0
-              ? "Start the interview and I’ll ask the first question."
-              : "Ready for the next question."}
-          </p>
           <SubmitButton className="btn">
             {turns.length === 0 ? "Start the interview" : "Ask the next question"}
           </SubmitButton>

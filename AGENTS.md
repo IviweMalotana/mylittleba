@@ -116,6 +116,13 @@ runs the agent pipeline.
   (grouped Decide / Define / Build & verify / Launch & measure, defined in
   `src/lib/output-groups.ts`) → Build & verify → Launch readiness. The
   generic composer lives only on Home.
+- UI copy stays minimal: no explanatory/hero paragraphs, hints or duplicate
+  sub-text on pages — labels, statuses and data only. Chat composers use a
+  rounded bubble input (Enter sends, Shift+Enter newline, auto-growing); the
+  sender's message is delivered as a wrapping bubble, and a feature
+  conversation shows the original request as a user bubble with outputs as
+  grouped selectable pill bubbles inside the chat (the Outputs dialog stays
+  reachable from the feature header).
 - Process-to-Agent Architect (`/automations`, `/automations/new`,
   `/automations/[id]`, `src/lib/process-architect.ts`,
   `src/app/actions/process-architect.ts`, model `ProcessBlueprint`, role

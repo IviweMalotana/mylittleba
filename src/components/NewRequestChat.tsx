@@ -13,12 +13,16 @@ function SendButton({ disabled }: { disabled: boolean }) {
   const { pending } = useFormStatus();
   return (
     <button
-      className="btn small"
+      className="nr-send"
       type="submit"
       disabled={disabled || pending}
-      style={{ flex: "0 0 auto", borderRadius: 999 }}
+      aria-label={pending ? "Sending" : "Send message"}
+      title="Send"
     >
-      {pending ? "Sending..." : "Send"}
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <path d="M12 19V5" />
+        <path d="M5 12l7-7 7 7" />
+      </svg>
     </button>
   );
 }
@@ -35,6 +39,15 @@ export function NewRequestChat({
   compact?: boolean;
 }) {
   const [message, setMessage] = useState(initialMessage);
+  const [sent, setSent] = useState<string | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+  }, [message]);
 
   // Deepgram live voice input (same streaming bridge as discovery).
   const [listening, setListening] = useState(false);
@@ -216,69 +229,75 @@ export function NewRequestChat({
   };
   const title = deriveTitle(trimmed);
 
-  const loadingHint = () =>
-    connecting ? "Connecting…" : listening ? "Listening…" : deepgramEnabled ? "Type a change, or use voice" : "Type a change in your own words";
-
-  const quickPrompts = [
-    "Change a button label",
-    "Fix a bug on a page",
-    "Add a new screen",
-  ];
-
   return (
     <div className={`nr-chat${compact ? " compact" : ""}`}>
-      <form action="/api/requests" method="post" className="nr-form">
+      {sent && (
+        <div className="nr-thread" aria-live="polite">
+          <div className="disc-turn disc-turn-user">
+            <div className="disc-bubble disc-bubble-user">{sent}</div>
+          </div>
+        </div>
+      )}
+      <form
+        action="/api/requests"
+        method="post"
+        className="nr-form"
+        onSubmit={(event) => {
+          const data = new FormData(event.currentTarget);
+          const text = String(data.get("description") ?? "").trim();
+          if (text) setSent(text);
+        }}
+      >
         <input type="hidden" name="title" value={title} />
         {defaultRepo && <input type="hidden" name="repoFullName" value={defaultRepo} />}
         <div className="nr-box">
           <textarea
             id="chat-message"
+            ref={inputRef}
             name="description"
             required
             value={message}
             onChange={(event) => setMessage(event.target.value)}
-            placeholder={
-              compact
-                ? "Describe your next change…"
-                : "e.g. Change the home page button text from \"Submit\" to \"Send\""
-            }
-            rows={compact ? 2 : 3}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                if (trimmed && !sent) event.currentTarget.form?.requestSubmit();
+              }
+            }}
+            placeholder={compact ? "Describe your next change…" : "What are we changing?"}
+            rows={1}
             className="nr-input"
+            aria-label="Message MyLittleBA"
           />
-          <div className="nr-actions">
-            <span className="nr-hint">
-              {loadingHint()}
-            </span>
-            <div className="nr-buttons">
-              <button
-                type="button"
-                className={`nr-voice${listening ? " recording" : ""}`}
-                aria-label={listening ? "Stop voice recording" : "Start voice recording"}
-                title={
-                  !deepgramEnabled
-                    ? "Voice recording needs DEEPGRAM_API_KEY"
-                    : listening
-                      ? "Stop recording"
-                      : "Record with Deepgram"
-                }
-                disabled={!deepgramEnabled || connecting}
-                onClick={() => (listening ? void stopListening() : void startListening())}
-              >
-                {listening ? (
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-                    <rect x="6" y="6" width="12" height="12" rx="2" />
-                  </svg>
-                ) : (
-                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                    <rect x="9" y="2" width="6" height="12" rx="3" />
-                    <path d="M5 10a7 7 0 0 0 14 0" />
-                    <path d="M12 17v5" />
-                    <path d="M8 22h8" />
-                  </svg>
-                )}
-              </button>
-              <SendButton disabled={!trimmed} />
-            </div>
+          <div className="nr-buttons">
+            <button
+              type="button"
+              className={`nr-voice${listening ? " recording" : ""}`}
+              aria-label={listening ? "Stop voice recording" : "Start voice recording"}
+              title={
+                !deepgramEnabled
+                  ? "Voice recording needs DEEPGRAM_API_KEY"
+                  : listening
+                    ? "Stop recording"
+                    : "Record with Deepgram"
+              }
+              disabled={!deepgramEnabled || connecting}
+              onClick={() => (listening ? void stopListening() : void startListening())}
+            >
+              {listening ? (
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+                  <rect x="6" y="6" width="12" height="12" rx="2" />
+                </svg>
+              ) : (
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                  <rect x="9" y="2" width="6" height="12" rx="3" />
+                  <path d="M5 10a7 7 0 0 0 14 0" />
+                  <path d="M12 17v5" />
+                  <path d="M8 22h8" />
+                </svg>
+              )}
+            </button>
+            <SendButton disabled={!trimmed || Boolean(sent)} />
           </div>
         </div>
         {(interim || listening || connecting) && (
@@ -288,22 +307,6 @@ export function NewRequestChat({
         )}
         {voiceError && <p className="nr-status error-text">{voiceError}</p>}
       </form>
-
-      {!compact && !trimmed && (
-        <div className="nr-prompts" aria-label="Example requests">
-          <span className="nr-prompts-label">Try</span>
-          {quickPrompts.map((prompt) => (
-            <button
-              key={prompt}
-              type="button"
-              className="nr-prompt"
-              onClick={() => setMessage(`${prompt}: `)}
-            >
-              {prompt}
-            </button>
-          ))}
-        </div>
-      )}
     </div>
   );
 }
