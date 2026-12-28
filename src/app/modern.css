@@ -3412,10 +3412,32 @@ a.ws-alert:hover,
   flex: 1 1 auto;
 }
 
+.ws-home-feature-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 10px;
+}
+
+.ws-home-feature-row:hover {
+  background: #ececea;
+}
+
+.ws-home-feature-row.active {
+  background: #e4e4e0;
+}
+
+.ws-home-feature-row form {
+  display: inline-flex;
+  margin: 0;
+  padding-right: 4px;
+}
+
 .ws-home-feature-item {
   display: block;
-  width: 100%;
-  padding: 8px 10px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 8px 4px 8px 10px;
   border: 0;
   border-radius: 10px;
   background: transparent;
@@ -3427,18 +3449,41 @@ a.ws-alert:hover,
   text-align: left;
   white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
   cursor: pointer;
 }
 
-.ws-home-feature-item:hover {
-  background: #ececea;
-}
-
-.ws-home-feature-item.active {
-  background: #e4e4e0;
+.ws-home-feature-row.active .ws-home-feature-item {
   color: #0b0b0b;
   font-weight: 600;
+}
+
+.ws-feature-del {
+  width: 22px;
+  height: 22px;
+  flex: 0 0 auto;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--fg3);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transition: opacity 0.12s ease, background 0.12s ease, color 0.12s ease;
+}
+
+.ws-home-feature-row:hover .ws-feature-del,
+.ws-home-feature-row.active .ws-feature-del,
+.ws-feature-del:focus-visible {
+  opacity: 1;
+}
+
+.ws-feature-del:hover {
+  background: #0b0b0b;
+  color: #fff;
 }
 
 .ws-home-feature-item .ws-home-feature-title {

@@ -657,38 +657,31 @@ export default async function RequestDetail(
 
                 <div className="disc-turn disc-turn-agent ws-chat-outputs" id="outputs">
                   <div className="disc-bubble disc-bubble-agent ws-chat-output-bubble">
-                    <div className="ws-outputs-groups">
-                      {OUTPUT_GROUP_ORDER.map((group) => {
-                        const groupItems = outputItems.filter((item) => outputGroupForKind(item.kind) === group);
-                        if (groupItems.length === 0) return null;
-                        return (
-                          <div key={group} className="ws-chat-group">
-                            <span className="ws-chat-group-label">{OUTPUT_GROUPS[group].label}</span>
-                            <div className="ws-chat-pills">
-                              {groupItems.map((item) => {
-                                const clickable = item.kind.startsWith("ba-") || !outputsLockedReason;
-                                if (clickable && item.hasChanges) {
-                                  return (
-                                    <Link key={item.kind} href={item.href} className="ws-output-pill">
-                                      {item.label}
-                                    </Link>
-                                  );
-                                }
-                                return (
-                                  <span
-                                    key={item.kind}
-                                    className="ws-output-pill disabled"
-                                    aria-disabled="true"
-                                    title={outputsLockedReason || item.emptyMessage || "Not ready"}
-                                  >
-                                    {item.label}
-                                  </span>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        );
-                      })}
+                    <div className="ws-chat-pills">
+                      {OUTPUT_GROUP_ORDER.flatMap((group) =>
+                        outputItems
+                          .filter((item) => outputGroupForKind(item.kind) === group)
+                          .map((item) => {
+                            const clickable = item.kind.startsWith("ba-") || !outputsLockedReason;
+                            if (clickable && item.hasChanges) {
+                              return (
+                                <Link key={item.kind} href={item.href} className="ws-output-pill">
+                                  {item.label}
+                                </Link>
+                              );
+                            }
+                            return (
+                              <span
+                                key={item.kind}
+                                className="ws-output-pill disabled"
+                                aria-disabled="true"
+                                title={outputsLockedReason || item.emptyMessage || "Not ready"}
+                              >
+                                {item.label}
+                              </span>
+                            );
+                          })
+                      )}
                     </div>
                   </div>
                 </div>

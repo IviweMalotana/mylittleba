@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { markNotificationRead } from "@/app/actions/notifications";
+import { deleteRequest } from "@/app/actions/requests";
 import { NewRequestChat } from "@/components/NewRequestChat";
 
 export interface ChatTurn {
@@ -21,37 +21,17 @@ export interface ChatOutputItem {
   available: boolean;
 }
 
-export interface ChatOutputGroup {
-  key: string;
-  label: string;
-  items: ChatOutputItem[];
-}
-
 export interface ChatFeature {
   id: string;
   title: string;
   description: string;
   discoveryState: string;
   turns: ChatTurn[];
-  outputGroups: ChatOutputGroup[];
-}
-
-export interface ChatAlertRequest {
-  id: string;
-  title: string;
-}
-
-export interface ChatNotification {
-  id: string;
-  title: string;
-  body: string;
-  href: string | null;
+  outputs: ChatOutputItem[];
 }
 
 export function WorkspaceChat({
   features,
-  alertRequests,
-  notifications,
   initialFeatureId,
   defaultRepo,
   deepgramEnabled,
@@ -59,8 +39,6 @@ export function WorkspaceChat({
   errorMessage,
 }: {
   features: ChatFeature[];
-  alertRequests: ChatAlertRequest[];
-  notifications: ChatNotification[];
   initialFeatureId: string | null;
   defaultRepo: string | null;
   deepgramEnabled: boolean;
@@ -69,12 +47,12 @@ export function WorkspaceChat({
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(initialFeatureId);
   const scrollRef = useRef<HTMLDivElement | null>(null);
-  const selected = features.find((feature) => feature.id === selectedId) ?? null;
-  const alertCount = alertRequests.length + notifications.length;
+  const selected =
+    features.find((feature) => feature.id === selectedId) ?? features[0] ?? null;
 
   useEffect(() => {
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
-  }, [selectedId]);
+  }, [selected?.id]);
 
   function selectFeature(id: string) {
     setSelectedId(id);
@@ -90,58 +68,6 @@ export function WorkspaceChat({
   return (
     <div className="ws-home ws-home-ready">
       <aside className="ws-home-side">
-        {alertCount > 0 && (
-          <section className="ws-home-side-card" aria-label="Needs attention">
-            <div className="ws-home-side-head">
-              <strong>Needs attention</strong>
-              <span>{alertCount}</span>
-            </div>
-            <div className="ws-home-alerts">
-              {alertRequests.map((row) => (
-                <button
-                  key={`req-${row.id}`}
-                  type="button"
-                  className="ws-alert"
-                  title={row.title}
-                  onClick={() => selectFeature(row.id)}
-                >
-                  <span className="ws-alert-dot" aria-hidden />
-                  <span className="ws-alert-text">
-                    <span className="ws-alert-title">{row.title}</span>
-                  </span>
-                </button>
-              ))}
-              {notifications.map((item) => (
-                <div key={item.id} className="ws-alert">
-                  {item.href ? (
-                    <Link href={item.href} className="ws-alert-link">
-                      <span className="ws-alert-dot" aria-hidden />
-                      <span className="ws-alert-text">
-                        <span className="ws-alert-title">{item.title}</span>
-                        {item.body && <span className="ws-alert-body">{item.body}</span>}
-                      </span>
-                    </Link>
-                  ) : (
-                    <span className="ws-alert-link">
-                      <span className="ws-alert-dot" aria-hidden />
-                      <span className="ws-alert-text">
-                        <span className="ws-alert-title">{item.title}</span>
-                        {item.body && <span className="ws-alert-body">{item.body}</span>}
-                      </span>
-                    </span>
-                  )}
-                  <form action={markNotificationRead}>
-                    <input type="hidden" name="id" value={item.id} />
-                    <button className="ws-alert-done" type="submit" title="Mark handled" aria-label="Mark handled">
-                      ✓
-                    </button>
-                  </form>
-                </div>
-              ))}
-            </div>
-          </section>
-        )}
-
         <section className="ws-home-side-card grow" aria-label="Features">
           <div className="ws-home-side-head">
             <strong>Features</strong>
@@ -152,15 +78,36 @@ export function WorkspaceChat({
               <p className="small muted" style={{ margin: "0 8px" }}>No features yet.</p>
             ) : (
               features.map((row) => (
-                <button
+                <div
                   key={row.id}
-                  type="button"
-                  className={`ws-home-feature-item${selected?.id === row.id ? " active" : ""}`}
-                  title={row.title}
-                  onClick={() => selectFeature(row.id)}
+                  className={`ws-home-feature-row${selected?.id === row.id ? " active" : ""}`}
                 >
-                  <span className="ws-home-feature-title">{row.title}</span>
-                </button>
+                  <button
+                    type="button"
+                    className="ws-home-feature-item"
+                    title={row.title}
+                    onClick={() => selectFeature(row.id)}
+                  >
+                    <span className="ws-home-feature-title">{row.title}</span>
+                  </button>
+                  <form
+                    action={deleteRequest}
+                    onSubmit={(event) => {
+                      if (!window.confirm("Delete this feature?")) event.preventDefault();
+                    }}
+                  >
+                    <input type="hidden" name="requestId" value={row.id} />
+                    <input type="hidden" name="next" value="/dashboard" />
+                    <button
+                      className="ws-feature-del"
+                      type="submit"
+                      title="Delete feature"
+                      aria-label={`Delete ${row.title}`}
+                    >
+                      ×
+                    </button>
+                  </form>
+                </div>
               ))
             )}
           </div>
@@ -169,20 +116,12 @@ export function WorkspaceChat({
 
       <main className="ws-home-main ws-home-chat">
         {errorMessage && (
-          <p className="error" style={{ margin: 0 }}>
+          <p className="error" style={{ margin: "12px 20px 0" }}>
             {errorMessage}
           </p>
         )}
         {selected ? (
           <>
-            <div className="ws-home-chat-head">
-              <div className="ws-home-chat-head-inner">
-                <div className="ws-home-chat-title">{selected.title}</div>
-                <Link href={`/requests/${selected.id}`} className="btn secondary small">
-                  Open feature
-                </Link>
-              </div>
-            </div>
             <div ref={scrollRef} className="ws-home-chat-scroll disc-thread ws-chat-thread">
               <div className="disc-turn disc-turn-user disc-turn-first">
                 <div className="disc-bubble disc-bubble-request">{selected.description}</div>
@@ -220,25 +159,18 @@ export function WorkspaceChat({
               )}
               <div className="disc-turn disc-turn-agent ws-chat-outputs">
                 <div className="disc-bubble disc-bubble-agent ws-chat-output-bubble">
-                  <div className="ws-outputs-groups">
-                    {selected.outputGroups.map((group) => (
-                      <div key={group.key} className="ws-chat-group">
-                        <span className="ws-chat-group-label">{group.label}</span>
-                        <div className="ws-chat-pills">
-                          {group.items.map((item) =>
-                            item.available ? (
-                              <Link key={item.kind} href={item.href} className="ws-output-pill">
-                                {item.label}
-                              </Link>
-                            ) : (
-                              <span key={item.kind} className="ws-output-pill disabled" aria-disabled="true">
-                                {item.label}
-                              </span>
-                            )
-                          )}
-                        </div>
-                      </div>
-                    ))}
+                  <div className="ws-chat-pills">
+                    {selected.outputs.map((item) =>
+                      item.available ? (
+                        <Link key={item.kind} href={item.href} className="ws-output-pill">
+                          {item.label}
+                        </Link>
+                      ) : (
+                        <span key={item.kind} className="ws-output-pill disabled" aria-disabled="true">
+                          {item.label}
+                        </span>
+                      )
+                    )}
                   </div>
                 </div>
               </div>

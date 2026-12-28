@@ -1,5 +1,4 @@
 import { requireUser } from "@/lib/guards";
-import { listAttention } from "@/lib/attention";
 import { db } from "@/lib/db";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { NewRequestChat } from "@/components/NewRequestChat";
@@ -69,7 +68,7 @@ export default async function Workspace(props: {
     });
   }
 
-  const [repos, outputs, requests, alerts, unreadNotifications] = await Promise.all([
+  const [repos, outputs, requests] = await Promise.all([
     listCompanyRepos(user.companyId),
     listWorkspaceOutputs(user.companyId),
     db.request.findMany({
@@ -95,15 +94,6 @@ export default async function Workspace(props: {
         artefacts: { select: { kind: true } },
       },
     }),
-    listAttention(user.companyId).catch(() => []),
-    db.notification
-      .findMany({
-        where: { companyId: user.companyId, readAt: null },
-        orderBy: { createdAt: "desc" },
-        take: 8,
-        select: { id: true, title: true, body: true, href: true },
-      })
-      .catch(() => []),
   ]);
   const names = repos.map((repo) => repo.fullName);
   const activeRepo =
@@ -169,6 +159,9 @@ export default async function Workspace(props: {
         available: true,
       })),
     ];
+    const orderedOutputs = OUTPUT_GROUP_ORDER.flatMap((group) =>
+      outputs.filter((item) => outputGroupForKind(item.kind) === group)
+    );
     return {
       id: row.id,
       title: row.title,
@@ -182,11 +175,7 @@ export default async function Workspace(props: {
         options: parseList(turn.options),
         recommendation: turn.recommendation ?? "",
       })),
-      outputGroups: OUTPUT_GROUP_ORDER.map((group) => ({
-        key: group,
-        label: OUTPUT_GROUPS[group].label,
-        items: outputs.filter((item) => outputGroupForKind(item.kind) === group),
-      })).filter((group) => group.items.length > 0),
+      outputs: orderedOutputs,
     };
   });
   const initialFeatureId =
@@ -320,13 +309,6 @@ export default async function Workspace(props: {
       {ready ? (
         <WorkspaceChat
           features={chatFeatures}
-          alertRequests={alerts.map((row) => ({ id: row.id, title: row.title }))}
-          notifications={unreadNotifications.map((item) => ({
-            id: item.id,
-            title: item.title,
-            body: item.body,
-            href: item.href,
-          }))}
           initialFeatureId={initialFeatureId}
           defaultRepo={activeRepo}
           deepgramEnabled={features.deepgram}
