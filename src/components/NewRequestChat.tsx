@@ -32,11 +32,13 @@ export function NewRequestChat({
   deepgramEnabled,
   initialMessage = "",
   compact = false,
+  stayOnHome = false,
 }: {
   defaultRepo: string | null;
   deepgramEnabled: boolean;
   initialMessage?: string;
   compact?: boolean;
+  stayOnHome?: boolean;
 }) {
   const [message, setMessage] = useState(initialMessage);
   const [sent, setSent] = useState<string | null>(null);
@@ -249,6 +251,7 @@ export function NewRequestChat({
         }}
       >
         <input type="hidden" name="title" value={title} />
+        {stayOnHome && <input type="hidden" name="next" value="dashboard" />}
         {defaultRepo && <input type="hidden" name="repoFullName" value={defaultRepo} />}
         <div className="nr-box">
           <textarea

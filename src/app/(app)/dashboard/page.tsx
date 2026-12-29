@@ -79,6 +79,7 @@ export default async function Workspace(props: {
         title: true,
         description: true,
         discoveryState: true,
+        discoveryBrief: true,
         discoveryTurns: {
           orderBy: { createdAt: "asc" },
           select: {
@@ -88,6 +89,8 @@ export default async function Workspace(props: {
             reason: true,
             options: true,
             recommendation: true,
+            stakeholder: true,
+            suggestedStakeholders: true,
           },
         },
         featureChanges: { select: { kind: true, summary: true } },
@@ -167,6 +170,7 @@ export default async function Workspace(props: {
       title: row.title,
       description: row.description.replace(/\s+/g, " ").trim() || row.title,
       discoveryState: row.discoveryState,
+      brief: row.discoveryBrief ?? "",
       turns: row.discoveryTurns.map((turn) => ({
         id: turn.id,
         role: turn.role,
@@ -174,6 +178,8 @@ export default async function Workspace(props: {
         reason: turn.reason ?? "",
         options: parseList(turn.options),
         recommendation: turn.recommendation ?? "",
+        stakeholder: turn.stakeholder ?? "",
+        suggestedStakeholders: parseList(turn.suggestedStakeholders),
       })),
       outputs: orderedOutputs,
     };

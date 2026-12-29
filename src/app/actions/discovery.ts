@@ -103,7 +103,9 @@ export async function askNextQuestion(formData: FormData): Promise<void> {
 
   await advanceDiscovery(requestId, user.companyId, request);
   revalidatePath(`/requests/${requestId}`);
-  redirect(`/requests/${requestId}`);
+  revalidatePath("/dashboard");
+  const next = String(formData.get("next") ?? "");
+  redirect(next === "dashboard" ? `/dashboard?feature=${requestId}` : `/requests/${requestId}`);
 }
 
 /** Stakeholder answer. Persists it, then asks the next question immediately. */
@@ -138,6 +140,7 @@ export async function answerDiscovery(
   const refreshed = await loadDiscovery(requestId, user.companyId);
   await advanceDiscovery(requestId, user.companyId, refreshed);
   revalidatePath(`/requests/${requestId}`);
+  revalidatePath("/dashboard");
   return { saved: true };
 }
 
@@ -148,8 +151,9 @@ export async function confirmDiscovery(formData: FormData): Promise<void> {
   const request = await loadDiscovery(requestId, user.companyId);
   if (!request) redirect("/requests");
 
+  const next = String(formData.get("next") ?? "");
   if (request.discoveryState !== "ready" || request.discoveryBrief.trim().length < 10) {
-    redirect(`/requests/${requestId}`);
+    redirect(next === "dashboard" ? `/dashboard?feature=${requestId}` : `/requests/${requestId}`);
   }
 
   await db.request.update({
@@ -164,6 +168,7 @@ export async function confirmDiscovery(formData: FormData): Promise<void> {
   await startProposal(requestId, { force: true });
 
   revalidatePath(`/requests/${requestId}`);
-  redirect(`/requests/${requestId}`);
+  revalidatePath("/dashboard");
+  redirect(next === "dashboard" ? `/dashboard?feature=${requestId}` : `/requests/${requestId}`);
 }
 

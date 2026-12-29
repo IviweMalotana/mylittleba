@@ -96,5 +96,12 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   }
 
   revalidatePath("/dashboard");
-  return NextResponse.redirect(new URL(`/requests/${request.id}`, env.APP_URL), 303);
+  const next = String(form.get("next") ?? "");
+  return NextResponse.redirect(
+    new URL(
+      next === "dashboard" ? `/dashboard?feature=${request.id}` : `/requests/${request.id}`,
+      env.APP_URL
+    ),
+    303
+  );
 }
