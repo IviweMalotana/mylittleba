@@ -106,17 +106,18 @@ runs the agent pipeline.
   job completion also raise notifications. A workspace has one GitHub repo,
   one Jira site and one Figma file — Settings is the connections hub and has
   no separate Repositories panel.
-- The shell is Home, Priorities, Delivery, Activity (plus Admin for platform
-  admins). Settings lives in the workspace info popup next to the workspace
-  name, alongside baseline outputs and the AI key. There are no separate Inbox,
-  Library or Automations pages. Home (`/dashboard`) is the workspace chat: a
-  scrollable feature list plus Needs attention (waiting requests and unread
-  notifications, cleared with the mark-handled action) on the left, and the
-  selected feature's conversation as speech bubbles on the right, with grouped
-  selectable output pill bubbles that open each output and a chat composer for
-  new changes at the bottom. A feature page (`/requests/[id]`) is a lifecycle
-  page: Conversation (with outputs as chat bubbles) -> Build & verify -> Launch
-  readiness. Grouping metadata lives in `src/lib/output-groups.ts`.
+- The shell is a full-height left sidebar plus full-height main area (no top
+  bar): brand, workspace name + "Workspace info" popup (baseline outputs, AI
+  key, Settings link), New feature button, scrollable feature history with
+  hover delete, nav (Home, Priorities, Delivery, Activity; Admin/Console for
+  platform admins), and the user row. Mobile uses a top bar with a drawer.
+  Home (`/dashboard`) is the only feature view: blank new-chat composer unless
+  `?feature=<id>` is selected; the composer answers the selected feature's
+  current discovery question inline, then shows confirm-brief, generation,
+  BRD approval, retry and flat selectable output bubbles. `/requests/[id]`
+  redirects to `/dashboard?feature=<id>`; output detail pages stay under
+  `/requests/[id]/changes/[kind]` and `/requests/[id]/ba/[kind]`. Feature
+  switching on Home is client-side via the `mlb:feature` window event.
 - UI copy stays minimal: no explanatory/hero paragraphs, hints or duplicate
   sub-text on pages ? labels, statuses and data only. Chat composers use a
   rounded bubble input (Enter sends, Shift+Enter newline, auto-growing); the
