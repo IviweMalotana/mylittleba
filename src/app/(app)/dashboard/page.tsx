@@ -322,29 +322,29 @@ export default async function Workspace(props: {
     </>
   );
 
+  if (ready) {
+    return (
+      <WorkspaceChat
+        features={chatFeatures}
+        initialFeatureId={initialFeatureId}
+        defaultRepo={activeRepo}
+        deepgramEnabled={features.deepgram}
+        initialMessage={initialMessage}
+        errorMessage={errorMessage}
+      />
+    );
+  }
+
   return (
     <div className="ws-shell">
-      {ready ? (
-        <WorkspaceChat
-          features={chatFeatures}
-          initialFeatureId={initialFeatureId}
-          defaultRepo={activeRepo}
-          deepgramEnabled={features.deepgram}
-          initialMessage={initialMessage}
-          errorMessage={errorMessage}
-        />
-      ) : (
-        <div className="ws-home ws-setup-page">
-          {stage === "sync" && syncRunning && <AutoRefresh intervalMs={2500} />}
-          <main className="ws-home-main">
-            <div className="ws-chat-head">
-              <p className="eyebrow" style={{ margin: 0 }}>{eyebrow}</p>
-              <h1>{heading}</h1>
-            </div>
-            {setupNotice}
-          </main>
+      <div className="ws-setup-page">
+        {stage === "sync" && syncRunning && <AutoRefresh intervalMs={2500} />}
+        <div className="ws-chat-head">
+          <p className="eyebrow" style={{ margin: 0 }}>{eyebrow}</p>
+          <h1>{heading}</h1>
         </div>
-      )}
+        {setupNotice}
+      </div>
     </div>
   );
 }
