@@ -4933,6 +4933,8 @@ a.ws-output-pill:active {
   padding: 0;
   background: #fff;
   overflow: hidden;
+  display: flex;
+  flex-direction: column;
 }
 
 .app-main .page,
@@ -4949,10 +4951,10 @@ a.ws-output-pill:active {
 
 /* Home chat page */
 .ws-chat-page {
-  height: 100%;
+  flex: 1 1 auto;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  min-height: 0;
   background: #fff;
 }
 
