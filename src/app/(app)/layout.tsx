@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { countAttention } from "@/lib/attention";
 import { unreadNotificationCount } from "@/lib/notifications";
 import { AppShell } from "@/components/AppShell";
+import { WorkspaceHeader } from "@/components/WorkspaceHeader";
 
 function initials(name: string | null, email: string): string {
   const base = (name || email).trim();
@@ -14,11 +15,19 @@ function initials(name: string | null, email: string): string {
 
 export default async function AppLayout({ children }: { children: ReactNode }) {
   const user = await requireUser();
-  const [company, attentionCount, notificationCount, memberships, notifications] = await Promise.all([
+  const [company, features, attentionCount, notificationCount, memberships, notifications] = await Promise.all([
     db.company.findUnique({
       where: { id: user.companyId },
       select: { name: true, deletionScheduledFor: true, deletionRequestedAt: true, githubDefaultRepo: true },
     }),
+    db.request
+      .findMany({
+        where: { companyId: user.companyId },
+        orderBy: { updatedAt: "desc" },
+        take: 60,
+        select: { id: true, title: true },
+      })
+      .catch(() => []),
     countAttention(user.companyId),
     unreadNotificationCount(user.companyId),
     db.membership
@@ -72,6 +81,8 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       }))}
       isAdmin={user.isPlatformAdmin}
       deletionScheduledFor={company?.deletionScheduledFor ?? null}
+      features={features}
+      workspaceSlot={<WorkspaceHeader compact />}
     >
       {children}
     </AppShell>

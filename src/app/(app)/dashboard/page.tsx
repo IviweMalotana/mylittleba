@@ -1,8 +1,8 @@
 import { requireUser } from "@/lib/guards";
 import { db } from "@/lib/db";
+import { can } from "@/lib/auth";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { NewRequestChat } from "@/components/NewRequestChat";
-import { WorkspaceHeader } from "@/components/WorkspaceHeader";
 import { features } from "@/lib/env";
 import { ensureReposBackfilled, listCompanyRepos } from "@/lib/repos";
 import { listUserRepos } from "@/lib/github";
@@ -78,8 +78,16 @@ export default async function Workspace(props: {
         id: true,
         title: true,
         description: true,
+        status: true,
         discoveryState: true,
         discoveryBrief: true,
+        brd: { select: { narrative: true } },
+        events: {
+          where: { level: "error" },
+          orderBy: { createdAt: "desc" },
+          take: 1,
+          select: { message: true },
+        },
         discoveryTurns: {
           orderBy: { createdAt: "asc" },
           select: {
@@ -182,12 +190,17 @@ export default async function Workspace(props: {
         suggestedStakeholders: parseList(turn.suggestedStakeholders),
       })),
       outputs: orderedOutputs,
+      awaitingBrd: row.status === "AWAITING_APPROVAL" && Boolean(row.brd?.narrative),
+      brdNarrative: row.brd?.narrative ?? "",
+      failed: row.status === "FAILED",
+      failureMessage: row.events[0]?.message ?? "",
+      canRun: can.runPipeline(user.role),
     };
   });
   const initialFeatureId =
     searchParams?.feature && chatFeatures.some((row) => row.id === searchParams.feature)
       ? searchParams.feature
-      : chatFeatures[0]?.id ?? null;
+      : null;
 
   const errorMessage =
     searchParams?.error ??
@@ -311,7 +324,6 @@ export default async function Workspace(props: {
 
   return (
     <div className="ws-shell">
-      <WorkspaceHeader />
       {ready ? (
         <WorkspaceChat
           features={chatFeatures}
@@ -322,7 +334,7 @@ export default async function Workspace(props: {
           errorMessage={errorMessage}
         />
       ) : (
-        <div className="ws-home">
+        <div className="ws-home ws-setup-page">
           {stage === "sync" && syncRunning && <AutoRefresh intervalMs={2500} />}
           <main className="ws-home-main">
             <div className="ws-chat-head">

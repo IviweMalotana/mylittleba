@@ -3,7 +3,6 @@ import { requireUser } from "@/lib/guards";
 import { db } from "@/lib/db";
 import { can } from "@/lib/auth";
 import { statusLabel } from "@/lib/pipeline-view";
-import { WorkspaceHeader } from "@/components/WorkspaceHeader";
 import { savePrioritisationAction } from "@/app/actions/ba-workspace";
 
 export const dynamic = "force-dynamic";
@@ -66,22 +65,10 @@ export default async function PrioritiesPage() {
 
   return (
     <div className="ws-shell">
-      <WorkspaceHeader compact />
       <div className="page">
         <header className="page-head">
-          <div>
-            <p className="eyebrow">Workspace overview</p>
-            <h1>Priorities &amp; all features</h1>
-            <p className="small muted" style={{ margin: "8px 0 0", maxWidth: 720 }}>
-              One view of every request: status, roadmap decision, value/risk/confidence score and
-              the outputs attached to {company?.name ?? "this workspace"}.
-            </p>
-          </div>
-          <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-            <Link href="/dashboard" className="btn secondary small">Open workspace</Link>
-            <Link href="/delivery" className="btn secondary small">Delivery board</Link>
-          </div>
-        </header>
+        <h1>Priorities</h1>
+      </header>
 
         <section className="ba-priority-stats" aria-label="Feature counts">
           <div className="ba-priority-stat"><span>All features</span><strong>{counts.all}</strong></div>

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useFormState, useFormStatus } from "react-dom";
 import { useRouter } from "next/navigation";
-import { deleteRequest } from "@/app/actions/requests";
+import { decideBrd, retryProposal } from "@/app/actions/requests";
 import {
   answerDiscovery,
   askNextQuestion,
@@ -39,6 +39,11 @@ export interface ChatFeature {
   brief: string;
   turns: ChatTurn[];
   outputs: ChatOutputItem[];
+  awaitingBrd: boolean;
+  brdNarrative: string;
+  failed: boolean;
+  failureMessage: string;
+  canRun: boolean;
 }
 
 const DEFAULT_STAKEHOLDERS = [
@@ -105,9 +110,11 @@ function ReplyForm({
     undefined
   );
   const textRef = useRef<HTMLTextAreaElement | null>(null);
+  const savedRef = useRef(false);
 
   useEffect(() => {
-    if (state?.saved) {
+    if (state?.saved && !savedRef.current) {
+      savedRef.current = true;
       setDraft("");
       router.refresh();
     }
@@ -183,15 +190,14 @@ export function WorkspaceChat({
   errorMessage: string | null;
 }) {
   const router = useRouter();
-  const [selectedId, setSelectedId] = useState<string | null>(initialFeatureId);
   const [draft, setDraft] = useState("");
   const [answerAs, setAnswerAs] = useState("");
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   const selected =
-    selectedId === null
+    initialFeatureId === null
       ? null
-      : features.find((feature) => feature.id === selectedId) ?? null;
+      : features.find((feature) => feature.id === initialFeatureId) ?? null;
   const last = selected && selected.turns.length > 0 ? selected.turns[selected.turns.length - 1] : null;
   const awaitingAnswer = Boolean(
     selected &&
@@ -204,6 +210,8 @@ export function WorkspaceChat({
   const generating = Boolean(
     selected &&
       confirmed &&
+      !selected.awaitingBrd &&
+      !selected.failed &&
       !selected.outputs.some((item) => !item.kind.startsWith("ba-") && item.available)
   );
 
@@ -218,15 +226,15 @@ export function WorkspaceChat({
   );
 
   useEffect(() => {
-    if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-  }, [selected?.id, selected?.turns.length, selected?.discoveryState]);
-
-  useEffect(() => {
     setDraft("");
     setAnswerAs(last?.stakeholder || "");
-    // Reset the reply box when switching conversation or moving to the next question.
+    // Reset the reply box when switching feature or moving to the next question.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected?.id, last?.id]);
+
+  useEffect(() => {
+    if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+  }, [selected?.id, selected?.turns.length, selected?.discoveryState, selected?.awaitingBrd]);
 
   useEffect(() => {
     if (!generating) return;
@@ -234,217 +242,176 @@ export function WorkspaceChat({
     return () => clearInterval(timer);
   }, [generating, router]);
 
-  function writeFeatureUrl(id: string | null) {
-    try {
-      const url = new URL(window.location.href);
-      if (id) url.searchParams.set("feature", id);
-      else url.searchParams.delete("feature");
-      window.history.replaceState(null, "", url.toString());
-    } catch {
-      /* ignore */
-    }
-  }
-
-  function selectFeature(id: string) {
-    setSelectedId(id);
-    writeFeatureUrl(id);
-  }
-
-  function startNewFeature() {
-    setSelectedId(null);
-    writeFeatureUrl(null);
-  }
-
   return (
-    <div className="ws-home ws-home-ready">
-      <aside className="ws-home-side">
-        <button
-          type="button"
-          className={`ws-new-feature${selected ? "" : " active"}`}
-          onClick={startNewFeature}
-        >
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden>
-            <path d="M12 5v14M5 12h14" />
-          </svg>
-          <span>New feature</span>
-        </button>
-        <section className="ws-home-side-card grow" aria-label="Features">
-          <div className="ws-home-side-head">
-            <strong>Features</strong>
-            <span>{features.length}</span>
-          </div>
-          <div className="ws-home-feature-scroll">
-            {features.length === 0 ? (
-              <p className="small muted" style={{ margin: "0 8px" }}>No features yet.</p>
-            ) : (
-              features.map((row) => (
-                <div
-                  key={row.id}
-                  className={`ws-home-feature-row${selected?.id === row.id ? " active" : ""}`}
-                >
-                  <button
-                    type="button"
-                    className="ws-home-feature-item"
-                    title={row.title}
-                    onClick={() => selectFeature(row.id)}
-                  >
-                    <span className="ws-home-feature-title">{row.title}</span>
-                  </button>
-                  <form
-                    action={deleteRequest}
-                    onSubmit={(event) => {
-                      if (!window.confirm("Delete this feature?")) event.preventDefault();
-                    }}
-                  >
-                    <input type="hidden" name="requestId" value={row.id} />
-                    <input type="hidden" name="next" value="/dashboard" />
-                    <button
-                      className="ws-feature-del"
-                      type="submit"
-                      title="Delete feature"
-                      aria-label={`Delete ${row.title}`}
-                    >
-                      ×
-                    </button>
-                  </form>
-                </div>
-              ))
-            )}
-          </div>
-        </section>
-      </aside>
+    <div className={`ws-chat-page${selected ? "" : " is-new"}`}>
+      {errorMessage && (
+        <p className="error ws-chat-error">{errorMessage}</p>
+      )}
 
-      <main className="ws-home-main ws-home-chat">
-        {errorMessage && (
-          <p className="error" style={{ margin: "12px 20px 0" }}>
-            {errorMessage}
-          </p>
-        )}
-        {selected ? (
-          <>
-            <div ref={scrollRef} className="ws-home-chat-scroll disc-thread ws-chat-thread">
-              <div className="disc-turn disc-turn-user disc-turn-first">
-                <div className="disc-bubble disc-bubble-request">{selected.description}</div>
-              </div>
-              {selected.turns.map((turn) => {
-                const isAgent = turn.role === "agent";
-                const isLatest = turn.id === last?.id;
-                const canPick = isAgent && isLatest && awaitingAnswer;
-                return (
-                  <div
-                    key={turn.id}
-                    className={`disc-turn ${isAgent ? "disc-turn-agent" : "disc-turn-user"}`}
-                  >
-                    <div className={`disc-bubble ${isAgent ? "disc-bubble-agent" : "disc-bubble-user"}`}>
-                      {turn.content}
-                      {isAgent && turn.reason && <p className="disc-reason">{turn.reason}</p>}
-                      {isAgent && turn.options.length > 0 && (
-                        <div className="disc-option-list" style={{ marginTop: 10 }}>
-                          {canPick ? (
-                            turn.options.map((option, index) => (
-                              <button
-                                key={`${turn.id}-${index}`}
-                                type="button"
-                                className={`disc-option${turn.recommendation === option ? " recommended" : ""}`}
-                                onClick={() => setDraft(option)}
-                              >
-                                {option}
-                              </button>
-                            ))
-                          ) : (
-                            turn.options.map((option, index) => (
-                              <span
-                                key={`${turn.id}-${index}`}
-                                className={`disc-option${turn.recommendation === option ? " recommended" : ""}`}
-                              >
-                                {option}
-                              </span>
-                            ))
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-              {(readyToConfirm || confirmed) && selected.brief.trim() && (
-                <div className="disc-turn disc-turn-agent">
-                  <div className="disc-bubble disc-bubble-agent disc-bubble-brief">
-                    {selected.brief}
-                  </div>
-                </div>
-              )}
-              {confirmed && (
-                <div className="disc-turn disc-turn-agent ws-chat-outputs">
-                  <div className="disc-bubble disc-bubble-agent ws-chat-output-bubble">
-                    {generating && (
-                      <div className="ws-chat-generating">
-                        <span className="ws-spinner" aria-hidden />
-                        <span>Generating…</span>
+      {selected ? (
+        <>
+          <div ref={scrollRef} className="ws-chat-scroll disc-thread ws-chat-thread">
+            <div className="disc-turn disc-turn-user disc-turn-first">
+              <div className="disc-bubble disc-bubble-request">{selected.description}</div>
+            </div>
+            {selected.turns.map((turn) => {
+              const isAgent = turn.role === "agent";
+              const isLatest = turn.id === last?.id;
+              const canPick = isAgent && isLatest && awaitingAnswer;
+              return (
+                <div
+                  key={turn.id}
+                  className={`disc-turn ${isAgent ? "disc-turn-agent" : "disc-turn-user"}`}
+                >
+                  <div className={`disc-bubble ${isAgent ? "disc-bubble-agent" : "disc-bubble-user"}`}>
+                    {turn.content}
+                    {isAgent && turn.reason && <p className="disc-reason">{turn.reason}</p>}
+                    {isAgent && turn.options.length > 0 && (
+                      <div className="disc-option-list" style={{ marginTop: 10 }}>
+                        {canPick ? (
+                          turn.options.map((option, index) => (
+                            <button
+                              key={`${turn.id}-${index}`}
+                              type="button"
+                              className={`disc-option${turn.recommendation === option ? " recommended" : ""}`}
+                              onClick={() => setDraft(option)}
+                            >
+                              {option}
+                            </button>
+                          ))
+                        ) : (
+                          turn.options.map((option, index) => (
+                            <span
+                              key={`${turn.id}-${index}`}
+                              className={`disc-option${turn.recommendation === option ? " recommended" : ""}`}
+                            >
+                              {option}
+                            </span>
+                          ))
+                        )}
                       </div>
                     )}
-                    <div className="ws-chat-pills">
-                      {selected.outputs.map((item) =>
-                        item.available ? (
-                          <Link key={item.kind} href={item.href} className="ws-output-pill">
-                            {item.label}
-                          </Link>
-                        ) : (
-                          <span key={item.kind} className="ws-output-pill disabled" aria-disabled="true">
-                            {item.label}
-                          </span>
-                        )
-                      )}
-                    </div>
                   </div>
                 </div>
-              )}
-            </div>
-          </>
-        ) : (
-          <div className="ws-home-newchat">
-            <NewRequestChat
-              defaultRepo={defaultRepo}
-              deepgramEnabled={deepgramEnabled}
-              initialMessage={initialMessage}
-              compact
-              stayOnHome
-            />
-          </div>
-        )}
+              );
+            })}
 
-        {selected && awaitingAnswer && last && (
-          <div className="ws-home-composer">
-            <ReplyForm
-              key={`${selected.id}:${last.id}`}
-              requestId={selected.id}
-              draft={draft}
-              setDraft={setDraft}
-              answerAs={answerAs}
-              setAnswerAs={setAnswerAs}
-              choices={choices}
-            />
+            {(readyToConfirm || confirmed) && selected.brief.trim() && (
+              <div className="disc-turn disc-turn-agent">
+                <div className="disc-bubble disc-bubble-agent disc-bubble-brief">
+                  {selected.brief}
+                </div>
+              </div>
+            )}
+
+            {selected.failed && (
+              <div className="disc-turn disc-turn-agent">
+                <div className="disc-bubble disc-bubble-agent ws-chat-failed">
+                  <strong>Generation failed</strong>
+                  {selected.failureMessage && (
+                    <p className="small error-text" style={{ margin: "6px 0 0" }}>
+                      {selected.failureMessage}
+                    </p>
+                  )}
+                  {selected.canRun && (
+                    <form action={retryProposal} style={{ marginTop: 10 }}>
+                      <input type="hidden" name="requestId" value={selected.id} />
+                      <PendingButton idle="Retry generation" busy="Retrying…" className="btn small" />
+                    </form>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {selected.awaitingBrd && selected.brdNarrative && (
+              <div className="disc-turn disc-turn-agent">
+                <div className="disc-bubble disc-bubble-agent ws-chat-brd">
+                  <p className="ws-chat-brd-text">{selected.brdNarrative}</p>
+                  {selected.canRun && (
+                    <form action={decideBrd} className="ws-chat-brd-actions">
+                      <input type="hidden" name="requestId" value={selected.id} />
+                      <button className="btn small" type="submit" name="decision" value="ACCEPTED">
+                        Approve brief
+                      </button>
+                      <button className="btn secondary small" type="submit" name="decision" value="REJECTED">
+                        Reject
+                      </button>
+                    </form>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {confirmed && !selected.failed && !selected.awaitingBrd && (
+              <div className="disc-turn disc-turn-agent ws-chat-outputs">
+                <div className="disc-bubble disc-bubble-agent ws-chat-output-bubble">
+                  {generating && (
+                    <div className="ws-chat-generating">
+                      <span className="ws-spinner" aria-hidden />
+                      <span>Generating…</span>
+                    </div>
+                  )}
+                  <div className="ws-chat-pills">
+                    {selected.outputs.map((item) =>
+                      item.available ? (
+                        <Link key={item.kind} href={item.href} className="ws-output-pill">
+                          {item.label}
+                        </Link>
+                      ) : (
+                        <span key={item.kind} className="ws-output-pill disabled" aria-disabled="true">
+                          {item.label}
+                        </span>
+                      )
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
-        )}
-        {selected && readyToConfirm && (
-          <div className="ws-home-composer">
-            <form action={confirmDiscovery} className="ws-confirm-bar">
-              <input type="hidden" name="requestId" value={selected.id} />
-              <input type="hidden" name="next" value="dashboard" />
-              <PendingButton idle="Confirm brief & generate change pack" busy="Starting…" />
-            </form>
-          </div>
-        )}
-        {selected && !last && !readyToConfirm && !confirmed && (
-          <div className="ws-home-composer">
-            <form action={askNextQuestion} className="ws-confirm-bar">
-              <input type="hidden" name="requestId" value={selected.id} />
-              <input type="hidden" name="next" value="dashboard" />
-              <PendingButton idle="Start interview" busy="Starting…" />
-            </form>
-          </div>
-        )}
-      </main>
+
+          {awaitingAnswer && last && (
+            <div className="ws-chat-composer">
+              <ReplyForm
+                key={`${selected.id}:${last.id}`}
+                requestId={selected.id}
+                draft={draft}
+                setDraft={setDraft}
+                answerAs={answerAs}
+                setAnswerAs={setAnswerAs}
+                choices={choices}
+              />
+            </div>
+          )}
+          {readyToConfirm && (
+            <div className="ws-chat-composer">
+              <form action={confirmDiscovery} className="ws-confirm-bar">
+                <input type="hidden" name="requestId" value={selected.id} />
+                <input type="hidden" name="next" value="dashboard" />
+                <PendingButton idle="Confirm brief & generate change pack" busy="Starting…" />
+              </form>
+            </div>
+          )}
+          {!last && !readyToConfirm && !confirmed && !selected.failed && (
+            <div className="ws-chat-composer">
+              <form action={askNextQuestion} className="ws-confirm-bar">
+                <input type="hidden" name="requestId" value={selected.id} />
+                <input type="hidden" name="next" value="dashboard" />
+                <PendingButton idle="Start interview" busy="Starting…" />
+              </form>
+            </div>
+          )}
+        </>
+      ) : (
+        <div className="ws-new-chat-center">
+          <NewRequestChat
+            defaultRepo={defaultRepo}
+            deepgramEnabled={deepgramEnabled}
+            initialMessage={initialMessage}
+            compact
+            stayOnHome
+          />
+        </div>
+      )}
     </div>
   );
 }
