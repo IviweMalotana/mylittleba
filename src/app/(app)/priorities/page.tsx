@@ -1,11 +1,23 @@
-import Link from "next/link";
 import { requireUser } from "@/lib/guards";
 import { db } from "@/lib/db";
 import { can } from "@/lib/auth";
 import { statusLabel } from "@/lib/pipeline-view";
-import { savePrioritisationAction } from "@/app/actions/ba-workspace";
+import { OUTPUT_GROUP_ORDER, outputGroupForKind } from "@/lib/output-groups";
+import { featureChangeKindLabel } from "@/lib/feature-changes";
+import { FeaturesTable, type FeatureOutputLink, type FeatureRow } from "@/components/FeaturesTable";
 
 export const dynamic = "force-dynamic";
+
+const CHANGE_KINDS = ["design", "uml", "stories", "tests", "bugs", "code", "release"] as const;
+
+const BA_OUTPUTS: Array<{ kind: string; label: string; href: string }> = [
+  { kind: "ba-business-case", label: "Business case", href: "/ba/business-case" },
+  { kind: "ba-compliance", label: "Compliance & risk", href: "/ba/compliance" },
+  { kind: "ba-systems", label: "Systems & process", href: "/ba/systems" },
+  { kind: "ba-measurement", label: "Measurement plan", href: "/ba/measurement" },
+  { kind: "ba-adoption", label: "Change & adoption", href: "/ba/adoption" },
+  { kind: "ba-uat", label: "UAT pack", href: "/ba/uat" },
+];
 
 function parseDeps(raw: string | null | undefined): string[] {
   if (!raw) return [];
@@ -17,14 +29,6 @@ function parseDeps(raw: string | null | undefined): string[] {
   }
 }
 
-function decisionOrder(value: string | null | undefined): number {
-  if (value === "NOW") return 0;
-  if (value === "NEXT") return 1;
-  if (value === "LATER") return 2;
-  if (value === "NO") return 3;
-  return 4;
-}
-
 function scoreOf(decision: { value: number | null; risk: number | null; confidence: number | null } | null) {
   if (!decision?.value || !decision?.risk || !decision?.confidence) return null;
   return Math.round(((decision.value * decision.confidence) / decision.risk) * 10) / 10;
@@ -32,144 +36,83 @@ function scoreOf(decision: { value: number | null; risk: number | null; confiden
 
 export default async function PrioritiesPage() {
   const user = await requireUser();
-  const [requests, company] = await Promise.all([
-    db.request.findMany({
-      where: { companyId: user.companyId },
-      orderBy: { updatedAt: "desc" },
-      select: {
-        id: true,
-        title: true,
-        description: true,
-        status: true,
-        updatedAt: true,
-        productDecision: true,
-        _count: { select: { featureChanges: true } },
-      },
-    }),
-    db.company.findUnique({ where: { id: user.companyId }, select: { name: true } }),
-  ]);
-  const canManage = can.runPipeline(user.role);
-  const sorted = [...requests].sort((a, b) => {
-    const byDecision =
-      decisionOrder(a.productDecision?.decision) - decisionOrder(b.productDecision?.decision);
-    return byDecision || b.updatedAt.getTime() - a.updatedAt.getTime();
+  const requests = await db.request.findMany({
+    where: { companyId: user.companyId },
+    orderBy: { updatedAt: "desc" },
+    select: {
+      id: true,
+      title: true,
+      description: true,
+      status: true,
+      createdAt: true,
+      updatedAt: true,
+      productDecision: true,
+      featureChanges: { select: { kind: true, summary: true } },
+      build: { select: { branch: true } },
+      pullReq: { select: { number: true, url: true, title: true } },
+      checks: { select: { passed: true } },
+    },
   });
-  const counts = {
-    all: requests.length,
-    now: requests.filter((r) => r.productDecision?.decision === "NOW").length,
-    next: requests.filter((r) => r.productDecision?.decision === "NEXT").length,
-    later: requests.filter((r) => r.productDecision?.decision === "LATER").length,
-    no: requests.filter((r) => r.productDecision?.decision === "NO").length,
-    review: requests.filter((r) => !r.productDecision || r.productDecision.decision === "REVIEW").length,
-  };
+
+  const rows: FeatureRow[] = requests.map((request) => {
+    const changeByKind = new Map(request.featureChanges.map((item) => [item.kind, item]));
+    const outputs: FeatureOutputLink[] = [
+      ...CHANGE_KINDS.map((kind) => {
+        const change = changeByKind.get(kind);
+        return {
+          kind,
+          label: featureChangeKindLabel(kind),
+          href: `/requests/${request.id}/changes/${kind}`,
+          available: Boolean(change) && change?.summary !== "Could not generate",
+        };
+      }),
+      ...BA_OUTPUTS.map((item) => ({
+        kind: item.kind,
+        label: item.label,
+        href: `/requests/${request.id}${item.href}`,
+        available: true,
+      })),
+    ];
+    const ordered: FeatureOutputLink[] = OUTPUT_GROUP_ORDER.flatMap((group) =>
+      outputs.filter((item) => outputGroupForKind(item.kind) === group)
+    );
+    const decision = request.productDecision;
+    return {
+      id: request.id,
+      title: request.title,
+      description: request.description.replace(/\s+/g, " ").trim(),
+      status: request.status,
+      statusLabel: statusLabel(request.status),
+      decision: decision?.decision ?? "REVIEW",
+      value: decision?.value ?? 3,
+      risk: decision?.risk ?? 3,
+      confidence: decision?.confidence ?? 3,
+      score: scoreOf(decision),
+      rationale: decision?.rationale ?? "",
+      dependencies: parseDeps(decision?.dependencies),
+      updatedAt: request.updatedAt.toISOString(),
+      createdAt: request.createdAt.toISOString(),
+      outputs: ordered,
+      outputCount: ordered.filter((item) => item.available).length,
+      pr: request.pullReq
+        ? {
+            number: request.pullReq.number ?? 0,
+            url: request.pullReq.url,
+            title: request.pullReq.title ?? "",
+          }
+        : null,
+      checksPassed: request.checks.filter((check) => check.passed).length,
+      checksTotal: request.checks.length,
+    };
+  });
 
   return (
     <div className="ws-shell">
-      <div className="page">
-        <header className="page-head">
+      <header className="ft-head">
         <h1>Priorities</h1>
+        <span className="ft-head-count">{rows.length} features</span>
       </header>
-
-        <section className="ba-priority-stats" aria-label="Feature counts">
-          <div className="ba-priority-stat"><span>All features</span><strong>{counts.all}</strong></div>
-          <div className="ba-priority-stat"><span>NOW</span><strong>{counts.now}</strong></div>
-          <div className="ba-priority-stat"><span>NEXT</span><strong>{counts.next}</strong></div>
-          <div className="ba-priority-stat"><span>LATER</span><strong>{counts.later}</strong></div>
-          <div className="ba-priority-stat"><span>NO</span><strong>{counts.no}</strong></div>
-          <div className="ba-priority-stat"><span>Needs review</span><strong>{counts.review}</strong></div>
-        </section>
-
-        <div className="ba-feature-list">
-          {sorted.length === 0 ? (
-            <div className="ba-empty">
-              <strong>No features yet.</strong>
-              <p>Start a feature from the workspace and it will appear here.</p>
-            </div>
-          ) : (
-            sorted.map((request) => {
-              const decision = request.productDecision;
-              const score = scoreOf(decision);
-              const deps = parseDeps(decision?.dependencies);
-              const decisionValue = decision?.decision ?? "REVIEW";
-              return (
-                <article key={request.id} className="ba-feature-row">
-                  <div className="ba-feature-main">
-                    <div className="ba-feature-top">
-                      <span className={`badge${decisionValue === "NOW" ? " ok" : decisionValue === "NO" ? " bug" : ""}`}>
-                        {decisionValue === "REVIEW" ? "Needs review" : decisionValue}
-                      </span>
-                      <span className="badge">{statusLabel(request.status)}</span>
-                      {score !== null && <span className="badge status">Score {score}</span>}
-                      <span className="small muted">{request._count.featureChanges} outputs</span>
-                    </div>
-                    <Link href={`/requests/${request.id}`} className="ba-feature-title">
-                      {request.title}
-                    </Link>
-                    <p className="small muted ba-feature-desc">
-                      {request.description.replace(/\s+/g, " ").trim()}
-                    </p>
-                    {decision?.rationale && (
-                      <p className="small ba-feature-rationale">
-                        <strong>Why:</strong> {decision.rationale}
-                        {decision.validatedAt && (
-                          <span className="muted">
-                            {" "}· validated {decision.validatedAt.toISOString().slice(0, 10)}
-                          </span>
-                        )}
-                      </p>
-                    )}
-                    {deps.length > 0 && (
-                      <p className="small muted" style={{ margin: "4px 0 0" }}>
-                        Dependencies: {deps.join(" · ")}
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="ba-feature-actions">
-                    <Link href={`/requests/${request.id}`} className="btn secondary small">
-                      Open feature
-                    </Link>
-                    {canManage && (
-                      <details className="ba-priority-edit">
-                        <summary className="btn small">Set priority</summary>
-                        <form action={savePrioritisationAction} className="ba-priority-form">
-                          <input type="hidden" name="requestId" value={request.id} />
-                          <label>
-                            Decision
-                            <select name="decision" defaultValue={decisionValue}>
-                              <option value="REVIEW">Review</option>
-                              <option value="NOW">NOW — build next</option>
-                              <option value="NEXT">NEXT — plan soon</option>
-                              <option value="LATER">LATER — park</option>
-                              <option value="NO">NO — do not do</option>
-                            </select>
-                          </label>
-                          <div className="ba-grid-4">
-                            <label>Value<input type="number" name="value" min={1} max={5} defaultValue={decision?.value ?? 3} /></label>
-                            <label>Risk<input type="number" name="risk" min={1} max={5} defaultValue={decision?.risk ?? 3} /></label>
-                            <label>Confidence<input type="number" name="confidence" min={1} max={5} defaultValue={decision?.confidence ?? 3} /></label>
-                          </div>
-                          <label>
-                            Rationale / trade-offs
-                            <textarea name="rationale" rows={2} defaultValue={decision?.rationale ?? ""} placeholder="Why this decision, what is being traded off." />
-                          </label>
-                          <label>
-                            Dependencies (one per line)
-                            <textarea name="dependencies" rows={2} defaultValue={deps.join("\n")} />
-                          </label>
-                          <div className="row" style={{ gap: 8 }}>
-                            <button className="btn small" type="submit">Save decision</button>
-                          </div>
-                        </form>
-                      </details>
-                    )}
-                  </div>
-                </article>
-              );
-            })
-          )}
-        </div>
-      </div>
+      <FeaturesTable rows={rows} canManage={can.runPipeline(user.role)} />
     </div>
   );
 }

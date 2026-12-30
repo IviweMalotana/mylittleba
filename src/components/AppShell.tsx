@@ -10,7 +10,6 @@ import { deleteRequest } from "@/app/actions/requests";
 const NAV: ReadonlyArray<{ href: string; label: string }> = [
   { href: "/dashboard", label: "Home" },
   { href: "/priorities", label: "Priorities" },
-  { href: "/delivery", label: "Delivery" },
   { href: "/activity", label: "Activity" },
 ];
 
