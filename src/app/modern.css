@@ -5246,11 +5246,12 @@ a.ws-output-pill:active {
   font-size: 13px !important;
 }
 
-.ft-search {
-  width: 220px;
+.ft-filters .ft-search {
+  width: 220px !important;
 }
 
-.ft-status-filter {
+.ft-filters .ft-status-filter {
+  width: auto !important;
   min-width: 150px;
 }
 
@@ -5554,15 +5555,16 @@ a.ws-output-pill:active {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .ft-search {
-    width: 100%;
-  }
-
   .ft-filters {
     width: 100%;
+    flex-wrap: wrap;
   }
 
-  .ft-status-filter {
+  .ft-filters .ft-search {
+    width: 100% !important;
+  }
+
+  .ft-filters .ft-status-filter {
     flex: 1 1 auto;
   }
 }
