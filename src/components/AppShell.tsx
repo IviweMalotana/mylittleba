@@ -11,6 +11,7 @@ const NAV: ReadonlyArray<{ href: string; label: string }> = [
   { href: "/dashboard", label: "Home" },
   { href: "/priorities", label: "Priorities" },
   { href: "/activity", label: "Activity" },
+  { href: "/settings", label: "Settings" },
 ];
 
 export function AppShell({
