@@ -46,18 +46,6 @@ export interface ChatFeature {
   canRun: boolean;
 }
 
-const DEFAULT_STAKEHOLDERS = [
-  "Marketing",
-  "Finance",
-  "Operations",
-  "Support",
-  "Engineering",
-  "Design",
-  "Legal / Compliance",
-  "Product",
-  "Data",
-];
-
 function ReplySendButton() {
   const { pending } = useFormStatus();
   return (
@@ -93,16 +81,12 @@ function ReplyForm({
   requestId,
   draft,
   setDraft,
-  answerAs,
-  setAnswerAs,
-  choices,
+  stakeholder,
 }: {
   requestId: string;
   draft: string;
   setDraft: (value: string) => void;
-  answerAs: string;
-  setAnswerAs: (value: string) => void;
-  choices: string[];
+  stakeholder: string;
 }) {
   const router = useRouter();
   const [state, action] = useFormState<DiscoveryActionState, FormData>(
@@ -130,22 +114,7 @@ function ReplyForm({
   return (
     <form action={action} className="disc-answer-form ws-home-reply">
       <input type="hidden" name="requestId" value={requestId} />
-      <input type="hidden" name="stakeholder" value={answerAs} />
-      <div className="disc-stakeholder-picker">
-        <span className="disc-stakeholder-label">Answering as</span>
-        <div className="disc-stakeholder-chips">
-          {choices.map((name) => (
-            <button
-              key={name}
-              type="button"
-              className={`disc-stakeholder-chip${answerAs === name ? " active" : ""}`}
-              onClick={() => setAnswerAs(name)}
-            >
-              {name}
-            </button>
-          ))}
-        </div>
-      </div>
+      <input type="hidden" name="stakeholder" value={stakeholder} />
       <div className="disc-composer">
         <textarea
           ref={textRef}
@@ -158,9 +127,9 @@ function ReplyForm({
               if (draft.trim()) event.currentTarget.form?.requestSubmit();
             }
           }}
-          placeholder={`${answerAs || "Stakeholder"}’s answer…`}
+          placeholder="Write an answer?"
           rows={1}
-          aria-label={`${answerAs || "Stakeholder"}’s answer`}
+          aria-label="Write an answer"
           required
         />
         <ReplySendButton />
@@ -192,7 +161,6 @@ export function WorkspaceChat({
   const router = useRouter();
   const [selectedId, setSelectedId] = useState<string | null>(initialFeatureId);
   const [draft, setDraft] = useState("");
-  const [answerAs, setAnswerAs] = useState("");
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -225,19 +193,8 @@ export function WorkspaceChat({
       !selected.outputs.some((item) => !item.kind.startsWith("ba-") && item.available)
   );
 
-  const choices = Array.from(
-    new Set(
-      [
-        last?.stakeholder,
-        ...(last?.suggestedStakeholders ?? []),
-        ...DEFAULT_STAKEHOLDERS,
-      ].filter((value): value is string => Boolean(value && value.trim()))
-    )
-  );
-
   useEffect(() => {
     setDraft("");
-    setAnswerAs(last?.stakeholder || "");
     // Reset the reply box when switching feature or moving to the next question.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected?.id, last?.id]);
@@ -386,9 +343,7 @@ export function WorkspaceChat({
                 requestId={selected.id}
                 draft={draft}
                 setDraft={setDraft}
-                answerAs={answerAs}
-                setAnswerAs={setAnswerAs}
-                choices={choices}
+                stakeholder={last.stakeholder || ""}
               />
             </div>
           )}

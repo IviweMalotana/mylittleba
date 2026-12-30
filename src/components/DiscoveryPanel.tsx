@@ -73,7 +73,6 @@ export function DiscoveryPanel({
   turns: DiscoveryTurnView[];
 }) {
   const [answer, setAnswer] = useState("");
-  const [answerAs, setAnswerAs] = useState("");
   const [answerState, answerAction] = useFormState<DiscoveryActionState, FormData>(
     answerDiscovery,
     undefined
@@ -85,24 +84,6 @@ export function DiscoveryPanel({
   const answered = turns.filter((turn) => turn.role === "stakeholder").length;
   const questionCount = turns.filter((turn) => turn.role === "agent").length;
   const ready = state === "ready";
-  const stakeholderChoices = Array.from(
-    new Set(
-      [
-        last?.stakeholder,
-        ...(last?.suggestedStakeholders ?? []),
-        "Marketing",
-        "Finance",
-        "Operations",
-        "Support",
-        "Engineering",
-        "Design",
-        "Legal / Compliance",
-        "Product",
-        "Data",
-      ].filter((value): value is string => Boolean(value && value.trim()))
-    )
-  );
-
   useEffect(() => {
     if (answerState?.saved) {
       setAnswer("");
@@ -116,10 +97,6 @@ export function DiscoveryPanel({
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
   }, [answer]);
-
-  useEffect(() => {
-    setAnswerAs(last?.stakeholder || "");
-  }, [last?.id]);
 
   return (
     <section className="disc-card" aria-label="Discovery interview">
@@ -210,22 +187,7 @@ export function DiscoveryPanel({
       ) : awaitingAnswer ? (
         <form action={answerAction} className="disc-answer-form">
           <input type="hidden" name="requestId" value={requestId} />
-          <input type="hidden" name="stakeholder" value={answerAs || last?.stakeholder || ""} />
-          <div className="disc-stakeholder-picker">
-            <span className="disc-stakeholder-label">Answering as</span>
-            <div className="disc-stakeholder-chips">
-              {stakeholderChoices.map((name) => (
-                <button
-                  key={name}
-                  type="button"
-                  className={`disc-stakeholder-chip${(answerAs || last?.stakeholder) === name ? " active" : ""}`}
-                  onClick={() => setAnswerAs(name)}
-                >
-                  {name}
-                </button>
-              ))}
-            </div>
-          </div>
+          <input type="hidden" name="stakeholder" value={last?.stakeholder || ""} />
           <div className="disc-composer">
             <textarea
               id={`disc-answer-${requestId}`}
@@ -239,9 +201,9 @@ export function DiscoveryPanel({
                   if (answer.trim()) event.currentTarget.form?.requestSubmit();
                 }
               }}
-              placeholder={`${answerAs || last?.stakeholder || "Stakeholder"}’s answer…`}
+          placeholder="Write an answer?"
               rows={1}
-              aria-label={`${answerAs || last?.stakeholder || "Stakeholder"}’s answer`}
+          aria-label="Write an answer"
               required
             />
             <SendArrowButton disabled={!answer.trim()} />
