@@ -5642,3 +5642,91 @@ a.ws-output-pill:active {
     flex: 1 1 auto;
   }
 }
+
+/* Mobile overrides (appended last so they win over base rules) */
+@media (max-width: 860px) {
+  .ws-chat-page.is-new {
+    justify-content: center;
+    padding-top: 0;
+  }
+
+  .ws-new-chat-center {
+    padding: 0 14px 24px;
+  }
+}
+
+@media (max-width: 720px) {
+  .ft-table-wrap {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    overflow: visible;
+  }
+
+  .ft-table {
+    display: block;
+    min-width: 0;
+  }
+
+  .ft-table thead {
+    display: none;
+  }
+
+  .ft-table tbody {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .ft-table tr.ft-row {
+    display: grid;
+    grid-template-columns: auto auto 1fr;
+    align-items: center;
+    gap: 8px;
+    padding: 14px;
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    background: #fff;
+    box-shadow: var(--shadow-sm);
+  }
+
+  .ft-table tr.ft-row td {
+    display: block;
+    padding: 0;
+    border: 0;
+  }
+
+  .ft-table tr.ft-row td.ft-feature-cell {
+    grid-column: 1 / -1;
+    max-width: none;
+  }
+
+  .ft-feature-title {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    white-space: normal;
+    font-size: 14px;
+    line-height: 1.35;
+  }
+
+  .ft-table tr.ft-row td.ft-col-score,
+  .ft-table tr.ft-row td.ft-col-outputs {
+    display: none;
+  }
+
+  .ft-table tr.ft-row td.ft-date {
+    justify-self: end;
+  }
+
+  .ft-row .badge {
+    padding: 3px 8px;
+    font-size: 10.5px;
+  }
+
+  .ft-tabs {
+    gap: 2px;
+  }
+}
