@@ -240,16 +240,16 @@ export function FeaturesTable({
                   <td className="ft-feature-cell">
                     <span className="ft-feature-title">{row.title}</span>
                   </td>
-                  <td>
+                  <td className="ft-col-priority">
                     <span className={`badge${decisionTone(row.decision)}`}>
                       {DECISION_LABEL[row.decision] ?? row.decision}
                     </span>
                   </td>
-                  <td>
+                  <td className="ft-col-status">
                     <span className="badge">{row.statusLabel}</span>
                   </td>
-                  <td className="ft-num">{row.score ?? "—"}</td>
-                  <td className="ft-num">{row.outputCount}</td>
+                  <td className="ft-num ft-col-score">{row.score ?? "-"}</td>
+                  <td className="ft-num ft-col-outputs">{row.outputCount}</td>
                   <td className="ft-date">{formatDate(row.updatedAt)}</td>
                 </tr>
               ))}
