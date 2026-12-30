@@ -53,6 +53,18 @@ export function AppShell({
   const newFeatureActive =
     pathname === "/dashboard" && !selectedFeatureId && searchParams.get("new") !== null;
 
+  function pickFeature(event: React.MouseEvent, id: string | null) {
+    if (pathname !== "/dashboard") return;
+    event.preventDefault();
+    window.dispatchEvent(new CustomEvent("mlb:feature", { detail: { id } }));
+    try {
+      window.history.replaceState(null, "", id ? `/dashboard?feature=${id}` : "/dashboard?new=1");
+    } catch {
+      /* ignore */
+    }
+    setMenuOpen(false);
+  }
+
   return (
     <div className="appv2 app-shell">
       {menuOpen && (
@@ -86,7 +98,7 @@ export function AppShell({
         <Link
           href="/dashboard?new=1"
           className={`ws-new-feature${newFeatureActive ? " active" : ""}`}
-          onClick={() => setMenuOpen(false)}
+          onClick={(event) => pickFeature(event, null)}
         >
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden>
             <path d="M12 5v14M5 12h14" />
@@ -112,7 +124,7 @@ export function AppShell({
                     href={`/dashboard?feature=${row.id}`}
                     className="ws-home-feature-item"
                     title={row.title}
-                    onClick={() => setMenuOpen(false)}
+                    onClick={(event) => pickFeature(event, row.id)}
                   >
                     <span className="ws-home-feature-title">{row.title}</span>
                   </Link>

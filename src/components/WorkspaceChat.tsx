@@ -190,14 +190,24 @@ export function WorkspaceChat({
   errorMessage: string | null;
 }) {
   const router = useRouter();
+  const [selectedId, setSelectedId] = useState<string | null>(initialFeatureId);
   const [draft, setDraft] = useState("");
   const [answerAs, setAnswerAs] = useState("");
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
+  useEffect(() => {
+    const onPick = (event: Event) => {
+      const detail = (event as CustomEvent<{ id: string | null }>).detail;
+      setSelectedId(detail?.id ?? null);
+    };
+    window.addEventListener("mlb:feature", onPick);
+    return () => window.removeEventListener("mlb:feature", onPick);
+  }, []);
+
   const selected =
-    initialFeatureId === null
+    selectedId === null
       ? null
-      : features.find((feature) => feature.id === initialFeatureId) ?? null;
+      : features.find((feature) => feature.id === selectedId) ?? null;
   const last = selected && selected.turns.length > 0 ? selected.turns[selected.turns.length - 1] : null;
   const awaitingAnswer = Boolean(
     selected &&
